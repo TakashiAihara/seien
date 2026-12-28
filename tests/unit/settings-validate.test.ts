@@ -1,0 +1,30 @@
+import { expect, test } from "bun:test";
+import { validateUpdate } from "../../src/main/settings-validate";
+import type { ConnectionUpdate } from "../../src/shared/settings-api";
+
+const valid: ConnectionUpdate = {
+  kaneoUrl: "https://kaneo.example.com",
+  kaneoProjectId: "p1",
+  llmModel: "claude-opus-5-5",
+  deciderUrl: "https://api.typesafe.ai/v1/systemone",
+  deciderModel: "jev-latest",
+  intervalMinutes: 60,
+  keys: { kaneo: "", llm: null, decider: "" },
+};
+
+test("accepts usable settings, including no kaneo at all", () => {
+  expect(validateUpdate(valid)).toBeUndefined();
+  expect(validateUpdate({ ...valid, kaneoUrl: "", kaneoProjectId: "" })).toBeUndefined();
+});
+
+test.each([
+  [{ kaneoUrl: "kaneo.example.com" }, "The kaneo address is not a valid http(s) URL."],
+  [{ kaneoProjectId: " " }, "Enter the kaneo project ID."],
+  [{ deciderUrl: "ftp://x" }, "The decision model address must start with https:// or http://."],
+  [{ deciderUrl: "" }, "The decision model address is not a valid URL."],
+  [{ intervalMinutes: 0 }, "The interval must be a whole number of minutes from 1 to 1440."],
+  [{ intervalMinutes: 1.5 }, "The interval must be a whole number of minutes from 1 to 1440."],
+  [{ intervalMinutes: 1441 }, "The interval must be a whole number of minutes from 1 to 1440."],
+])("refuses %o", (change, message) => {
+  expect(validateUpdate({ ...valid, ...change })).toBe(message);
+});

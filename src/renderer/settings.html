@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/settings/style.css" />
+    <title>seien settings</title>
+  </head>
+  <body>
+    <form id="form" novalidate>
+      <h1>seien settings</h1>
+
+      <fieldset>
+        <legend>Tasks (kaneo)</legend>
+        <label
+          >Address <input name="kaneoUrl" type="url" placeholder="https://kaneo.example.com"
+        /></label>
+        <label>Project ID <input name="kaneoProjectId" type="text" /></label>
+        <label>API key <input name="kaneoKey" type="password" autocomplete="off" /></label>
+        <p class="note" data-saved="kaneo"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>What the avatar says (Claude)</legend>
+        <label>Anthropic API key <input name="llmKey" type="password" autocomplete="off" /></label>
+        <p class="note" data-saved="llm"></p>
+        <label>Model <input name="llmModel" type="text" /></label>
+        <p class="note">Without a key, the avatar uses a fixed line.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Expressions and motions (decision model)</legend>
+        <label>Address <input name="deciderUrl" type="url" /></label>
+        <label>Model <input name="deciderModel" type="text" /></label>
+        <label>API key <input name="deciderKey" type="password" autocomplete="off" /></label>
+        <p class="note" data-saved="decider"></p>
+        <p class="note">
+          Any server with the /v1/systemone API works. Without a key for TypeSafe's address, the
+          avatar uses fixed motions.
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Asking</legend>
+        <label
+          >Ask every (minutes)
+          <input name="intervalMinutes" type="number" min="1" max="1440" step="1"
+        /></label>
+      </fieldset>
+
+      <p id="storage" class="note"></p>
+      <p id="status" role="status"></p>
+      <button type="submit">Save</button>
+    </form>
+    <script type="module" src="/src/settings/main.ts"></script>
+  </body>
+</html>

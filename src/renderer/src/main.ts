@@ -62,6 +62,10 @@ async function refreshAvatar(): Promise<void> {
   }
 }
 
+window.seien.onPerform((performance) => {
+  avatar.perform(performance);
+});
+
 window.seien.onAvatarChanged(() => {
   void refreshAvatar();
 });

@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "electron-vite";
 
 export default defineConfig({
@@ -5,6 +6,11 @@ export default defineConfig({
   preload: {
     build: {
       rolldownOptions: {
+        input: {
+          index: resolve(import.meta.dirname, "src/preload/index.ts"),
+          bubble: resolve(import.meta.dirname, "src/preload/bubble.ts"),
+          settings: resolve(import.meta.dirname, "src/preload/settings.ts"),
+        },
         output: {
           format: "cjs",
           entryFileNames: "[name].cjs",
@@ -12,5 +18,15 @@ export default defineConfig({
       },
     },
   },
-  renderer: {},
+  renderer: {
+    build: {
+      rolldownOptions: {
+        input: {
+          index: resolve(import.meta.dirname, "src/renderer/index.html"),
+          bubble: resolve(import.meta.dirname, "src/renderer/bubble.html"),
+          settings: resolve(import.meta.dirname, "src/renderer/settings.html"),
+        },
+      },
+    },
+  },
 });

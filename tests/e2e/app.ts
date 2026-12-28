@@ -1,6 +1,10 @@
 import { type ElectronApplication, _electron as electron } from "@playwright/test";
 
-export function launch(userData: string, extraArgs: string[] = []): Promise<ElectronApplication> {
+export function launch(
+  userData: string,
+  extraArgs: string[] = [],
+  env: Record<string, string> = {},
+): Promise<ElectronApplication> {
   // Chromium's sandbox does not start as root or where unprivileged user namespaces are
   // restricted, which covers the Linux machines these tests run on.
   const linuxArgs = process.platform === "linux" ? ["--no-sandbox"] : [];
@@ -14,6 +18,7 @@ export function launch(userData: string, extraArgs: string[] = []): Promise<Elec
       ...linuxArgs,
       ...extraArgs,
     ],
+    env: { ...(process.env as Record<string, string>), ...env },
   });
 }
 

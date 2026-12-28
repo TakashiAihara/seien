@@ -1,0 +1,100 @@
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+body {
+  display: inline-block;
+}
+
+#bubble {
+  position: relative;
+  box-sizing: border-box;
+  /* Room for the tail on each side the tail can point to. */
+  margin: 14px;
+  max-width: 320px;
+  padding: 12px 16px;
+  color: #2b2238;
+  font:
+    15px/1.5 system-ui,
+    "Yu Gothic UI",
+    "Hiragino Sans",
+    sans-serif;
+  background: #fffdf7;
+  border: 2px solid #5b4b7a;
+  border-radius: 16px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+#bubble[hidden] {
+  display: none;
+}
+
+#bubble::after {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  content: "";
+  background: #fffdf7;
+  border: 2px solid #5b4b7a;
+  border-top: none;
+  border-left: none;
+}
+
+#bubble[data-tail="bottom"]::after {
+  bottom: -9px;
+  left: calc(50% - 7px);
+  transform: rotate(45deg);
+}
+
+#bubble[data-tail="left"]::after {
+  top: 24px;
+  left: -9px;
+  transform: rotate(135deg);
+}
+
+#bubble[data-tail="right"]::after {
+  top: 24px;
+  right: -9px;
+  transform: rotate(-45deg);
+}
+
+#text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+#buttons:empty {
+  display: none;
+}
+
+button {
+  padding: 4px 14px;
+  font: inherit;
+  font-size: 14px;
+  color: #2b2238;
+  cursor: pointer;
+  background: #f1ecfa;
+  border: 1px solid #5b4b7a;
+  border-radius: 999px;
+}
+
+button[data-action="done"] {
+  color: white;
+  background: #6a4fb0;
+}
+
+button:hover {
+  filter: brightness(1.08);
+}

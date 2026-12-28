@@ -18,6 +18,7 @@
     "dist": "electron-vite build && electron-builder --win nsis --publish never"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.23.0",
     "@pixiv/three-vrm": "3.6.0",
     "@playwright/test": "1.65.1",
     "@types/bun": "1.4.5",

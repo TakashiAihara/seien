@@ -1,7 +1,85 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-export type Settings = { window?: { x: number; y: number }; avatarPath?: string };
+/** Where seien finds tasks and which models it asks. Keys live in the secrets file, never here. */
+export type CoachSettings = {
+  kaneo?: { url: string; projectId: string };
+  llmModel?: string;
+  decider?: { url: string; model: string };
+  intervalMinutes?: number;
+  /** Task id to the time (ISO 8601) before which the task is not asked again. */
+  snoozes?: Record<string, string>;
+};
+
+export type Settings = {
+  window?: { x: number; y: number };
+  avatarPath?: string;
+  coach?: CoachSettings;
+};
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function loadCoach(value: unknown): CoachSettings | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+
+  const source = value as Record<string, unknown>;
+  const coach: CoachSettings = {};
+  const kaneo = source.kaneo as { url?: unknown; projectId?: unknown } | undefined;
+
+  if (
+    typeof kaneo === "object" &&
+    kaneo !== null &&
+    nonEmptyString(kaneo.url) &&
+    nonEmptyString(kaneo.projectId)
+  ) {
+    coach.kaneo = { url: kaneo.url, projectId: kaneo.projectId };
+  }
+
+  if (nonEmptyString(source.llmModel)) {
+    coach.llmModel = source.llmModel;
+  }
+
+  const decider = source.decider as { url?: unknown; model?: unknown } | undefined;
+
+  if (
+    typeof decider === "object" &&
+    decider !== null &&
+    nonEmptyString(decider.url) &&
+    nonEmptyString(decider.model)
+  ) {
+    coach.decider = { url: decider.url, model: decider.model };
+  }
+
+  if (
+    typeof source.intervalMinutes === "number" &&
+    Number.isInteger(source.intervalMinutes) &&
+    source.intervalMinutes >= 1
+  ) {
+    coach.intervalMinutes = source.intervalMinutes;
+  }
+
+  if (
+    typeof source.snoozes === "object" &&
+    source.snoozes !== null &&
+    !Array.isArray(source.snoozes)
+  ) {
+    const snoozes: Record<string, string> = {};
+
+    for (const [id, until] of Object.entries(source.snoozes)) {
+      if (typeof until === "string" && !Number.isNaN(Date.parse(until))) {
+        snoozes[id] = until;
+      }
+    }
+
+    coach.snoozes = snoozes;
+  }
+
+  return coach;
+}
 
 export function loadSettings(file: string): Settings {
   let parsed: unknown;
@@ -16,7 +94,7 @@ export function loadSettings(file: string): Settings {
     return {};
   }
 
-  const source = parsed as { window?: unknown; avatarPath?: unknown };
+  const source = parsed as { window?: unknown; avatarPath?: unknown; coach?: unknown };
   const settings: Settings = {};
 
   if (typeof source.window === "object" && source.window !== null) {
@@ -34,6 +112,12 @@ export function loadSettings(file: string): Settings {
 
   if (typeof source.avatarPath === "string" && source.avatarPath.length > 0) {
     settings.avatarPath = source.avatarPath;
+  }
+
+  const coach = loadCoach(source.coach);
+
+  if (coach !== undefined) {
+    settings.coach = coach;
   }
 
   return settings;

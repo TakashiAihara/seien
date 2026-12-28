@@ -1,0 +1,146 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+export type Recorded = {
+  method: string;
+  path: string;
+  headers: IncomingMessage["headers"];
+  body: unknown;
+};
+
+export type Fake = {
+  url: string;
+  requests: Recorded[];
+  close(): Promise<void>;
+};
+
+type Handler = (request: Recorded) => { status: number; body: unknown };
+
+async function start(handler: Handler): Promise<Fake> {
+  const requests: Recorded[] = [];
+  const server: Server = createServer((req, res) => {
+    let text = "";
+    req.on("data", (chunk) => (text += chunk));
+    req.on("end", () => {
+      let body: unknown = undefined;
+
+      try {
+        body = text === "" ? undefined : JSON.parse(text);
+      } catch {
+        body = text;
+      }
+
+      const request = { method: req.method ?? "", path: req.url ?? "", headers: req.headers, body };
+      requests.push(request);
+      const answer = handler(request);
+      res.writeHead(answer.status, { "content-type": "application/json" });
+      res.end(JSON.stringify(answer.body));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+
+  return {
+    url: `http://127.0.0.1:${port}`,
+    requests,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+export type BoardTask = {
+  id: string;
+  title: string;
+  priority: string;
+  dueDate?: string | null;
+  description?: string | null;
+};
+
+/** A kaneo API with one project: open tasks in "to-do" and a final "done" column. */
+export function fakeKaneo(options: {
+  apiKey: string;
+  tasks: BoardTask[];
+  failing?: boolean;
+}): Promise<Fake> {
+  return start((request) => {
+    if (options.failing) {
+      return { status: 500, body: { message: "down" } };
+    }
+
+    if (request.headers["x-api-key"] !== options.apiKey) {
+      return { status: 401, body: { message: "bad key" } };
+    }
+
+    if (request.method === "GET" && request.path.startsWith("/api/task/tasks/p1")) {
+      return {
+        status: 200,
+        body: {
+          data: {
+            columns: [
+              {
+                id: "to-do",
+                slug: "to-do",
+                name: "To Do",
+                isFinal: false,
+                position: 0,
+                tasks: options.tasks.map((task) => ({
+                  description: null,
+                  dueDate: null,
+                  ...task,
+                  status: "to-do",
+                })),
+              },
+              { id: "done", slug: "done", name: "Done", isFinal: true, position: 3, tasks: [] },
+            ],
+          },
+          pagination: { total: options.tasks.length, page: 1, pageSize: 100, totalPages: 1 },
+        },
+      };
+    }
+
+    if (request.method === "PUT" && request.path.startsWith("/api/task/status/")) {
+      return { status: 200, body: {} };
+    }
+
+    if (request.method === "POST" && request.path.startsWith("/api/comment/")) {
+      return { status: 200, body: {} };
+    }
+
+    return { status: 404, body: { message: "not found" } };
+  });
+}
+
+/** The Messages endpoint of the Claude API, answering every request with one line. */
+export function fakeClaude(line: string): Promise<Fake> {
+  return start((request) => {
+    if (request.method !== "POST" || !request.path.startsWith("/v1/messages")) {
+      return { status: 404, body: {} };
+    }
+
+    return {
+      status: 200,
+      body: {
+        id: "msg_fake",
+        type: "message",
+        role: "assistant",
+        model: "claude-opus-5-5",
+        content: [{ type: "text", text: line }],
+        stop_reason: "end_turn",
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    };
+  });
+}
+
+/** A /v1/systemone decision API that always picks the same expression and motion. */
+export function fakeDecider(choice: { emotion: string; gesture: string }): Promise<Fake> {
+  return start(() => ({
+    status: 200,
+    body: {
+      answers: {
+        emotion: { choice: choice.emotion, confidence: 0.9 },
+        gesture: { choice: choice.gesture, confidence: 0.9 },
+      },
+    },
+  }));
+}
