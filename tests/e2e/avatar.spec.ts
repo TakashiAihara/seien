@@ -191,9 +191,19 @@ for (const [name, extraArgs] of [
     const { app, page, lastIgnoreCall } = await shownAvatar(userData, [...extraArgs]);
 
     try {
-      for (const [x, y, expected] of probes) {
+      // The system may shorten a window that is taller than the screen, as Windows does on a small
+      // screen at 150%. The avatar is framed by height around the middle of the width, so the
+      // points shrink with the window.
+      const [width, height] = await page.evaluate(() => [innerWidth, innerHeight] as const);
+      const scale = height / 720;
+
+      for (const [probeX, probeY, expected] of probes) {
+        const x = Math.round(width / 2 + (probeX - 200) * scale);
+        const y = Math.round(probeY * scale);
         await page.mouse.move(x, y);
-        await expect.poll(lastIgnoreCall, `pointer at ${x}, ${y}`).toEqual(expected);
+        await expect
+          .poll(lastIgnoreCall, `pointer at ${x}, ${y} in a window of ${width}x${height}`)
+          .toEqual(expected);
       }
     } finally {
       await quit(app);
