@@ -31,7 +31,11 @@ describe("secrets", () => {
       expect(text).not.toContain("kaneo-key");
       expect(text).not.toContain("llm-key");
       expect(loadSecrets(file, reversing)).toEqual({ kaneo: "kaneo-key", llm: "llm-key" });
-      expect(statSync(file).mode & 0o077).toBe(0);
+
+      // Windows has no permission bits; there the user's profile folder limits who can read the file.
+      if (process.platform !== "win32") {
+        expect(statSync(file).mode & 0o077).toBe(0);
+      }
     });
   });
 
