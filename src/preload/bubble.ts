@@ -17,8 +17,8 @@ const api: BubbleApi & { onTail(listener: (tail: Tail) => void): void } = {
     });
   },
 
-  answer: (action) => {
-    ipcRenderer.send("seien:bubble-answer", action);
+  answer: (viewId, action) => {
+    ipcRenderer.send("seien:bubble-answer", viewId, action);
   },
 
   resize: (width, height) => {

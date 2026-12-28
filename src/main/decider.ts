@@ -8,6 +8,7 @@ import {
   isGesture,
 } from "../shared/performance";
 import type { CoachEvent, Locale } from "./coach";
+import { endpointProblem } from "./endpoint";
 import type { CoachTask } from "./tasks";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -101,10 +102,8 @@ export async function decidePerformance(options: {
   locale: Locale;
   fetch?: Fetch;
 }): Promise<Performance> {
-  const parsed = new URL(options.url);
-
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new DeciderError("The decision model address must start with https:// or http://");
+  if (endpointProblem(options.url) !== undefined) {
+    throw new DeciderError("The decision model address must be https, or http on your own network");
   }
 
   const headers: Record<string, string> = { "content-type": "application/json" };

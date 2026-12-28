@@ -18,7 +18,16 @@ test("accepts usable settings, including no kaneo at all", () => {
 });
 
 test.each([
-  [{ kaneoUrl: "kaneo.example.com" }, "The kaneo address is not a valid http(s) URL."],
+  [{ kaneoUrl: "kaneo.example.com" }, "The kaneo address is not a valid URL."],
+  [
+    { kaneoUrl: "http://kaneo.example.com" },
+    "The kaneo address must start with https:// outside your own network.",
+  ],
+  [{ kaneoUrl: "", keys: { kaneo: "k", llm: "", decider: "" } }, "Enter the kaneo address."],
+  [
+    { deciderUrl: "http://models.example.com/v1/systemone" },
+    "The decision model address must start with https:// outside your own network.",
+  ],
   [{ kaneoProjectId: " " }, "Enter the kaneo project ID."],
   [{ deciderUrl: "ftp://x" }, "The decision model address must start with https:// or http://."],
   [{ deciderUrl: "" }, "The decision model address is not a valid URL."],

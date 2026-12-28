@@ -27,11 +27,20 @@ const checkEveryMs = 60_000;
 export type CoachController = {
   /** Asks for a task now. A manual ask also says when there is nothing to ask or something is wrong. */
   askNow(manual: boolean): Promise<void>;
-  answer(action: BubbleAction): Promise<void>;
+  /** Handles a button of the view with this id; buttons of an earlier view do nothing. */
+  answer(viewId: number, action: BubbleAction): Promise<void>;
+  /** Drops the open question and any ask under way, because tasks now come from another place. */
+  reset(): void;
   /** Starts the periodic asks. */
   start(): void;
   stop(): void;
 };
+
+/** The open question, with the place its task came from: the answer goes back there. */
+type Question = { task: CoachTask; source: TaskSource };
+
+/** What the avatar reacts to once the bubble shows. `line` never holds text Claude wrote. */
+type Reaction = { event: CoachEvent; task: CoachTask | undefined; line: string };
 
 export function createCoachController(options: {
   avatar: BrowserWindow;
@@ -40,12 +49,20 @@ export function createCoachController(options: {
   bubbleVisible: () => boolean;
   settings: Settings;
   secrets: () => Secrets;
+  /** Writes the settings to disk; throws when that fails. */
   persist: () => void;
   locale: Locale;
+  createSource?: typeof createKaneoSource;
 }): CoachController {
   const words = wordsFor(options.locale);
-  let current: CoachTask | undefined;
+  const createSource = options.createSource ?? createKaneoSource;
+  let question: Question | undefined;
+  let viewId = 0;
+  /** An ask is being prepared or an answer recorded; neither may start during the other. */
   let busy = false;
+  /** Counts resets, so that work started before one can tell that it no longer applies. */
+  let generation = 0;
+  let reactions = 0;
   let lastAskAt = 0;
   let timer: NodeJS.Timeout | undefined;
   let firstTimer: NodeJS.Timeout | undefined;
@@ -58,20 +75,17 @@ export function createCoachController(options: {
       return undefined;
     }
 
-    return createKaneoSource({ url: kaneo.url, projectId: kaneo.projectId, apiKey: key });
+    return createSource({ url: kaneo.url, projectId: kaneo.projectId, apiKey: key });
   }
 
-  function perform(performance: Performance): void {
-    if (!options.avatar.isDestroyed()) {
-      options.avatar.webContents.send("seien:perform", performance);
-    }
-  }
-
-  async function react(
-    event: CoachEvent,
-    task: CoachTask | undefined,
-    line: string,
-  ): Promise<void> {
+  async function react({ event, task, line }: Reaction): Promise<void> {
+    const reaction = ++reactions;
+    const perform = (performance: Performance) => {
+      // The decision model can answer after the moment has passed.
+      if (reaction === reactions && !options.avatar.isDestroyed()) {
+        options.avatar.webContents.send("seien:perform", performance);
+      }
+    };
     const decider = options.settings.coach?.decider ?? {
       url: defaultDeciderUrl,
       model: defaultDeciderModel,
@@ -102,131 +116,195 @@ export function createCoachController(options: {
     }
   }
 
-  function say(line: string, buttons: BubbleView["buttons"], hideAfterMs?: number): void {
+  function say(text: string, buttons: BubbleView["buttons"], hideAfterMs?: number): void {
+    viewId += 1;
     options
       .bubble()
-      .show({ text: line, buttons }, hideAfterMs === undefined ? {} : { hideAfterMs });
+      .show({ id: viewId, text, buttons }, hideAfterMs === undefined ? {} : { hideAfterMs });
   }
 
   const closeOnly = (): BubbleView["buttons"] => [{ action: "close", label: words.closeButton }];
 
-  async function askNow(manual: boolean): Promise<void> {
+  /** Takes the open question away, so that no answer to it can arrive any more. */
+  function withdraw(): void {
+    if (question) {
+      question = undefined;
+      options.bubble().hide();
+    }
+  }
+
+  /** Runs one ask or answer at a time, and reacts to its outcome after letting the next one in. */
+  async function exclusively(
+    work: (stale: () => boolean) => Promise<Reaction | undefined>,
+  ): Promise<void> {
     if (busy) {
       return;
     }
 
     busy = true;
-    lastAskAt = Date.now();
+    const started = generation;
+    const stale = () => started !== generation;
+    let reaction: Reaction | undefined;
 
     try {
-      const tasks = source();
-
-      if (!tasks) {
-        if (manual) {
-          say(words.notConfigured, closeOnly());
-          perform(defaultPerformance.nothing);
-        }
-
-        return;
-      }
-
-      let open: CoachTask[];
-
-      try {
-        open = await tasks.openTasks();
-      } catch (error) {
-        console.warn("Failed to read tasks", error);
-
-        if (manual) {
-          say(words.error, closeOnly());
-          await react("error", undefined, words.error);
-        }
-
-        return;
-      }
-
-      const now = new Date();
-      const coach = (options.settings.coach ??= {});
-      coach.snoozes = activeSnoozes(coach.snoozes ?? {}, now);
-      const task = pickTask(open, coach.snoozes, now);
-
-      if (!task) {
-        current = undefined;
-
-        if (manual) {
-          say(words.nothing, closeOnly(), 10_000);
-          await react("nothing", undefined, words.nothing);
-        }
-
-        return;
-      }
-
-      let line = words.ask(task.title);
-      const llmKey = options.secrets().llm;
-
-      if (llmKey) {
-        try {
-          line = await writeAsk({
-            apiKey: llmKey,
-            model: coach.llmModel ?? defaultLlmModel,
-            task,
-            locale: options.locale,
-            now,
-          });
-        } catch (error) {
-          console.warn("Claude did not write the line; using the default one", error);
-        }
-      }
-
-      current = task;
-      say(line, [
-        { action: "done", label: words.doneButton },
-        { action: "later", label: words.laterButton },
-      ]);
-      await react("ask", task, line);
+      reaction = await work(stale);
     } finally {
-      busy = false;
+      // A reset has already let the next one in.
+      if (!stale()) {
+        busy = false;
+      }
+    }
+
+    if (reaction && !stale()) {
+      await react(reaction);
     }
   }
 
-  async function answer(action: BubbleAction): Promise<void> {
-    const task = current;
-
-    if (action === "close" || !task) {
-      options.bubble().hide();
-      return;
-    }
-
-    current = undefined;
+  async function ask(manual: boolean, stale: () => boolean): Promise<Reaction | undefined> {
+    lastAskAt = Date.now();
+    withdraw();
     const tasks = source();
 
-    try {
-      if (!tasks) {
-        throw new Error("kaneo is not connected");
+    if (!tasks) {
+      if (!manual) {
+        return undefined;
       }
 
+      say(words.notConfigured, closeOnly());
+      return { event: "nothing", task: undefined, line: words.notConfigured };
+    }
+
+    let open: CoachTask[];
+
+    try {
+      open = await tasks.openTasks();
+    } catch (error) {
+      console.warn("Failed to read tasks", error);
+
+      if (!manual || stale()) {
+        return undefined;
+      }
+
+      say(words.error, closeOnly());
+      return { event: "error", task: undefined, line: words.error };
+    }
+
+    if (stale()) {
+      return undefined;
+    }
+
+    const now = new Date();
+    const coach = (options.settings.coach ??= {});
+    const task = pickTask(open, coach.snoozes ?? {}, now);
+
+    if (!task) {
+      if (!manual) {
+        return undefined;
+      }
+
+      say(words.nothing, closeOnly(), 10_000);
+      return { event: "nothing", task: undefined, line: words.nothing };
+    }
+
+    const fixedLine = words.ask(task.title);
+    let line = fixedLine;
+    const llmKey = options.secrets().llm;
+
+    if (llmKey) {
+      try {
+        line = await writeAsk({
+          apiKey: llmKey,
+          model: coach.llmModel ?? defaultLlmModel,
+          task,
+          locale: options.locale,
+          now,
+        });
+      } catch (error) {
+        console.warn("Claude did not write the line; using the default one", error);
+      }
+
+      if (stale()) {
+        return undefined;
+      }
+    }
+
+    question = { task, source: tasks };
+    say(line, [
+      { action: "done", label: words.doneButton },
+      { action: "later", label: words.laterButton },
+    ]);
+
+    // Claude saw the task's description and may repeat it, so its line stays out of the request to
+    // the decision model.
+    return { event: "ask", task, line: fixedLine };
+  }
+
+  function snooze(task: CoachTask): void {
+    const coach = (options.settings.coach ??= {});
+    const before = coach.snoozes;
+    coach.snoozes = {
+      ...activeSnoozes(before ?? {}, new Date()),
+      [task.id]: new Date(Date.now() + snoozeMinutes * 60_000).toISOString(),
+    };
+
+    try {
+      options.persist();
+    } catch (error) {
+      if (before === undefined) {
+        delete coach.snoozes;
+      } else {
+        coach.snoozes = before;
+      }
+
+      throw error;
+    }
+  }
+
+  async function record(
+    { task, source: tasks }: Question,
+    action: "done" | "later",
+    stale: () => boolean,
+  ): Promise<Reaction | undefined> {
+    try {
       if (action === "done") {
         await tasks.complete(task);
-        await tasks.note(task, words.noteDone);
       } else {
-        const coach = (options.settings.coach ??= {});
-        coach.snoozes = {
-          ...activeSnoozes(coach.snoozes ?? {}, new Date()),
-          [task.id]: new Date(Date.now() + snoozeMinutes * 60_000).toISOString(),
-        };
-        options.persist();
-        await tasks.note(task, words.noteLater(snoozeMinutes));
+        snooze(task);
       }
     } catch (error) {
       console.warn("Failed to record the answer", error);
+
+      if (stale()) {
+        return undefined;
+      }
+
       say(words.recordFailed, closeOnly());
-      await react("error", task, words.recordFailed);
-      return;
+      return { event: "error", task, line: words.recordFailed };
+    }
+
+    let noted = true;
+
+    try {
+      await tasks.note(task, action === "done" ? words.noteDone : words.noteLater(snoozeMinutes));
+    } catch (error) {
+      console.warn("Failed to leave a comment", error);
+      noted = false;
+    }
+
+    if (stale()) {
+      return undefined;
     }
 
     const line = action === "done" ? words.done : words.later;
-    say(line, [], 8_000);
-    await react(action, task, line);
+
+    // The answer itself took effect, so say so, and that only the comment is missing.
+    if (noted) {
+      say(line, [], 8_000);
+    } else {
+      say(`${line}\n${words.noteFailed}`, closeOnly());
+    }
+
+    return { event: action, task, line };
   }
 
   function tick(): void {
@@ -239,9 +317,44 @@ export function createCoachController(options: {
     void askNow(false);
   }
 
+  function askNow(manual: boolean): Promise<void> {
+    return exclusively((stale) => ask(manual, stale));
+  }
+
   return {
     askNow,
-    answer,
+
+    async answer(answeredView, action) {
+      if (answeredView !== viewId) {
+        return;
+      }
+
+      if (action === "close") {
+        options.bubble().hide();
+        return;
+      }
+
+      const answered = question;
+
+      if (busy || !answered) {
+        return;
+      }
+
+      question = undefined;
+      await exclusively((stale) => record(answered, action, stale));
+    },
+
+    reset() {
+      generation += 1;
+      busy = false;
+      reactions += 1;
+      question = undefined;
+
+      // Also hides a question whose answer is still being recorded.
+      if (viewId > 0) {
+        options.bubble().hide();
+      }
+    },
 
     start() {
       firstTimer = setTimeout(() => {

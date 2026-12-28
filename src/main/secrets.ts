@@ -1,9 +1,23 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
+import type { KeyState } from "../shared/settings-api";
+
 export const secretNames = ["kaneo", "llm", "decider"] as const;
 export type SecretName = (typeof secretNames)[number];
 export type Secrets = Partial<Record<SecretName, string>>;
+
+/** One key as the file holds it: base64 of the encrypted bytes, or plain text. */
+type StoredSecret = { encrypted: boolean; value: string };
+
+/**
+ * The keys in use, and the stored form of those the system could not decrypt. The latter are written
+ * back unchanged, so that a keyring that is only temporarily unavailable does not cost the user a key.
+ */
+export type KeyStore = {
+  secrets: Secrets;
+  unreadable: Partial<Record<SecretName, StoredSecret>>;
+};
 
 /** The part of Electron's safeStorage this module uses. */
 export type Cipher = {
@@ -12,68 +26,72 @@ export type Cipher = {
   decryptString(encrypted: Buffer): string;
 };
 
-type SecretsFile = { encrypted: boolean; values: Partial<Record<SecretName, string>> };
+export function keyState(store: KeyStore, name: SecretName): KeyState {
+  if (store.secrets[name] !== undefined) {
+    return "saved";
+  }
 
-/**
- * Reads the saved keys. Values written encrypted are decrypted; a value that no longer decrypts
- * (for example after the OS keyring changed) is dropped rather than failing the whole file.
- */
-export function loadSecrets(file: string, cipher: Cipher): Secrets {
+  return store.unreadable[name] === undefined ? "none" : "unreadable";
+}
+
+export function loadSecrets(file: string, cipher: Cipher): KeyStore {
+  const store: KeyStore = { secrets: {}, unreadable: {} };
   let parsed: unknown;
 
   try {
     parsed = JSON.parse(readFileSync(file, "utf8"));
   } catch {
-    return {};
+    return store;
   }
 
   if (typeof parsed !== "object" || parsed === null) {
-    return {};
+    return store;
   }
-
-  const source = parsed as { encrypted?: unknown; values?: unknown };
-
-  if (typeof source.values !== "object" || source.values === null) {
-    return {};
-  }
-
-  const values = source.values as Record<string, unknown>;
-  const secrets: Secrets = {};
 
   for (const name of secretNames) {
-    const value = values[name];
+    const entry = (parsed as Record<string, unknown>)[name];
 
-    if (typeof value !== "string" || value.length === 0) {
+    if (typeof entry !== "object" || entry === null) {
       continue;
     }
 
-    if (source.encrypted === true) {
-      try {
-        secrets[name] = cipher.decryptString(Buffer.from(value, "base64"));
-      } catch {
-        // The key can no longer be read; the user enters it again.
-      }
-    } else {
-      secrets[name] = value;
+    const { encrypted, value } = entry as { encrypted?: unknown; value?: unknown };
+
+    if (typeof encrypted !== "boolean" || typeof value !== "string" || value.length === 0) {
+      continue;
+    }
+
+    if (!encrypted) {
+      store.secrets[name] = value;
+      continue;
+    }
+
+    try {
+      store.secrets[name] = cipher.decryptString(Buffer.from(value, "base64"));
+    } catch {
+      store.unreadable[name] = { encrypted, value };
     }
   }
 
-  return secrets;
+  return store;
 }
 
-/** Writes the keys, encrypted when the operating system offers it. Returns whether they were encrypted. */
-export function saveSecrets(file: string, secrets: Secrets, cipher: Cipher): boolean {
+/** Writes the keys, encrypted when the operating system offers it. */
+export function saveSecrets(file: string, store: KeyStore, cipher: Cipher): void {
   const encrypted = cipher.isEncryptionAvailable();
-  const content: SecretsFile = { encrypted, values: {} };
+  const content: Partial<Record<SecretName, StoredSecret>> = {};
 
   for (const name of secretNames) {
-    const value = secrets[name];
+    const value = store.secrets[name];
 
-    if (value === undefined || value.length === 0) {
-      continue;
+    if (value) {
+      content[name] = {
+        encrypted,
+        value: encrypted ? cipher.encryptString(value).toString("base64") : value,
+      };
+    } else if (store.unreadable[name]) {
+      content[name] = store.unreadable[name];
     }
-
-    content.values[name] = encrypted ? cipher.encryptString(value).toString("base64") : value;
   }
 
   const temporary = `${file}.tmp`;
@@ -86,6 +104,4 @@ export function saveSecrets(file: string, secrets: Secrets, cipher: Cipher): boo
     rmSync(temporary, { force: true });
     throw error;
   }
-
-  return encrypted;
 }

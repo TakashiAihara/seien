@@ -19,7 +19,7 @@ function show(view: BubbleView): void {
       button.type = "button";
       button.dataset.action = action;
       button.textContent = label;
-      button.addEventListener("click", () => window.seienBubble.answer(action));
+      button.addEventListener("click", () => window.seienBubble.answer(view.id, action));
       return button;
     }),
   );

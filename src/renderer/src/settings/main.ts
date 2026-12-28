@@ -1,8 +1,15 @@
-import type { ConnectionForm } from "../../../shared/settings-api";
+import type { ConnectionForm, KeyState } from "../../../shared/settings-api";
 
 const form = document.getElementById("form") as HTMLFormElement;
 const status = document.getElementById("status") as HTMLParagraphElement;
 const storage = document.getElementById("storage") as HTMLParagraphElement;
+
+const savedNote: Record<KeyState, string> = {
+  none: "",
+  saved: "A key is saved. Leave the field empty to keep it.",
+  unreadable:
+    "A key is saved, but this system cannot read it right now. Leave the field empty to keep it, or enter it again.",
+};
 
 function field(name: string): HTMLInputElement {
   const element = form.elements.namedItem(name);
@@ -12,6 +19,11 @@ function field(name: string): HTMLInputElement {
   }
 
   return element;
+}
+
+/** What to do with a key: null removes it, an empty text keeps it, anything else replaces it. */
+function keyUpdate(name: "kaneo" | "llm" | "decider"): string | null {
+  return field(`${name}Remove`).checked ? null : field(`${name}Key`).value;
 }
 
 function render(current: ConnectionForm): void {
@@ -30,8 +42,16 @@ function render(current: ConnectionForm): void {
     const note = form.querySelector<HTMLParagraphElement>(`[data-saved="${name}"]`);
 
     if (note) {
-      note.textContent = saved ? "A key is saved. Leave the field empty to keep it." : "";
+      note.textContent = savedNote[saved];
     }
+
+    const remove = form.querySelector<HTMLLabelElement>(`[data-remove="${name}"]`);
+
+    if (remove) {
+      remove.hidden = saved === "none";
+    }
+
+    field(`${name}Remove`).checked = false;
   }
 
   storage.textContent = current.encrypted
@@ -53,9 +73,9 @@ form.addEventListener("submit", (event) => {
       deciderModel: field("deciderModel").value,
       intervalMinutes: Number(field("intervalMinutes").value),
       keys: {
-        kaneo: field("kaneoKey").value,
-        llm: field("llmKey").value,
-        decider: field("deciderKey").value,
+        kaneo: keyUpdate("kaneo"),
+        llm: keyUpdate("llm"),
+        decider: keyUpdate("decider"),
       },
     })
     .then(async (result) => {

@@ -12,13 +12,15 @@ export type Bubble = {
   show(view: BubbleView, options?: { hideAfterMs?: number }): void;
   hide(): void;
   isVisible(): boolean;
+  /** Whether the window is gone, for example after Alt+F4; a new bubble is needed then. */
+  isDestroyed(): boolean;
   /** Moves the bubble back next to the avatar, for example after the avatar was dragged. */
   follow(): void;
 };
 
 export function createBubble(
   avatar: BrowserWindow,
-  onAnswer: (action: BubbleAction) => void,
+  onAnswer: (viewId: number, action: BubbleAction) => void,
 ): Bubble {
   const win = new BrowserWindow({
     ...defaultSize,
@@ -43,6 +45,8 @@ export function createBubble(
   let size = { ...defaultSize };
   let hideTimer: NodeJS.Timeout | undefined;
   let ready = false;
+  /** Whether something should be on screen; the page reports its size later than it is asked. */
+  let wanted = false;
   let pending: BubbleView | undefined;
 
   function place(): void {
@@ -61,9 +65,9 @@ export function createBubble(
     return !win.isDestroyed() && event.sender === win.webContents;
   }
 
-  function onAnswerMessage(event: Electron.IpcMainEvent, action: unknown): void {
-    if (isFromBubble(event) && isBubbleAction(action)) {
-      onAnswer(action);
+  function onAnswerMessage(event: Electron.IpcMainEvent, viewId: unknown, action: unknown): void {
+    if (isFromBubble(event) && typeof viewId === "number" && isBubbleAction(action)) {
+      onAnswer(viewId, action);
     }
   }
 
@@ -82,7 +86,7 @@ export function createBubble(
     };
     place();
 
-    if (!win.isVisible()) {
+    if (wanted && !win.isVisible()) {
       win.showInactive();
     }
   }
@@ -102,6 +106,11 @@ export function createBubble(
   win.on("closed", () => {
     ipcMain.off("seien:bubble-answer", onAnswerMessage);
     ipcMain.off("seien:bubble-resize", onResize);
+    clearTimeout(hideTimer);
+
+    if (!avatar.isDestroyed()) {
+      avatar.off("move", place);
+    }
   });
 
   avatar.on("move", place);
@@ -110,6 +119,8 @@ export function createBubble(
   function hide(): void {
     clearTimeout(hideTimer);
     hideTimer = undefined;
+    wanted = false;
+    pending = undefined;
 
     if (!win.isDestroyed()) {
       win.hide();
@@ -125,6 +136,7 @@ export function createBubble(
         return;
       }
 
+      wanted = true;
       // Lay the new text out at full width; the page then reports the size it needs
       // (seien:bubble-resize), and the window is shown or fitted to it.
       win.setSize(defaultSize.width, size.height);
@@ -144,6 +156,10 @@ export function createBubble(
 
     isVisible() {
       return !win.isDestroyed() && win.isVisible();
+    },
+
+    isDestroyed() {
+      return win.isDestroyed();
     },
 
     follow: place,

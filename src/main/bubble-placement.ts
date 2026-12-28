@@ -25,7 +25,7 @@ export function placeBubble(
   if (aboveY >= workArea.y) {
     return {
       x: fitX(avatar.x + Math.round((avatar.width - bubble.width) / 2)),
-      y: aboveY,
+      y: fitY(aboveY),
       tail: "bottom",
     };
   }
@@ -33,7 +33,7 @@ export function placeBubble(
   const rightX = avatar.x + Math.round(avatar.width * 0.7);
 
   if (rightX + bubble.width <= workArea.x + workArea.width) {
-    return { x: rightX, y: fitY(head), tail: "left" };
+    return { x: fitX(rightX), y: fitY(head), tail: "left" };
   }
 
   return {

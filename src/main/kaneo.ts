@@ -1,3 +1,4 @@
+import { endpointProblem } from "./endpoint";
 import type { CoachTask, TaskSource } from "./tasks";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -37,10 +38,9 @@ export class KaneoError extends Error {
 /** The API root: the address the user typed, with /api added when it is missing. */
 export function kaneoApiRoot(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, "");
-  const parsed = new URL(trimmed);
 
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new KaneoError("The kaneo address must start with https:// or http://");
+  if (endpointProblem(trimmed) !== undefined) {
+    throw new KaneoError("The kaneo address must be https, or http on your own network");
   }
 
   return trimmed.endsWith("/api") ? trimmed : `${trimmed}/api`;

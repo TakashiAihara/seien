@@ -140,6 +140,8 @@ test("asks for the most urgent task in Claude's words and records it as done", a
     expect(decision.model).toBe("jev-test");
     expect(Object.keys(decision.questions).sort()).toEqual(["emotion", "gesture"]);
     expect(JSON.parse(decision.state).event).toBe("ask");
+    // Claude saw the task's description, so what it wrote is not passed on.
+    expect(decision.state).not.toContain("10 分");
 
     await bubble.getByRole("button", { name: "やった" }).click();
 
@@ -299,6 +301,85 @@ test("refuses settings it cannot use and keeps the saved ones", async ({}, testI
 
     const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as { coach?: unknown };
     expect(saved.coach).toBeUndefined();
+  } finally {
+    await quit(app);
+  }
+});
+
+test("keeps the buttons in view under a long line and scrolls the text", async ({}, testInfo) => {
+  const kaneo = await fakeKaneo({ apiKey: kaneoKey, tasks });
+  const claude = await fakeClaude(Array.from({ length: 30 }, () => "作業").join("\n"));
+  fakes = [kaneo, claude];
+
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, { kaneo: { url: kaneo.url, projectId: "p1" } });
+  const { app } = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="kaneoKey"]').fill(kaneoKey);
+    await settings.locator('input[name="llmKey"]').fill(claudeKey);
+    await settings.locator('button[type="submit"]').click();
+
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toContainText("作業");
+    await expect.poll(() => isBubbleVisible(app)).toBe(true);
+    await expect
+      .poll(() =>
+        bubble.evaluate(() => {
+          const text = document.getElementById("text")!;
+          const button = document.querySelector("button")!.getBoundingClientRect();
+          return button.bottom <= innerHeight && text.scrollHeight > text.clientHeight;
+        }),
+      )
+      .toBe(true);
+    await bubble.getByRole("button", { name: "やった" }).click();
+    await expect(bubble.locator("#text")).toContainText("やりましたね");
+  } finally {
+    await quit(app);
+  }
+});
+
+test("takes the question away on a new connection, and removes a saved key", async ({}, testInfo) => {
+  const first = await fakeKaneo({ apiKey: kaneoKey, tasks });
+  const second = await fakeKaneo({
+    apiKey: "second-key",
+    tasks: [{ id: "s-1", title: "花に水をやる", priority: "low" }],
+  });
+  const claude = await fakeClaude("書類を集めましょう！");
+  fakes = [first, second, claude];
+
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, { kaneo: { url: first.url, projectId: "p1" } });
+  const { app } = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="kaneoKey"]').fill(kaneoKey);
+    await settings.locator('input[name="llmKey"]').fill(claudeKey);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+
+    // The saved key was entered for the first address, so the second one needs its own.
+    await settings.locator('input[name="kaneoUrl"]').fill(second.url);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText(
+      "Enter the API key for the new kaneo address.",
+    );
+
+    await settings.locator('input[name="kaneoKey"]').fill("second-key");
+    await settings.locator('input[name="llmRemove"]').check();
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator('[data-saved="llm"]')).toHaveText("");
+    await expect(settings.locator('input[name="llmRemove"]')).toBeHidden();
+
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toContainText("花に水をやる");
+    await bubble.getByRole("button", { name: "やった" }).click();
+    await expect
+      .poll(() => second.requests.filter((r) => r.method !== "GET").map((r) => r.path))
+      .toEqual(["/api/task/status/s-1", "/api/comment/s-1"]);
+    expect(first.requests.every((r) => r.method === "GET")).toBe(true);
   } finally {
     await quit(app);
   }

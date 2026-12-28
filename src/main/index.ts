@@ -20,11 +20,12 @@ import {
   createCoachController,
   defaultIntervalMinutes,
 } from "./coach-controller";
+import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel } from "./llm";
 import { loadPage, rendererPreload } from "./pages";
 import { isReachable } from "./placement";
-import { loadSecrets, type Secrets, saveSecrets, secretNames } from "./secrets";
+import { type KeyStore, keyState, loadSecrets, saveSecrets } from "./secrets";
 import { createSettingsWindowOpener } from "./settings-window";
 import { loadSettings, saveSettings, type Settings } from "./settings";
 
@@ -230,12 +231,15 @@ if (!app.requestSingleInstanceLock()) {
     const secretsFile = join(app.getPath("userData"), "secrets.json");
     const mainWindow = createWindow(settingsFile);
     const { win, settings } = mainWindow;
-    let secrets: Secrets = loadSecrets(secretsFile, safeStorage);
+    let keys: KeyStore = loadSecrets(secretsFile, safeStorage);
     let bubble: Bubble | undefined;
     let coach: CoachController | undefined;
 
     const bubbleFor = (): Bubble => {
-      bubble ??= createBubble(win, (action) => void coach?.answer(action));
+      if (!bubble || bubble.isDestroyed()) {
+        bubble = createBubble(win, (viewId, action) => void coach?.answer(viewId, action));
+      }
+
       return bubble;
     };
 
@@ -244,12 +248,10 @@ if (!app.requestSingleInstanceLock()) {
       bubble: bubbleFor,
       bubbleVisible: () => bubble?.isVisible() ?? false,
       settings,
-      secrets: () => secrets,
-      persist: () => persistSettings(settingsFile, settings),
+      secrets: () => keys.secrets,
+      persist: () => saveSettings(settingsFile, settings),
       locale: localeOf(app.getLocale()),
     });
-
-    const isConnected = () => settings.coach?.kaneo !== undefined && secrets.kaneo !== undefined;
 
     const openSettings = createSettingsWindowOpener({
       form(): ConnectionForm {
@@ -263,51 +265,38 @@ if (!app.requestSingleInstanceLock()) {
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,
           saved: {
-            kaneo: secrets.kaneo !== undefined,
-            llm: secrets.llm !== undefined,
-            decider: secrets.decider !== undefined,
+            kaneo: keyState(keys, "kaneo"),
+            llm: keyState(keys, "llm"),
+            decider: keyState(keys, "decider"),
           },
           encrypted: safeStorage.isEncryptionAvailable(),
         };
       },
 
       apply(update: ConnectionUpdate): void {
-        const wasConnected = isConnected();
-        const next: Secrets = { ...secrets };
+        const before = { coach: settings.coach ?? {}, keys };
+        const after = updateConnections(before, update);
 
-        for (const name of secretNames) {
-          const value = update.keys[name];
+        // An address and its key take effect together or not at all.
+        saveSecrets(secretsFile, after.keys, safeStorage);
 
-          if (value === null) {
-            delete next[name];
-          } else if (value.trim() !== "") {
-            next[name] = value.trim();
+        try {
+          saveSettings(settingsFile, { ...settings, coach: after.coach });
+        } catch (error) {
+          saveSecrets(secretsFile, before.keys, safeStorage);
+          throw error;
+        }
+
+        settings.coach = after.coach;
+        keys = after.keys;
+
+        if (kaneoChanged(before, after)) {
+          coach?.reset();
+
+          // Greet the user with the first task as soon as kaneo is connected.
+          if (after.coach.kaneo && after.keys.secrets.kaneo) {
+            void coach?.askNow(true);
           }
-        }
-
-        saveSecrets(secretsFile, next, safeStorage);
-        secrets = next;
-
-        const coachSettings = (settings.coach ??= {});
-        const kaneoUrl = update.kaneoUrl.trim();
-
-        if (kaneoUrl === "") {
-          delete coachSettings.kaneo;
-        } else {
-          coachSettings.kaneo = { url: kaneoUrl, projectId: update.kaneoProjectId.trim() };
-        }
-
-        coachSettings.llmModel = update.llmModel.trim() || defaultLlmModel;
-        coachSettings.decider = {
-          url: update.deciderUrl.trim(),
-          model: update.deciderModel.trim() || defaultDeciderModel,
-        };
-        coachSettings.intervalMinutes = update.intervalMinutes;
-        persistSettings(settingsFile, settings);
-
-        // Greet the user with the first task as soon as kaneo is connected.
-        if (!wasConnected && isConnected()) {
-          void coach?.askNow(true);
         }
       },
     });

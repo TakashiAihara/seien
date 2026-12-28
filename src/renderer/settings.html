@@ -19,12 +19,18 @@
         <label>Project ID <input name="kaneoProjectId" type="text" /></label>
         <label>API key <input name="kaneoKey" type="password" autocomplete="off" /></label>
         <p class="note" data-saved="kaneo"></p>
+        <label class="remove" data-remove="kaneo" hidden
+          ><input name="kaneoRemove" type="checkbox" /> Remove the saved key</label
+        >
       </fieldset>
 
       <fieldset>
         <legend>What the avatar says (Claude)</legend>
         <label>Anthropic API key <input name="llmKey" type="password" autocomplete="off" /></label>
         <p class="note" data-saved="llm"></p>
+        <label class="remove" data-remove="llm" hidden
+          ><input name="llmRemove" type="checkbox" /> Remove the saved key</label
+        >
         <label>Model <input name="llmModel" type="text" /></label>
         <p class="note">Without a key, the avatar uses a fixed line.</p>
       </fieldset>
@@ -35,9 +41,12 @@
         <label>Model <input name="deciderModel" type="text" /></label>
         <label>API key <input name="deciderKey" type="password" autocomplete="off" /></label>
         <p class="note" data-saved="decider"></p>
+        <label class="remove" data-remove="decider" hidden
+          ><input name="deciderRemove" type="checkbox" /> Remove the saved key</label
+        >
         <p class="note">
           Any server with the /v1/systemone API works. Without a key for TypeSafe's address, the
-          avatar uses fixed motions.
+          avatar uses fixed motions. A saved key is forgotten when the address changes.
         </p>
       </fieldset>
 

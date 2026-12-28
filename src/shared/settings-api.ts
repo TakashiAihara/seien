@@ -1,3 +1,5 @@
+export type KeyState = "none" | "saved" | "unreadable";
+
 /** The connection settings as the settings window shows them. Keys are never sent to the page. */
 export type ConnectionForm = {
   kaneoUrl: string;
@@ -6,8 +8,8 @@ export type ConnectionForm = {
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
-  /** Which keys are already saved. */
-  saved: { kaneo: boolean; llm: boolean; decider: boolean };
+  /** Which keys are already saved, and which of those the system cannot decrypt right now. */
+  saved: { kaneo: KeyState; llm: KeyState; decider: KeyState };
   /** False when the operating system offers no way to encrypt the saved keys. */
   encrypted: boolean;
 };

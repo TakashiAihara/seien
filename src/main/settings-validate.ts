@@ -1,13 +1,32 @@
 import type { ConnectionUpdate } from "../shared/settings-api";
-import { kaneoApiRoot } from "./kaneo";
+import { endpointProblem } from "./endpoint";
+
+function describe(what: string, url: string): string | undefined {
+  switch (endpointProblem(url)) {
+    case "invalid":
+      return `The ${what} address is not a valid URL.`;
+    case "scheme":
+      return `The ${what} address must start with https:// or http://.`;
+    case "insecure":
+      return `The ${what} address must start with https:// outside your own network.`;
+    case undefined:
+      return undefined;
+  }
+}
 
 /** Checks what the user typed; returns a message for the first problem, or undefined. */
 export function validateUpdate(update: ConnectionUpdate): string | undefined {
-  if (update.kaneoUrl.trim() !== "") {
-    try {
-      kaneoApiRoot(update.kaneoUrl);
-    } catch {
-      return "The kaneo address is not a valid http(s) URL.";
+  const kaneoUrl = update.kaneoUrl.trim();
+
+  if (kaneoUrl === "") {
+    if ((update.keys.kaneo ?? "").trim() !== "") {
+      return "Enter the kaneo address.";
+    }
+  } else {
+    const problem = describe("kaneo", kaneoUrl);
+
+    if (problem !== undefined) {
+      return problem;
     }
 
     if (update.kaneoProjectId.trim() === "") {
@@ -15,14 +34,10 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
     }
   }
 
-  try {
-    const decider = new URL(update.deciderUrl.trim());
+  const problem = describe("decision model", update.deciderUrl.trim());
 
-    if (decider.protocol !== "https:" && decider.protocol !== "http:") {
-      return "The decision model address must start with https:// or http://.";
-    }
-  } catch {
-    return "The decision model address is not a valid URL.";
+  if (problem !== undefined) {
+    return problem;
   }
 
   if (

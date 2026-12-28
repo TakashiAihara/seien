@@ -73,6 +73,7 @@ const words = {
     error: "タスクを読めませんでした。設定と接続を確かめてください。",
     notConfigured: "トレイの「設定…」から kaneo をつなぐと、タスクを頼めるようになります。",
     recordFailed: "kaneo に記録できませんでした。あとでもう一度試してください。",
+    noteFailed: "kaneo へのコメントだけは残せませんでした。",
     doneButton: "やった",
     laterButton: "あとで",
     closeButton: "閉じる",
@@ -89,6 +90,7 @@ const words = {
     notConfigured:
       "Connect kaneo from Settings… in the tray menu, and I'll start asking for tasks.",
     recordFailed: "I couldn't record that in kaneo. Please try again later.",
+    noteFailed: "Only the comment in kaneo is missing.",
     doneButton: "Done",
     laterButton: "Later",
     closeButton: "Close",

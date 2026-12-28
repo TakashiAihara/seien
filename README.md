@@ -17,6 +17,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
   model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's
   keychain where available, and never in `settings.json`.
+- Addresses must start with `https://`, except on your own network, where `http://` works too. A saved
+  key stays with its server: it is not sent to a new address.
 - seien never does a task itself: it only reads tasks, asks you, and records your answer.
 
 ## Development

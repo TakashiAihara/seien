@@ -33,6 +33,17 @@ describe("placeBubble", () => {
     expect(placed).toEqual({ x: 1420, y: 84, tail: "right" });
   });
 
+  test("stays on screen wherever the avatar was dragged", () => {
+    for (let x = -350; x <= 1900; x += 50) {
+      for (let y = -650; y <= 1000; y += 50) {
+        const placed = placeBubble({ x, y, width: 400, height: 720 }, bubble, workArea);
+
+        expect(placed.x).toBeWithin(0, workArea.width - bubble.width + 1);
+        expect(placed.y).toBeWithin(0, workArea.height - bubble.height + 1);
+      }
+    }
+  });
+
   test("respects a work area that does not start at the origin", () => {
     const placed = placeBubble({ x: 2000, y: 100, width: 400, height: 720 }, bubble, {
       x: 1920,

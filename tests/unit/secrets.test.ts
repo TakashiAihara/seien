@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Cipher, loadSecrets, saveSecrets } from "../../src/main/secrets";
+import {
+  type Cipher,
+  type KeyStore,
+  keyState,
+  loadSecrets,
+  saveSecrets,
+} from "../../src/main/secrets";
 
 const reversing: Cipher = {
   isEncryptionAvailable: () => true,
@@ -22,15 +28,17 @@ function withFile(run: (file: string) => void): void {
   }
 }
 
+const store = (secrets: KeyStore["secrets"]): KeyStore => ({ secrets, unreadable: {} });
+
 describe("secrets", () => {
   test("round-trips encrypted keys without writing them in plain text", () => {
     withFile((file) => {
-      expect(saveSecrets(file, { kaneo: "kaneo-key", llm: "llm-key" }, reversing)).toBe(true);
+      saveSecrets(file, store({ kaneo: "kaneo-key", llm: "llm-key" }), reversing);
 
       const text = readFileSync(file, "utf8");
       expect(text).not.toContain("kaneo-key");
       expect(text).not.toContain("llm-key");
-      expect(loadSecrets(file, reversing)).toEqual({ kaneo: "kaneo-key", llm: "llm-key" });
+      expect(loadSecrets(file, reversing)).toEqual(store({ kaneo: "kaneo-key", llm: "llm-key" }));
 
       // Windows has no permission bits; there the user's profile folder limits who can read the file.
       if (process.platform !== "win32") {
@@ -41,38 +49,40 @@ describe("secrets", () => {
 
   test("falls back to plain text when the system offers no encryption", () => {
     withFile((file) => {
-      expect(saveSecrets(file, { decider: "d" }, unavailable)).toBe(false);
+      saveSecrets(file, store({ decider: "d" }), unavailable);
       expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
-        encrypted: false,
-        values: { decider: "d" },
+        decider: { encrypted: false, value: "d" },
       });
-      expect(loadSecrets(file, unavailable)).toEqual({ decider: "d" });
+      expect(loadSecrets(file, unavailable)).toEqual(store({ decider: "d" }));
     });
   });
 
-  test("drops a key that no longer decrypts and keeps the rest", () => {
+  test("keeps a key that does not decrypt right now through a save, until it reads again", () => {
     withFile((file) => {
-      saveSecrets(file, { kaneo: "a", llm: "b" }, reversing);
-      let calls = 0;
-      const flaky: Cipher = {
-        ...reversing,
-        decryptString: (encrypted) => {
-          calls += 1;
-          if (calls === 1) throw new Error("keyring changed");
-          return reversing.decryptString(encrypted);
+      saveSecrets(file, store({ kaneo: "a", llm: "b" }), reversing);
+      const locked: Cipher = {
+        ...unavailable,
+        decryptString: () => {
+          throw new Error("keyring locked");
         },
       };
-      expect(loadSecrets(file, flaky)).toEqual({ llm: "b" });
+      const loaded = loadSecrets(file, locked);
+      expect(loaded.secrets).toEqual({});
+      expect(keyState(loaded, "kaneo")).toBe("unreadable");
+      expect(keyState(loaded, "decider")).toBe("none");
+
+      saveSecrets(file, { ...loaded, secrets: { decider: "c" } }, locked);
+      expect(loadSecrets(file, reversing)).toEqual(store({ kaneo: "a", llm: "b", decider: "c" }));
     });
   });
 
   test("reads a missing, broken or foreign file as no keys", () => {
     withFile((file) => {
-      expect(loadSecrets(file, reversing)).toEqual({});
+      expect(loadSecrets(file, reversing)).toEqual(store({}));
       writeFileSync(file, "{ nope");
-      expect(loadSecrets(file, reversing)).toEqual({});
-      writeFileSync(file, JSON.stringify({ encrypted: false, values: { other: "x", kaneo: 5 } }));
-      expect(loadSecrets(file, reversing)).toEqual({});
+      expect(loadSecrets(file, reversing)).toEqual(store({}));
+      writeFileSync(file, JSON.stringify({ other: { encrypted: false, value: "x" }, kaneo: 5 }));
+      expect(loadSecrets(file, reversing)).toEqual(store({}));
     });
   });
 });

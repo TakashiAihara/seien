@@ -13,9 +13,13 @@ body {
 #bubble {
   position: relative;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   /* Room for the tail on each side the tail can point to. */
   margin: 14px;
   max-width: 320px;
+  /* The window is at most 400px high; long text scrolls so that the buttons stay in view. */
+  max-height: 372px;
   padding: 12px 16px;
   color: #2b2238;
   font:
@@ -63,13 +67,16 @@ body {
 }
 
 #text {
+  min-height: 0;
   margin: 0;
+  overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 #buttons {
   display: flex;
+  flex-shrink: 0;
   gap: 8px;
   justify-content: flex-end;
   margin-top: 10px;
