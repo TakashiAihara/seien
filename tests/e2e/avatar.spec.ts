@@ -196,6 +196,7 @@ for (const [name, extraArgs] of [
       // points shrink with the window.
       const [width, height] = await page.evaluate(() => [innerWidth, innerHeight] as const);
       const scale = height / 720;
+      console.log(`avatar window ${name}: ${width}x${height}`);
 
       for (const [probeX, probeY, expected] of probes) {
         const x = Math.round(width / 2 + (probeX - 200) * scale);
