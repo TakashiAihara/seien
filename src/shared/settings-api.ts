@@ -1,3 +1,6 @@
+/** The most characters the instructions can have. */
+export const maxInstructionsLength = 4000;
+
 export type KeyState = "none" | "saved" | "unreadable";
 
 /** The connection settings as the settings window shows them. Keys are never sent to the page. */
@@ -5,6 +8,7 @@ export type ConnectionForm = {
   kaneoUrl: string;
   kaneoProjectId: string;
   llmModel: string;
+  instructions: string;
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
@@ -19,6 +23,7 @@ export type ConnectionUpdate = {
   kaneoUrl: string;
   kaneoProjectId: string;
   llmModel: string;
+  instructions: string;
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;

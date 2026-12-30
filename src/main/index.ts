@@ -305,6 +305,7 @@ if (!app.requestSingleInstanceLock()) {
           kaneoUrl: coachSettings.kaneo?.url ?? "",
           kaneoProjectId: coachSettings.kaneo?.projectId ?? "",
           llmModel: coachSettings.llmModel ?? defaultLlmModel,
+          instructions: coachSettings.instructions ?? "",
           deciderUrl: coachSettings.decider?.url ?? defaultDeciderUrl,
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,

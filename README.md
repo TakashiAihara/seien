@@ -17,6 +17,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
   - `Later` (あとで) leaves a comment and puts the task off for two hours.
 - It asks again on the interval you set (60 minutes by default), or now with `Ask for a task now`.
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
+- `Instructions` in the settings tell Claude how the avatar should talk and behave: its tone, its name,
+  what to call you. They apply to what Claude writes, not to the fixed lines or the motions.
 - With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
   model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's

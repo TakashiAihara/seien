@@ -32,7 +32,19 @@
           ><input name="llmRemove" type="checkbox" /> Remove the saved key</label
         >
         <label>Model <input name="llmModel" type="text" /></label>
-        <p class="note">Without a key, the avatar uses a fixed line.</p>
+        <p class="note">Without a key, the avatar uses a fixed line and cannot talk with you.</p>
+        <label
+          >Instructions
+          <textarea
+            name="instructions"
+            rows="5"
+            placeholder="例: 関西弁で、親友みたいに話して。私のことは「たかし」と呼んで。"
+          ></textarea>
+        </label>
+        <p class="note">
+          How the avatar should talk and behave, in your own words. They go to Claude with every
+          line it writes. The fixed lines and the choice of motions do not follow them.
+        </p>
       </fieldset>
 
       <fieldset>

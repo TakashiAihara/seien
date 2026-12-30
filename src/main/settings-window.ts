@@ -23,6 +23,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.kaneoUrl === "string" &&
     typeof v.kaneoProjectId === "string" &&
     typeof v.llmModel === "string" &&
+    typeof v.instructions === "string" &&
     typeof v.deciderUrl === "string" &&
     typeof v.deciderModel === "string" &&
     typeof v.intervalMinutes === "number" &&

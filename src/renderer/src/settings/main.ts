@@ -1,8 +1,16 @@
-import type { ConnectionForm, KeyState } from "../../../shared/settings-api";
+import {
+  type ConnectionForm,
+  type KeyState,
+  maxInstructionsLength,
+} from "../../../shared/settings-api";
 
 const form = document.getElementById("form") as HTMLFormElement;
 const status = document.getElementById("status") as HTMLParagraphElement;
 const storage = document.getElementById("storage") as HTMLParagraphElement;
+
+const instructions = form.elements.namedItem("instructions") as HTMLTextAreaElement;
+
+instructions.maxLength = maxInstructionsLength;
 
 const savedNote: Record<KeyState, string> = {
   none: "",
@@ -30,6 +38,7 @@ function render(current: ConnectionForm): void {
   field("kaneoUrl").value = current.kaneoUrl;
   field("kaneoProjectId").value = current.kaneoProjectId;
   field("llmModel").value = current.llmModel;
+  instructions.value = current.instructions;
   field("deciderUrl").value = current.deciderUrl;
   field("deciderModel").value = current.deciderModel;
   field("intervalMinutes").value = String(current.intervalMinutes);
@@ -69,6 +78,7 @@ form.addEventListener("submit", (event) => {
       kaneoUrl: field("kaneoUrl").value,
       kaneoProjectId: field("kaneoProjectId").value,
       llmModel: field("llmModel").value,
+      instructions: instructions.value,
       deciderUrl: field("deciderUrl").value,
       deciderModel: field("deciderModel").value,
       intervalMinutes: Number(field("intervalMinutes").value),

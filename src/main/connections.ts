@@ -71,6 +71,14 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
   }
 
   coach.llmModel = update.llmModel.trim() || defaultLlmModel;
+  const instructions = update.instructions.trim();
+
+  if (instructions === "") {
+    delete coach.instructions;
+  } else {
+    coach.instructions = instructions;
+  }
+
   coach.decider = { url: deciderUrl, model: update.deciderModel.trim() || defaultDeciderModel };
   coach.intervalMinutes = update.intervalMinutes;
 

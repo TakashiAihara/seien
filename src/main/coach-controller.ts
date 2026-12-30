@@ -315,6 +315,7 @@ export function createCoachController(options: {
         line = await writeAsk({
           apiKey: llmKey,
           model: coach.llmModel ?? defaultLlmModel,
+          instructions: coach.instructions,
           task,
           locale: options.locale,
           now,
@@ -442,6 +443,7 @@ export function createCoachController(options: {
       line = await writeReply({
         apiKey,
         model: options.settings.coach?.llmModel ?? defaultLlmModel,
+        instructions: options.settings.coach?.instructions,
         history: conversation.history(),
         text,
         context: talkContext({ tasks, asking: question?.task, now: new Date() }),

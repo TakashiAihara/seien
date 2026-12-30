@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { askPrompt, talkContext } from "../../src/main/llm";
+import { askPrompt, talkContext, withInstructions } from "../../src/main/llm";
 
 test("askPrompt sends the task and the language, with long descriptions cut", () => {
   const prompt = JSON.parse(
@@ -45,4 +45,12 @@ test("talkContext tells the open tasks without their descriptions", () => {
 
   expect(context).toContain("確定申告");
   expect(context).not.toContain("secret detail");
+});
+
+test("withInstructions adds the user's words after the base, and nothing when there are none", () => {
+  expect(withInstructions("base", undefined)).toBe("base");
+
+  const text = withInstructions("base", "関西弁で話して");
+  expect(text).toStartWith("base");
+  expect(text).toContain("<instructions>\n関西弁で話して\n</instructions>");
 });

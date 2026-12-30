@@ -17,6 +17,7 @@ const keep: ConnectionUpdate = {
   kaneoUrl: "https://a.example.com",
   kaneoProjectId: "p1",
   llmModel: "claude-opus-5-5",
+  instructions: "",
   deciderUrl: jev,
   deciderModel: "jev-latest",
   intervalMinutes: 30,
@@ -31,6 +32,14 @@ describe("updateConnections", () => {
     expect(next.coach.snoozes).toEqual(current.coach.snoozes);
     expect(next.coach.intervalMinutes).toBe(30);
     expect(kaneoChanged(current, next)).toBe(false);
+  });
+
+  test("sets the instructions, and forgets them when the field is emptied", () => {
+    const set = updateConnections(current, { ...keep, instructions: "  Be brief.\n" });
+    expect(set.coach.instructions).toBe("Be brief.");
+
+    const emptied = updateConnections({ ...current, coach: set.coach }, keep);
+    expect(emptied.coach).not.toHaveProperty("instructions");
   });
 
   test("removes and replaces keys", () => {

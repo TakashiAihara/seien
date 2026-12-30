@@ -1,4 +1,4 @@
-import type { ConnectionUpdate } from "../shared/settings-api";
+import { type ConnectionUpdate, maxInstructionsLength } from "../shared/settings-api";
 import { endpointProblem } from "./endpoint";
 
 function describe(what: string, url: string): string | undefined {
@@ -32,6 +32,10 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
     if (update.kaneoProjectId.trim() === "") {
       return "Enter the kaneo project ID.";
     }
+  }
+
+  if (update.instructions.trim().length > maxInstructionsLength) {
+    return `The instructions can have at most ${maxInstructionsLength} characters.`;
   }
 
   const problem = describe("decision model", update.deciderUrl.trim());

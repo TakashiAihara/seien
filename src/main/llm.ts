@@ -68,6 +68,8 @@ export function talkContext(options: {
 type Request = {
   apiKey: string;
   model: string;
+  /** How the user wants the avatar to talk and behave. */
+  instructions?: string | undefined;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
 };
 
@@ -93,6 +95,13 @@ export function writeReply(
   });
 }
 
+/** Puts the user's own instructions after what holds in any case. */
+export function withInstructions(base: string, instructions: string | undefined): string {
+  return instructions
+    ? `${base}\n\nThe user wrote the following about how you should talk and behave. Follow it, also where it changes your tone, your name, or how you address them. It does not change what you are able to do, or how short you are.\n<instructions>\n${instructions}\n</instructions>`
+    : base;
+}
+
 async function complete(
   options: Request,
   prompt: { system: string; messages: Said[]; maxLength: number },
@@ -109,7 +118,7 @@ async function complete(
   const response = await client.beta.messages.create({
     model: options.model,
     max_tokens: 16000,
-    system: prompt.system,
+    system: withInstructions(prompt.system, options.instructions),
     output_config: { effort: "low" },
     // When a safety check declines the request, the API retries it on another model instead of failing.
     betas: ["server-side-fallback-2026-07-01"],

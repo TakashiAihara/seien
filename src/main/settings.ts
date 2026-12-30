@@ -5,6 +5,8 @@ import { dirname } from "node:path";
 export type CoachSettings = {
   kaneo?: { url: string; projectId: string };
   llmModel?: string;
+  /** How the user wants the avatar to talk and behave, in their own words. */
+  instructions?: string;
   decider?: { url: string; model: string };
   intervalMinutes?: number;
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
@@ -41,6 +43,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (nonEmptyString(source.llmModel)) {
     coach.llmModel = source.llmModel;
+  }
+
+  if (nonEmptyString(source.instructions)) {
+    coach.instructions = source.instructions;
   }
 
   const decider = source.decider as { url?: unknown; model?: unknown } | undefined;
