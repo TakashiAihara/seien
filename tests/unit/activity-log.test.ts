@@ -54,6 +54,36 @@ describe("createActivityLog", () => {
     });
   });
 
+  test("replaces a user name and password in an address, however they are written", () => {
+    const { log, entries } = setup();
+    log.record("settings-saved", {
+      urls: [
+        "https://me:pass word@example.com/v1",
+        'https://me:pa"ss@example.com/v1',
+        "https://me:first@second@example.com/v1",
+        "https://example.com/v1?q=a@b",
+      ],
+      text: "could not reach https://me:pw@example.com/v1, wrote to a@b.example",
+    });
+
+    expect(entries()[0]).toMatchObject({
+      urls: [
+        "https://[key]@example.com/v1",
+        "https://[key]@example.com/v1",
+        "https://[key]@example.com/v1",
+        "https://example.com/v1?q=a@b",
+      ],
+      text: "could not reach https://[key]@example.com/v1, wrote to a@b.example",
+    });
+  });
+
+  test("replaces a key that an answer uses as the name of a field", () => {
+    const { log, entries } = setup();
+    log.record("exchange", { response: [{ "sk-secret": { ok: true } }] });
+
+    expect(entries()[0].response).toEqual([{ "[key]": { ok: true } }]);
+  });
+
   test("does not fail the work when the log cannot be written", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const log = createActivityLog({
@@ -176,6 +206,23 @@ describe("createDailyFiles", () => {
 
   test("keeps today even when it alone is beyond the limit", () => {
     createDailyFiles(directory, 1)("a long line", at);
+
+    expect(readdirSync(directory)).toEqual(["2026-12-30.jsonl"]);
+  });
+
+  test("deletes older days as soon as today's lines go beyond the limit", () => {
+    writeFileSync(join(directory, "2026-12-29.jsonl"), "x".repeat(90));
+    const sink = createDailyFiles(directory, 100);
+    sink("a", at);
+    expect(readdirSync(directory).sort()).toEqual(["2026-12-29.jsonl", "2026-12-30.jsonl"]);
+
+    sink("x".repeat(20), at);
+    expect(readdirSync(directory)).toEqual(["2026-12-30.jsonl"]);
+  });
+
+  test("keeps the day it writes to when the clock was set back", () => {
+    writeFileSync(join(directory, "2026-12-31.jsonl"), "x".repeat(101));
+    createDailyFiles(directory, 100)("a", at);
 
     expect(readdirSync(directory)).toEqual(["2026-12-30.jsonl"]);
   });

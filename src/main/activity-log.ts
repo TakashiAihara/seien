@@ -66,6 +66,23 @@ function parsed(text: string): unknown {
   }
 }
 
+/** Replaces the user name and password an address can carry in front of its host. */
+function withoutUserInfo(text: string): string {
+  if (/^\s*https?:\/\//i.test(text) && URL.canParse(text)) {
+    const url = new URL(text);
+
+    // The address as the user typed it may hold spaces, quotes or a second @ in the password.
+    if (url.username || url.password) {
+      url.username = "";
+      url.password = "";
+
+      return url.href.replace("//", "//[key]@");
+    }
+  }
+
+  return text.replace(/\/\/[^\s/@"]+@/g, "//[key]@");
+}
+
 /**
  * Keeps a full record of what seien did, one JSON object per line. `secrets` are the keys in use:
  * wherever one turns up, also inside an error or an echoed answer, `[key]` is written instead.
@@ -92,8 +109,7 @@ export function createActivityLog(options: {
   }
 
   function redact(text: string): string {
-    // An address can carry a user name and password in front of its host.
-    let clean = text.replace(/\/\/[^\s/@"]+@/g, "//[key]@");
+    let clean = withoutUserInfo(text);
 
     // The longest first, in case one key contains another.
     for (const secret of [...known].sort((a, b) => b.length - a.length)) {
@@ -115,7 +131,18 @@ export function createActivityLog(options: {
           }
 
           // What this returns is visited in turn, so the texts inside are redacted too.
-          return value instanceof Error ? describeError(value) : value;
+          if (value instanceof Error) {
+            return describeError(value);
+          }
+
+          // An answer can also hold a key as the name of a field.
+          if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+            return Object.fromEntries(
+              Object.entries(value).map(([name, field]) => [redact(name), field]),
+            );
+          }
+
+          return value;
         },
       );
       options.sink(line, at);
@@ -186,40 +213,52 @@ export function createActivityLog(options: {
 
 const dayFile = /^\d{4}-\d{2}-\d{2}\.jsonl$/;
 
-/** Deletes the oldest days until the rest fits in `maxBytes`. The newest day always stays. */
-function prune(directory: string, maxBytes: number): void {
-  const newestFirst = readdirSync(directory)
-    .filter((name) => dayFile.test(name))
+/**
+ * Deletes the oldest days until the rest fits in `maxBytes`, but never the file named `current`.
+ * Returns the bytes that are left.
+ */
+function prune(directory: string, current: string, maxBytes: number): number {
+  const older = readdirSync(directory)
+    .filter((name) => dayFile.test(name) && name !== current)
     .sort()
     .reverse();
-  let total = 0;
+  let kept = statSync(join(directory, current)).size;
+  let full = false;
 
-  for (const [index, name] of newestFirst.entries()) {
+  for (const name of older) {
     const file = join(directory, name);
-    total += statSync(file).size;
+    const { size } = statSync(file);
+    full ||= kept + size > maxBytes;
 
-    if (index > 0 && total > maxBytes) {
+    if (full) {
       rmSync(file, { force: true });
+    } else {
+      kept += size;
     }
   }
+
+  return kept;
 }
 
 /** Writes lines to one file per local day in `directory`, readable only by the user. */
 export function createDailyFiles(directory: string, maxBytes: number): LogSink {
-  let day: string | undefined;
+  let current: string | undefined;
+  let total = 0;
 
   return (line, now) => {
-    const today = localDay(now);
+    const name = `${localDay(now)}.jsonl`;
+    const text = `${line}\n`;
 
-    if (today !== day) {
+    if (name !== current) {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
     }
 
-    appendFileSync(join(directory, `${today}.jsonl`), `${line}\n`, { mode: 0o600 });
+    appendFileSync(join(directory, name), text, { mode: 0o600 });
+    total += Buffer.byteLength(text);
 
-    if (today !== day) {
-      day = today;
-      prune(directory, maxBytes);
+    if (name !== current || total > maxBytes) {
+      total = prune(directory, name, maxBytes);
+      current = name;
     }
   };
 }
