@@ -1,0 +1,52 @@
+import type { ConnectionUpdate } from "../shared/settings-api";
+import { endpointProblem } from "./endpoint";
+
+function describe(what: string, url: string): string | undefined {
+  switch (endpointProblem(url)) {
+    case "invalid":
+      return `The ${what} address is not a valid URL.`;
+    case "scheme":
+      return `The ${what} address must start with https:// or http://.`;
+    case "insecure":
+      return `The ${what} address must start with https:// outside your own network.`;
+    case undefined:
+      return undefined;
+  }
+}
+
+/** Checks what the user typed; returns a message for the first problem, or undefined. */
+export function validateUpdate(update: ConnectionUpdate): string | undefined {
+  const kaneoUrl = update.kaneoUrl.trim();
+
+  if (kaneoUrl === "") {
+    if ((update.keys.kaneo ?? "").trim() !== "") {
+      return "Enter the kaneo address.";
+    }
+  } else {
+    const problem = describe("kaneo", kaneoUrl);
+
+    if (problem !== undefined) {
+      return problem;
+    }
+
+    if (update.kaneoProjectId.trim() === "") {
+      return "Enter the kaneo project ID.";
+    }
+  }
+
+  const problem = describe("decision model", update.deciderUrl.trim());
+
+  if (problem !== undefined) {
+    return problem;
+  }
+
+  if (
+    !Number.isInteger(update.intervalMinutes) ||
+    update.intervalMinutes < 1 ||
+    update.intervalMinutes > 24 * 60
+  ) {
+    return "The interval must be a whole number of minutes from 1 to 1440.";
+  }
+
+  return undefined;
+}

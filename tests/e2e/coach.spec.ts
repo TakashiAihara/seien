@@ -1,0 +1,386 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type ElectronApplication, type Page, expect, test } from "@playwright/test";
+import { makeVrm } from "../fixtures/make-vrm";
+import { launch, quit } from "./app";
+import { type Fake, fakeClaude, fakeDecider, fakeKaneo } from "./fakes";
+
+const kaneoKey = "kaneo-test-key";
+const claudeKey = "claude-test-key";
+const deciderKey = "decider-test-key";
+
+const tasks = [
+  { id: "t-low", title: "本棚を片付ける", priority: "low" },
+  { id: "t-urgent", title: "確定申告の書類を集める", priority: "urgent" },
+  { id: "t-high", title: "歯医者を予約する", priority: "high" },
+];
+
+type Performed = { emotion: string; gesture: string };
+
+function seed(userData: string, coach: unknown): string {
+  mkdirSync(userData, { recursive: true });
+  const avatar = join(userData, "box.vrm");
+  writeFileSync(avatar, makeVrm({ textured: true }));
+  const file = join(userData, "settings.json");
+  writeFileSync(file, JSON.stringify({ avatarPath: avatar, coach }));
+
+  return file;
+}
+
+async function start(
+  userData: string,
+  env: Record<string, string> = {},
+): Promise<{ app: ElectronApplication; performed: () => Promise<Performed[]> }> {
+  // Japanese, so that the avatar speaks the way the app's users will hear it.
+  const app = await launch(userData, ["--lang=ja"], {
+    NO_PROXY: "127.0.0.1,localhost",
+    no_proxy: "127.0.0.1,localhost",
+    ...env,
+  });
+  await app.firstWindow();
+
+  // Records what the app asks the avatar to perform, as the page would receive it.
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) throw new Error("no window");
+    const performed: unknown[] = [];
+    (globalThis as unknown as { performed: unknown[] }).performed = performed;
+    const send = win.webContents.send.bind(win.webContents);
+    win.webContents.send = (channel: string, ...args: unknown[]) => {
+      if (channel === "seien:perform") performed.push(args[0]);
+      send(channel, ...args);
+    };
+  });
+
+  return {
+    app,
+    performed: () =>
+      app.evaluate(() => (globalThis as unknown as { performed: Performed[] }).performed),
+  };
+}
+
+async function pageAt(app: ElectronApplication, name: string): Promise<Page> {
+  await expect
+    .poll(() => app.windows().some((w) => w.url().endsWith(`/${name}.html`)), { timeout: 15_000 })
+    .toBe(true);
+
+  return app.windows().find((w) => w.url().endsWith(`/${name}.html`))!;
+}
+
+async function openSettings(app: ElectronApplication): Promise<Page> {
+  await app.evaluate(({ app }) => app.emit("seien:open-settings"));
+  const page = await pageAt(app, "settings");
+  await expect(page.locator('input[name="intervalMinutes"]')).not.toHaveValue("");
+
+  return page;
+}
+
+async function askNow(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ app }) => app.emit("seien:ask-now"));
+}
+
+function isBubbleVisible(app: ElectronApplication): Promise<boolean> {
+  return app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().some(
+      (w) => w.webContents.getURL().endsWith("/bubble.html") && w.isVisible(),
+    ),
+  );
+}
+
+let fakes: Fake[] = [];
+
+test.afterEach(async () => {
+  await Promise.all(fakes.map((fake) => fake.close()));
+  fakes = [];
+});
+
+test("asks for the most urgent task in Claude's words and records it as done", async ({}, testInfo) => {
+  const kaneo = await fakeKaneo({ apiKey: kaneoKey, tasks });
+  const claude = await fakeClaude("書類集め、いまなら 10 分で終わります。いきましょう！");
+  const decider = await fakeDecider({ emotion: "surprised", gesture: "cheer" });
+  fakes = [kaneo, claude, decider];
+
+  const userData = testInfo.outputPath("user-data");
+  const settingsFile = seed(userData, {
+    kaneo: { url: kaneo.url, projectId: "p1" },
+    decider: { url: `${decider.url}/v1/systemone`, model: "jev-test" },
+  });
+  const { app, performed } = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="kaneoKey"]').fill(kaneoKey);
+    await settings.locator('input[name="llmKey"]').fill(claudeKey);
+    await settings.locator('input[name="deciderKey"]').fill(deciderKey);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+
+    // Connecting kaneo starts the first ask.
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toHaveText(
+      "書類集め、いまなら 10 分で終わります。いきましょう！",
+    );
+    await expect.poll(() => isBubbleVisible(app)).toBe(true);
+    await expect.poll(performed).toEqual([{ emotion: "surprised", gesture: "cheer" }]);
+
+    const messages = claude.requests.filter((r) => r.path.startsWith("/v1/messages"));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.headers.authorization).toBe(`Bearer ${claudeKey}`);
+    const request = messages[0]!.body as { model: string; messages: { content: string }[] };
+    expect(request.model).toBe("claude-opus-5-5");
+    expect(JSON.parse(request.messages[0]!.content).task.title).toBe("確定申告の書類を集める");
+
+    expect(decider.requests).toHaveLength(1);
+    expect(decider.requests[0]!.headers.authorization).toBe(`Bearer ${deciderKey}`);
+    const decision = decider.requests[0]!.body as {
+      model: string;
+      state: string;
+      questions: object;
+    };
+    expect(decision.model).toBe("jev-test");
+    expect(Object.keys(decision.questions).sort()).toEqual(["emotion", "gesture"]);
+    expect(JSON.parse(decision.state).event).toBe("ask");
+    // Claude saw the task's description, so what it wrote is not passed on.
+    expect(decision.state).not.toContain("10 分");
+
+    await bubble.getByRole("button", { name: "やった" }).click();
+
+    await expect
+      .poll(() => kaneo.requests.filter((r) => r.method !== "GET").map((r) => [r.method, r.path]))
+      .toEqual([
+        ["PUT", "/api/task/status/t-urgent"],
+        ["POST", "/api/comment/t-urgent"],
+      ]);
+    const put = kaneo.requests.find((r) => r.method === "PUT")!;
+    expect(put.body).toEqual({ status: "done" });
+    await expect(bubble.locator("#text")).toHaveText(
+      "やりましたね！本当にすごいです。この調子でいきましょう！",
+    );
+    await expect(bubble.getByRole("button")).toHaveCount(0);
+    await expect.poll(async () => (await performed()).length).toBe(2);
+    expect(JSON.parse((decider.requests[1]!.body as { state: string }).state).event).toBe("done");
+
+    // The keys stay out of the settings file.
+    const settingsText = readFileSync(settingsFile, "utf8");
+    for (const key of [kaneoKey, claudeKey, deciderKey]) {
+      expect(settingsText).not.toContain(key);
+    }
+    expect(existsSync(join(userData, "secrets.json"))).toBe(true);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("uses the fixed line and motion without keys for Claude and the decision model", async ({}, testInfo) => {
+  const kaneo = await fakeKaneo({ apiKey: kaneoKey, tasks });
+  const claude = await fakeClaude("never used");
+  fakes = [kaneo, claude];
+
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, { kaneo: { url: kaneo.url, projectId: "p1" } });
+  const { app, performed } = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="kaneoKey"]').fill(kaneoKey);
+    await settings.locator('button[type="submit"]').click();
+
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toHaveText(
+      "「確定申告の書類を集める」、いまやってみませんか？あなたならできます！",
+    );
+    await expect.poll(performed).toEqual([{ emotion: "happy", gesture: "wave" }]);
+    expect(claude.requests).toHaveLength(0);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("puts a task off when the user answers later, and asks for the next one", async ({}, testInfo) => {
+  const kaneo = await fakeKaneo({ apiKey: kaneoKey, tasks });
+  fakes = [kaneo];
+
+  const userData = testInfo.outputPath("user-data");
+  const settingsFile = seed(userData, { kaneo: { url: kaneo.url, projectId: "p1" } });
+  const { app, performed } = await start(userData);
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="kaneoKey"]').fill(kaneoKey);
+    await settings.locator('button[type="submit"]').click();
+
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toContainText("確定申告の書類を集める");
+    await bubble.getByRole("button", { name: "あとで" }).click();
+
+    await expect(bubble.locator("#text")).toHaveText(
+      "わかりました。少し休んで、また声をかけますね。",
+    );
+    await expect
+      .poll(() => kaneo.requests.filter((r) => r.method === "POST").map((r) => r.path))
+      .toEqual(["/api/comment/t-urgent"]);
+    expect(kaneo.requests.some((r) => r.method === "PUT")).toBe(false);
+    expect(
+      (kaneo.requests.find((r) => r.method === "POST")!.body as { content: string }).content,
+    ).toContain("あとで");
+    await expect
+      .poll(async () => (await performed()).at(-1))
+      .toEqual({
+        emotion: "relaxed",
+        gesture: "nod",
+      });
+
+    const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as {
+      coach: { snoozes: Record<string, string> };
+    };
+    expect(Object.keys(saved.coach.snoozes)).toEqual(["t-urgent"]);
+
+    await askNow(app);
+    await expect(bubble.locator("#text")).toContainText("歯医者を予約する");
+  } finally {
+    await quit(app);
+  }
+});
+
+test("says it could not read the tasks when kaneo fails", async ({}, testInfo) => {
+  const kaneo = await fakeKaneo({ apiKey: kaneoKey, tasks, failing: true });
+  fakes = [kaneo];
+
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, { kaneo: { url: kaneo.url, projectId: "p1" } });
+  const { app, performed } = await start(userData);
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="kaneoKey"]').fill(kaneoKey);
+    await settings.locator('button[type="submit"]').click();
+
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toHaveText(
+      "タスクを読めませんでした。設定と接続を確かめてください。",
+    );
+    await expect.poll(performed).toEqual([{ emotion: "sad", gesture: "none" }]);
+    await bubble.getByRole("button", { name: "閉じる" }).click();
+    await expect.poll(() => isBubbleVisible(app)).toBe(false);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("explains how to connect kaneo when asked before it is connected", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const { app } = await start(userData);
+
+  try {
+    await askNow(app);
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toContainText("「設定…」から kaneo をつなぐ");
+  } finally {
+    await quit(app);
+  }
+});
+
+test("refuses settings it cannot use and keeps the saved ones", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  const settingsFile = seed(userData, undefined);
+  const { app } = await start(userData);
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="kaneoUrl"]').fill("https://kaneo.example.com");
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Enter the kaneo project ID.");
+
+    await settings.locator('input[name="kaneoProjectId"]').fill("p1");
+    await settings.locator('input[name="intervalMinutes"]').fill("0");
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText(
+      "The interval must be a whole number of minutes from 1 to 1440.",
+    );
+
+    const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as { coach?: unknown };
+    expect(saved.coach).toBeUndefined();
+  } finally {
+    await quit(app);
+  }
+});
+
+test("keeps the buttons in view under a long line and scrolls the text", async ({}, testInfo) => {
+  const kaneo = await fakeKaneo({ apiKey: kaneoKey, tasks });
+  const claude = await fakeClaude(Array.from({ length: 30 }, () => "作業").join("\n"));
+  fakes = [kaneo, claude];
+
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, { kaneo: { url: kaneo.url, projectId: "p1" } });
+  const { app } = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="kaneoKey"]').fill(kaneoKey);
+    await settings.locator('input[name="llmKey"]').fill(claudeKey);
+    await settings.locator('button[type="submit"]').click();
+
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toContainText("作業");
+    await expect.poll(() => isBubbleVisible(app)).toBe(true);
+    await expect
+      .poll(() =>
+        bubble.evaluate(() => {
+          const text = document.getElementById("text")!;
+          const button = document.querySelector("button")!.getBoundingClientRect();
+          return button.bottom <= innerHeight && text.scrollHeight > text.clientHeight;
+        }),
+      )
+      .toBe(true);
+    await bubble.getByRole("button", { name: "やった" }).click();
+    await expect(bubble.locator("#text")).toContainText("やりましたね");
+  } finally {
+    await quit(app);
+  }
+});
+
+test("takes the question away on a new connection, and removes a saved key", async ({}, testInfo) => {
+  const first = await fakeKaneo({ apiKey: kaneoKey, tasks });
+  const second = await fakeKaneo({
+    apiKey: "second-key",
+    tasks: [{ id: "s-1", title: "花に水をやる", priority: "low" }],
+  });
+  const claude = await fakeClaude("書類を集めましょう！");
+  fakes = [first, second, claude];
+
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, { kaneo: { url: first.url, projectId: "p1" } });
+  const { app } = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="kaneoKey"]').fill(kaneoKey);
+    await settings.locator('input[name="llmKey"]').fill(claudeKey);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+
+    // The saved key was entered for the first address, so the second one needs its own.
+    await settings.locator('input[name="kaneoUrl"]').fill(second.url);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText(
+      "Enter the API key for the new kaneo address.",
+    );
+
+    await settings.locator('input[name="kaneoKey"]').fill("second-key");
+    await settings.locator('input[name="llmRemove"]').check();
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator('[data-saved="llm"]')).toHaveText("");
+    await expect(settings.locator('input[name="llmRemove"]')).toBeHidden();
+
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toContainText("花に水をやる");
+    await bubble.getByRole("button", { name: "やった" }).click();
+    await expect
+      .poll(() => second.requests.filter((r) => r.method !== "GET").map((r) => r.path))
+      .toEqual(["/api/task/status/s-1", "/api/comment/s-1"]);
+    expect(first.requests.every((r) => r.method === "GET")).toBe(true);
+  } finally {
+    await quit(app);
+  }
+});

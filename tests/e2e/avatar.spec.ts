@@ -9,19 +9,19 @@ type IgnoreCall = { ignore: boolean; forward: boolean };
 const onAvatar = { ignore: false, forward: false };
 const offAvatar = { ignore: true, forward: true };
 
-// Framed to fill the window's height, the body covers x 55 to 225 over nearly the whole height
-// and the flag covers x 275 to 345, y 60 to 135. The points away from the avatar are where a hit
+// Framed with room above the head for raised arms, the body covers x 53 to 227, y 155 to 702 and
+// the flag covers x 275 to 347, y 185 to 261. The points away from the avatar are where a hit
 // test flipped vertically or horizontally would find the flag or the body. Neighbouring probes
 // expect different answers, because the check only sees the app's most recent decision.
 const probes = [
-  [140, 300, onAvatar],
+  [140, 428, onAvatar],
   [5, 5, offAvatar],
-  [310, 98, onAvatar],
+  [311, 224, onAvatar],
   [5, 5, offAvatar],
-  [310, 72, onAvatar],
-  [310, 502, offAvatar],
-  [140, 300, onAvatar],
-  [310, 300, offAvatar],
+  [311, 197, onAvatar],
+  [311, 633, offAvatar],
+  [140, 428, onAvatar],
+  [311, 428, offAvatar],
 ] as const;
 
 function seed(userData: string, settings: unknown): string {
@@ -191,9 +191,19 @@ for (const [name, extraArgs] of [
     const { app, page, lastIgnoreCall } = await shownAvatar(userData, [...extraArgs]);
 
     try {
-      for (const [x, y, expected] of probes) {
+      // The system may shorten a window that is taller than the screen, as Windows does on a small
+      // screen at 150%. The avatar is framed by height around the middle of the width, so the
+      // points shrink with the window.
+      const [width, height] = await page.evaluate(() => [innerWidth, innerHeight] as const);
+      const scale = height / 720;
+
+      for (const [probeX, probeY, expected] of probes) {
+        const x = Math.round(width / 2 + (probeX - 200) * scale);
+        const y = Math.round(probeY * scale);
         await page.mouse.move(x, y);
-        await expect.poll(lastIgnoreCall, `pointer at ${x}, ${y}`).toEqual(expected);
+        await expect
+          .poll(lastIgnoreCall, `pointer at ${x}, ${y} in a window of ${width}x${height}`)
+          .toEqual(expected);
       }
     } finally {
       await quit(app);
@@ -361,7 +371,15 @@ test("exposes only its own functions to the page and ignores malformed requests"
       await page.evaluate(() =>
         Object.keys((globalThis as unknown as { seien: object }).seien).sort(),
       ),
-    ).toEqual(["dragEnd", "dragMove", "dragStart", "loadAvatar", "onAvatarChanged", "setHit"]);
+    ).toEqual([
+      "dragEnd",
+      "dragMove",
+      "dragStart",
+      "loadAvatar",
+      "onAvatarChanged",
+      "onPerform",
+      "setHit",
+    ]);
 
     // Off the avatar, a truthy value that is not a boolean must not make the window interactive.
     // The well-formed request after them is the only one that may reach the window.

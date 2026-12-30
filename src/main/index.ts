@@ -6,18 +6,34 @@ import {
   dialog,
   ipcMain,
   Menu,
+  safeStorage,
   screen,
   Tray,
   type BrowserWindowConstructorOptions,
 } from "electron";
 
+import type { ConnectionForm, ConnectionUpdate } from "../shared/settings-api";
+import { type Bubble, createBubble } from "./bubble";
+import { localeOf } from "./coach";
+import {
+  type CoachController,
+  createCoachController,
+  defaultIntervalMinutes,
+} from "./coach-controller";
+import { kaneoChanged, updateConnections } from "./connections";
+import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
+import { defaultLlmModel } from "./llm";
+import { loadPage, rendererPreload } from "./pages";
 import { isReachable } from "./placement";
+import { type KeyStore, keyState, loadSecrets, saveSecrets } from "./secrets";
+import { createSettingsWindowOpener } from "./settings-window";
 import { loadSettings, saveSettings, type Settings } from "./settings";
 
 // A Tray is garbage collected unless a reference outlives the creating function.
 let tray: Tray | undefined;
 
-const windowSize = { width: 400, height: 600 };
+// Taller than the avatar so that raised arms stay inside the window.
+const windowSize = { width: 400, height: 720 };
 
 function persistSettings(settingsFile: string, settings: Settings): void {
   try {
@@ -49,7 +65,7 @@ function createWindow(settingsFile: string) {
     skipTaskbar: true,
     hasShadow: false,
     webPreferences: {
-      preload: join(import.meta.dirname, "../preload/index.cjs"),
+      preload: rendererPreload("index"),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -76,7 +92,11 @@ function createWindow(settingsFile: string) {
     persistSettings(settingsFile, settings);
   }
 
-  ipcMain.handle("seien:load-avatar", async () => {
+  ipcMain.handle("seien:load-avatar", async (event) => {
+    if (event.sender !== win.webContents) {
+      throw new Error("Not the avatar window");
+    }
+
     const avatarPath = settings.avatarPath;
 
     if (avatarPath === undefined) {
@@ -88,8 +108,8 @@ function createWindow(settingsFile: string) {
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   });
 
-  ipcMain.on("seien:set-hit", (_event, hit: unknown) => {
-    if (typeof hit !== "boolean") {
+  ipcMain.on("seien:set-hit", (event, hit: unknown) => {
+    if (event.sender !== win.webContents || typeof hit !== "boolean") {
       return;
     }
 
@@ -98,16 +118,20 @@ function createWindow(settingsFile: string) {
 
   let drag: { cursorX: number; cursorY: number; windowX: number; windowY: number } | undefined;
 
-  ipcMain.on("seien:drag-start", () => {
+  ipcMain.on("seien:drag-start", (event) => {
+    if (event.sender !== win.webContents) {
+      return;
+    }
+
     const cursor = screen.getCursorScreenPoint();
     const { x, y } = win.getBounds();
     drag = { cursorX: cursor.x, cursorY: cursor.y, windowX: x, windowY: y };
   });
 
-  ipcMain.on("seien:drag-move", () => {
+  ipcMain.on("seien:drag-move", (event) => {
     const currentDrag = drag;
 
-    if (!currentDrag) {
+    if (event.sender !== win.webContents || !currentDrag) {
       return;
     }
 
@@ -118,18 +142,18 @@ function createWindow(settingsFile: string) {
     );
   });
 
-  ipcMain.on("seien:drag-end", () => {
+  ipcMain.on("seien:drag-end", (event) => {
+    if (event.sender !== win.webContents) {
+      return;
+    }
+
     drag = undefined;
     saveWindowPosition();
   });
 
   win.on("close", saveWindowPosition);
 
-  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL);
-  } else {
-    void win.loadFile(join(import.meta.dirname, "../renderer/index.html"));
-  }
+  loadPage(win, "index");
 
   return { win, settings };
 }
@@ -177,10 +201,14 @@ function createTray(win: BrowserWindow, settingsFile: string, settings: Settings
   instance.setToolTip("seien");
   instance.setContextMenu(
     Menu.buildFromTemplate([
+      { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
+      { type: "separator" },
       {
         label: "Choose avatar (.vrm)…",
         click: () => void chooseAvatar(win, settingsFile, settings),
       },
+      { label: "Settings…", click: () => app.emit("seien:open-settings") },
+      { type: "separator" },
       { label: "Quit", click: () => app.quit() },
     ]),
   );
@@ -200,7 +228,86 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     const settingsFile = join(app.getPath("userData"), "settings.json");
+    const secretsFile = join(app.getPath("userData"), "secrets.json");
     const mainWindow = createWindow(settingsFile);
-    createTray(mainWindow.win, settingsFile, mainWindow.settings);
+    const { win, settings } = mainWindow;
+    let keys: KeyStore = loadSecrets(secretsFile, safeStorage);
+    let bubble: Bubble | undefined;
+    let coach: CoachController | undefined;
+
+    const bubbleFor = (): Bubble => {
+      if (!bubble || bubble.isDestroyed()) {
+        bubble = createBubble(win, (viewId, action) => void coach?.answer(viewId, action));
+      }
+
+      return bubble;
+    };
+
+    coach = createCoachController({
+      avatar: win,
+      bubble: bubbleFor,
+      bubbleVisible: () => bubble?.isVisible() ?? false,
+      settings,
+      secrets: () => keys.secrets,
+      persist: () => saveSettings(settingsFile, settings),
+      locale: localeOf(app.getLocale()),
+    });
+
+    const openSettings = createSettingsWindowOpener({
+      form(): ConnectionForm {
+        const coachSettings = settings.coach ?? {};
+
+        return {
+          kaneoUrl: coachSettings.kaneo?.url ?? "",
+          kaneoProjectId: coachSettings.kaneo?.projectId ?? "",
+          llmModel: coachSettings.llmModel ?? defaultLlmModel,
+          deciderUrl: coachSettings.decider?.url ?? defaultDeciderUrl,
+          deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
+          intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,
+          saved: {
+            kaneo: keyState(keys, "kaneo"),
+            llm: keyState(keys, "llm"),
+            decider: keyState(keys, "decider"),
+          },
+          encrypted: safeStorage.isEncryptionAvailable(),
+        };
+      },
+
+      apply(update: ConnectionUpdate): void {
+        const before = { coach: settings.coach ?? {}, keys };
+        const after = updateConnections(before, update);
+
+        // An address and its key take effect together or not at all.
+        saveSecrets(secretsFile, after.keys, safeStorage);
+
+        try {
+          saveSettings(settingsFile, { ...settings, coach: after.coach });
+        } catch (error) {
+          saveSecrets(secretsFile, before.keys, safeStorage);
+          throw error;
+        }
+
+        settings.coach = after.coach;
+        keys = after.keys;
+
+        if (kaneoChanged(before, after)) {
+          coach?.reset();
+
+          // Greet the user with the first task as soon as kaneo is connected.
+          if (after.coach.kaneo && after.keys.secrets.kaneo) {
+            void coach?.askNow(true);
+          }
+        }
+      },
+    });
+
+    // The tray menu raises these on the app object; tests raise them the same way.
+    const appEvents: NodeJS.EventEmitter = app;
+    appEvents.on("seien:ask-now", () => void coach?.askNow(true));
+    appEvents.on("seien:open-settings", () => openSettings());
+
+    win.on("closed", () => coach?.stop());
+    createTray(win, settingsFile, settings);
+    coach.start();
   });
 }

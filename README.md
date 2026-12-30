@@ -6,6 +6,20 @@ A desktop avatar that asks you to do your tasks and cheers you on
 
 - Start seien, then choose `Choose avatar (.vrm)…` from the tray menu.
 - Drag the avatar to move it; the window is click-through outside the avatar.
+- Open `Settings…` from the tray menu and connect [kaneo](https://kaneo.app) with its address, a
+  project ID and an API key. seien then asks you for one open task at a time in a speech bubble,
+  most urgent first, and records your answer in kaneo:
+  - `Done` (やった) moves the task to the project's finished column and leaves a comment.
+  - `Later` (あとで) leaves a comment and puts the task off for two hours.
+- It asks again on the interval you set (60 minutes by default), or now with `Ask for a task now`.
+- With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
+- With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
+  model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
+- Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's
+  keychain where available, and never in `settings.json`.
+- Addresses must start with `https://`, except on your own network, where `http://` works too. A saved
+  key stays with its server: it is not sent to a new address.
+- seien never does a task itself: it only reads tasks, asks you, and records your answer.
 
 ## Development
 

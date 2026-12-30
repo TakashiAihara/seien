@@ -1,0 +1,105 @@
+import { BrowserWindow, ipcMain } from "electron";
+
+import type { ConnectionForm, ConnectionUpdate, SaveResult } from "../shared/settings-api";
+import { loadPage, rendererPreload } from "./pages";
+import { validateUpdate } from "./settings-validate";
+
+export type SettingsStore = {
+  form(): ConnectionForm;
+  /** Applies the update; throws with a message for the user when a value is not usable. */
+  apply(update: ConnectionUpdate): void;
+};
+
+function isUpdate(value: unknown): value is ConnectionUpdate {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const v = value as Record<string, unknown>;
+  const keys = v.keys as Record<string, unknown> | undefined;
+  const isKey = (k: unknown) => k === null || typeof k === "string";
+
+  return (
+    typeof v.kaneoUrl === "string" &&
+    typeof v.kaneoProjectId === "string" &&
+    typeof v.llmModel === "string" &&
+    typeof v.deciderUrl === "string" &&
+    typeof v.deciderModel === "string" &&
+    typeof v.intervalMinutes === "number" &&
+    typeof keys === "object" &&
+    keys !== null &&
+    isKey(keys.kaneo) &&
+    isKey(keys.llm) &&
+    isKey(keys.decider)
+  );
+}
+
+/** Opens the settings window, or focuses it when it is already open. */
+export function createSettingsWindowOpener(store: SettingsStore): () => BrowserWindow {
+  let current: BrowserWindow | undefined;
+
+  function isFromSettings(event: Electron.IpcMainInvokeEvent): boolean {
+    return current !== undefined && !current.isDestroyed() && event.sender === current.webContents;
+  }
+
+  ipcMain.handle("seien:settings-load", (event) => {
+    if (!isFromSettings(event)) {
+      throw new Error("Not the settings window");
+    }
+
+    return store.form();
+  });
+
+  ipcMain.handle("seien:settings-save", (event, update: unknown): SaveResult => {
+    if (!isFromSettings(event)) {
+      throw new Error("Not the settings window");
+    }
+
+    if (!isUpdate(update)) {
+      return { ok: false, error: "The settings could not be read." };
+    }
+
+    const problem = validateUpdate(update);
+
+    if (problem !== undefined) {
+      return { ok: false, error: problem };
+    }
+
+    try {
+      store.apply(update);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+
+    return { ok: true };
+  });
+
+  return () => {
+    if (current && !current.isDestroyed()) {
+      current.focus();
+      return current;
+    }
+
+    const win = new BrowserWindow({
+      width: 520,
+      height: 720,
+      title: "seien settings",
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: rendererPreload("settings"),
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+      },
+    });
+    current = win;
+    win.on("closed", () => {
+      if (current === win) {
+        current = undefined;
+      }
+    });
+    loadPage(win, "settings");
+
+    return win;
+  };
+}

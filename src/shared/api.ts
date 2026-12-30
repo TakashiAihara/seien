@@ -1,8 +1,12 @@
+import type { Performance } from "./performance";
+
 export type SeienApi = {
   /** Bytes of the chosen .vrm, or null when no avatar is chosen. Rejects when the file cannot be read. */
   loadAvatar(): Promise<ArrayBuffer | null>;
   /** Called when the user picks another avatar from the tray menu. */
   onAvatarChanged(listener: () => void): void;
+  /** Called when the avatar should change its expression and play a motion. */
+  onPerform(listener: (performance: Performance) => void): void;
   /** Whether the pointer is over a pixel of the avatar. */
   setHit(hit: boolean): void;
   /** A drag of the window has started. */

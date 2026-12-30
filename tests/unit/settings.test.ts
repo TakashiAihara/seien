@@ -155,3 +155,43 @@ describe("saveSettings", () => {
     });
   });
 });
+
+describe("loadSettings coach", () => {
+  test("reads the coach settings and drops values it cannot use", () => {
+    withDir((dir) => {
+      const file = join(dir, "settings.json");
+      writeFileSync(
+        file,
+        JSON.stringify({
+          coach: {
+            kaneo: { url: "https://kaneo.example.com", projectId: "p1" },
+            llmModel: "claude-opus-5-5",
+            decider: { url: "https://api.typesafe.ai/v1/systemone", model: "" },
+            intervalMinutes: 0,
+            snoozes: { a: "2026-12-22T05:00:00Z", b: "not a date", c: 5 },
+          },
+        }),
+      );
+
+      expect(loadSettings(file)).toEqual({
+        coach: {
+          kaneo: { url: "https://kaneo.example.com", projectId: "p1" },
+          llmModel: "claude-opus-5-5",
+          snoozes: { a: "2026-12-22T05:00:00Z" },
+        },
+      });
+    });
+  });
+
+  test("ignores a kaneo connection without a project", () => {
+    withDir((dir) => {
+      const file = join(dir, "settings.json");
+      writeFileSync(
+        file,
+        JSON.stringify({ coach: { kaneo: { url: "https://k" }, intervalMinutes: 30 } }),
+      );
+
+      expect(loadSettings(file)).toEqual({ coach: { intervalMinutes: 30 } });
+    });
+  });
+});

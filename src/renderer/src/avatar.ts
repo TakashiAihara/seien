@@ -2,13 +2,36 @@ import { VRM, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-import { blinkWeight, breath } from "./motion";
+import { type Emotion, emotions, type Gesture, type Performance } from "../../shared/performance";
+import {
+  addOffsets,
+  emotionWeight,
+  type Facing,
+  facingOf,
+  gestureOffsets,
+  gestureSeconds,
+  idleOffsets,
+  type PoseBone,
+  poseBones,
+} from "./gesture";
+import { blinkWeight } from "./motion";
 import { lowerArms } from "./pose";
 
 type AvatarRenderer = {
   parse(bytes: ArrayBuffer): Promise<VRM>;
   show(avatar: VRM): void;
   clear(): void;
+  perform(performance: Performance): void;
+};
+
+/** Room above the avatar's head, as a share of its height, so that raised arms stay in view. */
+export const headroom = 0.25;
+/** Room below the feet, as a share of the window's height. */
+const footRoom = 0.025;
+
+type Rest = {
+  bones: Map<PoseBone, { node: THREE.Object3D; rest: THREE.Quaternion }>;
+  hipsY: number;
 };
 
 export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer {
@@ -32,6 +55,12 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
   const timer = new THREE.Timer();
 
   let vrm: VRM | undefined;
+  let rest: Rest | undefined;
+  let facing: Facing = facingOf("1");
+  let gesture: { name: Gesture; start: number } | undefined;
+  let emotion: { name: Emotion; start: number } | undefined;
+  const turn = new THREE.Quaternion();
+  const euler = new THREE.Euler();
   let hit = false;
   let needsReCheck = false;
   let pointer: { x: number; y: number } | undefined;
@@ -56,6 +85,66 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     scene.remove(vrm.scene);
     VRMUtils.deepDispose(vrm.scene);
     vrm = undefined;
+    rest = undefined;
+    gesture = undefined;
+    emotion = undefined;
+  }
+
+  function remember(avatar: VRM): Rest {
+    const bones = new Map<PoseBone, { node: THREE.Object3D; rest: THREE.Quaternion }>();
+
+    for (const bone of poseBones) {
+      const node = avatar.humanoid.getNormalizedBoneNode(bone);
+
+      if (node) {
+        bones.set(bone, { node, rest: node.quaternion.clone() });
+      }
+    }
+
+    const hips = avatar.humanoid.getNormalizedBoneNode("hips");
+
+    return { bones, hipsY: hips?.position.y ?? 0 };
+  }
+
+  function pose(avatar: VRM, seconds: number): void {
+    if (!rest) {
+      return;
+    }
+
+    let offsets = idleOffsets(seconds, facing);
+
+    if (gesture) {
+      offsets = addOffsets(offsets, gestureOffsets(gesture.name, seconds - gesture.start, facing));
+    }
+
+    for (const [bone, { node, rest: restQuaternion }] of rest.bones) {
+      const t = offsets.turns[bone];
+      node.quaternion.copy(restQuaternion);
+
+      if (t) {
+        node.quaternion.multiply(turn.setFromEuler(euler.set(t[0], t[1], t[2])));
+      }
+    }
+
+    const hips = avatar.humanoid.getNormalizedBoneNode("hips");
+
+    if (hips) {
+      hips.position.y = rest.hipsY + offsets.lift;
+    }
+
+    const expressionManager = avatar.expressionManager;
+
+    if (expressionManager) {
+      for (const name of emotions) {
+        if (name === "neutral" || !expressionManager.getExpression(name)) {
+          continue;
+        }
+
+        const weight =
+          emotion && emotion.name === name ? emotionWeight(name, seconds - emotion.start) : 0;
+        expressionManager.setValue(name, weight);
+      }
+    }
   }
 
   function frameAvatar(avatar: VRM): void {
@@ -69,13 +158,20 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
       throw new Error("The avatar has no visible height");
     }
 
+    // The view holds the avatar, the headroom above it, and a small margin under the feet.
+    const viewHeight = (size.y * (1 + headroom)) / (1 - 2 * footRoom);
+    const target = new THREE.Vector3(
+      center.x,
+      bounds.min.y - viewHeight * footRoom + viewHeight / 2,
+      center.z,
+    );
     const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
-    const distance = size.y / (2 * Math.tan(halfFov) * 0.9);
+    const distance = viewHeight / (2 * Math.tan(halfFov));
 
     camera.near = distance / 100;
     camera.far = distance * 100;
-    camera.position.set(center.x, center.y, center.z + distance);
-    camera.lookAt(center);
+    camera.position.set(target.x, target.y, target.z + distance);
+    camera.lookAt(target);
     camera.updateProjectionMatrix();
   }
 
@@ -205,12 +301,12 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
         expressionManager.setValue("blink", blinkWeight(seconds));
       }
 
-      const chest = currentVrm.humanoid.getNormalizedBoneNode("chest");
+      pose(currentVrm, seconds);
 
-      if (chest) {
-        chest.rotation.x = breath(seconds) * 0.02;
+      // Moving arms change which pixels the pointer is over.
+      if (gesture && seconds - gesture.start < gestureSeconds[gesture.name]) {
+        needsReCheck = true;
       }
-
       currentVrm.update(Math.min(delta, 0.1));
     }
 
@@ -248,7 +344,17 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
       }
 
       vrm = avatar;
+      rest = remember(avatar);
+      facing = facingOf(avatar.meta.metaVersion);
       scene.add(avatar.scene);
+      needsReCheck = true;
+    },
+
+    perform(performance) {
+      const now = timer.getElapsed();
+      gesture =
+        performance.gesture === "none" ? undefined : { name: performance.gesture, start: now };
+      emotion = { name: performance.emotion, start: now };
       needsReCheck = true;
     },
 
