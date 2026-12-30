@@ -503,8 +503,8 @@ describe("talking", () => {
     expect(headers[0]!.get("authorization")).toBe("Bearer none");
     expect(sent[1]!.tools).toBeUndefined();
     expect(logged.filter((entry) => entry.type === "exchange")).toMatchObject([
-      { with: "own model" },
-      { with: "own model" },
+      { service: "own model" },
+      { service: "own model" },
     ]);
   });
 
