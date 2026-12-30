@@ -22,8 +22,9 @@ A desktop avatar that asks you to do your tasks and cheers you on
 - Everything seien does is recorded in full, one file per day, in a folder that `Open log folder` in
   the tray menu opens: what set an ask off, the tasks it chose from, what it sent to Claude, the
   decision model and kaneo and what came back, what the avatar said and did, and every error. Of the
-  kaneo board, only the open tasks are kept. Keys are never written. The log stays on your computer; it holds task titles and descriptions, so look
-  through it before you share it. The oldest days are deleted once it takes more than 200 MB.
+  kaneo board, only the open tasks are kept. Keys are never written. The log stays on your computer;
+  it holds task titles and descriptions, so look through it before you share it. The oldest days are
+  deleted once it takes more than 200 MB.
 - seien never does a task itself: it only reads tasks, asks you, and records your answer.
 
 ## Development
