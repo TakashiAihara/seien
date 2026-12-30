@@ -110,6 +110,7 @@ export function createCoachController(options: {
       // The decision model can answer after the moment has passed.
       if (reaction === reactions && !options.avatar.isDestroyed()) {
         options.avatar.webContents.send("seien:perform", performance);
+        options.bubble().setMood(performance.emotion);
         episode.record("performed", performance);
       }
     };
@@ -417,7 +418,7 @@ export function createCoachController(options: {
     text: string,
     stale: () => boolean,
   ): Promise<Reaction | undefined> {
-    show({ text: words.thinking, buttons: closeOnly() });
+    show({ text: words.thinking, thinking: true, buttons: closeOnly() });
     talking = true;
     lastTalkAt = Date.now();
     const kaneo = source(episode);

@@ -6,6 +6,7 @@ import {
   isBubbleAction,
   maxTalkLength,
 } from "../shared/bubble-api";
+import type { Emotion } from "../shared/performance";
 import { placeBubble } from "./bubble-placement";
 import { loadPage, rendererPreload } from "./pages";
 
@@ -19,6 +20,8 @@ export type Bubble = {
   hide(): void;
   /** Gives the keyboard to the bubble when it is on screen. */
   focus(): void;
+  /** Colors the bubble to match the avatar's expression. */
+  setMood(mood: Emotion): void;
   isVisible(): boolean;
   /** Whether the window is gone, for example after Alt+F4; a new bubble is needed then. */
   isDestroyed(): boolean;
@@ -60,6 +63,7 @@ export function createBubble(
   let wanted = false;
   let focusWanted = false;
   let pending: BubbleView | undefined;
+  let mood: Emotion | undefined;
 
   function place(): void {
     if (win.isDestroyed() || avatar.isDestroyed()) {
@@ -127,6 +131,10 @@ export function createBubble(
   win.webContents.once("did-finish-load", () => {
     ready = true;
 
+    if (mood) {
+      win.webContents.send("seien:bubble-mood", mood);
+    }
+
     if (pending) {
       win.webContents.send("seien:bubble-show", pending);
       pending = undefined;
@@ -190,6 +198,14 @@ export function createBubble(
     focus() {
       if (!win.isDestroyed() && win.isVisible()) {
         win.focus();
+      }
+    },
+
+    setMood(next) {
+      mood = next;
+
+      if (ready && !win.isDestroyed()) {
+        win.webContents.send("seien:bubble-mood", next);
       }
     },
 

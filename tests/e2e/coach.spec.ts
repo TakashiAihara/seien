@@ -359,6 +359,7 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
     await expect(bubble.locator("#text")).toHaveText("おつかれさま！今日はどんな一日でしたか？");
     await expect(field).toHaveValue("");
     await expect.poll(performed).toEqual([{ emotion: "happy", gesture: "nod" }]);
+    await expect(bubble.locator("#bubble")).toHaveAttribute("data-mood", "happy");
 
     // An empty message is not sent; the next one carries what was said before.
     await field.fill("   ");
@@ -467,7 +468,7 @@ test("keeps the buttons in view under a long line and scrolls the text", async (
       .poll(() =>
         bubble.evaluate(() => {
           const text = document.getElementById("text")!;
-          const button = document.querySelector("button")!.getBoundingClientRect();
+          const button = document.querySelector('[data-action="done"]')!.getBoundingClientRect();
           return button.bottom <= innerHeight && text.scrollHeight > text.clientHeight;
         }),
       )

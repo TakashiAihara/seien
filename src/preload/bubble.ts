@@ -1,12 +1,19 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 import type { BubbleApi, BubbleView } from "../shared/bubble-api";
+import type { Emotion } from "../shared/performance";
 
 type Tail = "bottom" | "left" | "right";
 
 const api: BubbleApi & { onTail(listener: (tail: Tail) => void): void } = {
   onShow: (listener) => {
     ipcRenderer.on("seien:bubble-show", (_event, view: BubbleView) => listener(view));
+  },
+
+  // No check here: a sandboxed preload cannot load the chunk that code shared with the avatar's
+  // preload ends up in. The mood comes from the main process, which has checked it.
+  onMood: (listener) => {
+    ipcRenderer.on("seien:bubble-mood", (_event, mood: Emotion) => listener(mood));
   },
 
   onTail: (listener) => {

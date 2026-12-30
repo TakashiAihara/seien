@@ -71,6 +71,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     isVisible: () => visible,
     isDestroyed: () => false,
     follow() {},
+    setMood() {},
   };
   const a = fakeSource("a", [task("t1"), task("t2")], calls);
   const b = fakeSource("b", [task("t1")], calls);

@@ -1,3 +1,5 @@
+import type { Emotion } from "./performance";
+
 export const bubbleActions = ["done", "later", "close"] as const;
 export type BubbleAction = (typeof bubbleActions)[number];
 
@@ -6,6 +8,8 @@ export type BubbleView = {
   /** Goes back with the answer, so that a button of an earlier view is told apart. */
   id: number;
   text: string;
+  /** The avatar is still thinking about what to say. */
+  thinking?: boolean;
   buttons: { action: BubbleAction; label: string }[];
   /** A field to talk to the avatar with, when it is listening. */
   input?: { placeholder: string; send: string; value?: string };
@@ -17,6 +21,8 @@ export const maxTalkLength = 2000;
 export type BubbleApi = {
   /** Called with each new line to show. */
   onShow(listener: (view: BubbleView) => void): void;
+  /** Called with the avatar's expression, which colors the bubble. */
+  onMood(listener: (mood: Emotion) => void): void;
   /** The user pressed one of the buttons. */
   answer(viewId: number, action: BubbleAction): void;
   /** The user said something in the view's field. */
