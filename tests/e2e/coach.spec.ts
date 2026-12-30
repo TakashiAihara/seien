@@ -378,6 +378,14 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
 
     await field.press("Escape");
     await expect.poll(() => isBubbleVisible(app)).toBe(false);
+
+    // The bubble comes back, also when it needs the same size as before.
+    await talk();
+    await expect.poll(() => isBubbleVisible(app)).toBe(true);
+    await bubble.getByRole("button", { name: "閉じる" }).click();
+    await expect.poll(() => isBubbleVisible(app)).toBe(false);
+    await talk();
+    await expect.poll(() => isBubbleVisible(app)).toBe(true);
     const heard = readLog(userData).entries.filter((entry) => entry.type === "heard");
     expect(heard.map((entry) => entry.text)).toEqual(["ただいま", "いい日だったよ"]);
   } finally {

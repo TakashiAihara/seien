@@ -102,12 +102,10 @@ function show(view: BubbleView): void {
   close.ariaLabel = closing?.label ?? null;
   close.title = closing?.label ?? "";
 
-  if (bubble.hidden) {
-    bubble.hidden = false;
-    pop();
-  }
+  bubble.hidden = false;
 
-  requestAnimationFrame(reportSize);
+  // Right away: a hidden window may get no animation frame, and it stays hidden until it has a size.
+  reportSize();
 
   // Only while the user is already in the bubble; an answer must not take the keyboard from
   // another app.
@@ -131,13 +129,6 @@ close.addEventListener("click", () => {
   }
 });
 
-// The window was taken off the screen and comes back.
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && !bubble.hidden) {
-    pop();
-  }
-});
-
 window.addEventListener("focus", focusField);
 window.addEventListener("keydown", (event) => {
   // Escape during Japanese input belongs to the input method.
@@ -150,6 +141,7 @@ window.seienBubble.onShow(show);
 window.seienBubble.onTail((tail) => {
   bubble.dataset.tail = tail;
 });
+window.seienBubble.onAppear(pop);
 window.seienBubble.onMood((mood) => {
   bubble.dataset.mood = mood;
 });
