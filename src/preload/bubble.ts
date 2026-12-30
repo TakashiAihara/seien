@@ -16,6 +16,10 @@ const api: BubbleApi & { onTail(listener: (tail: Tail) => void): void } = {
     ipcRenderer.on("seien:bubble-mood", (_event, mood: Emotion) => listener(mood));
   },
 
+  onAppear: (listener) => {
+    ipcRenderer.on("seien:bubble-appear", () => listener());
+  },
+
   onTail: (listener) => {
     ipcRenderer.on("seien:bubble-tail", (_event, tail: unknown) => {
       if (tail === "bottom" || tail === "left" || tail === "right") {

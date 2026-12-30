@@ -21,6 +21,8 @@ export const maxTalkLength = 2000;
 export type BubbleApi = {
   /** Called with each new line to show. */
   onShow(listener: (view: BubbleView) => void): void;
+  /** Called when the bubble comes on screen. */
+  onAppear(listener: () => void): void;
   /** Called with the avatar's expression, which colors the bubble. */
   onMood(listener: (mood: Emotion) => void): void;
   /** The user pressed one of the buttons. */

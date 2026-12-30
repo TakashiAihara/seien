@@ -116,6 +116,7 @@ export function createBubble(
 
     if (wanted && !win.isVisible()) {
       win.showInactive();
+      win.webContents.send("seien:bubble-appear");
     }
 
     if (wanted && focusWanted) {
@@ -178,9 +179,8 @@ export function createBubble(
 
       wanted = true;
       focusWanted = options.focus === true;
-      // Lay the new text out at full width; the page then reports the size it needs
-      // (seien:bubble-resize), and the window is shown or fitted to it.
-      win.setSize(defaultSize.width, size.height);
+      // The page lays the view out and reports the size it needs (seien:bubble-resize); the window is
+      // then shown or fitted to it.
 
       if (ready) {
         win.webContents.send("seien:bubble-show", view);
