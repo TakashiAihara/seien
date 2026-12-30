@@ -43,8 +43,17 @@ export async function writeAsk(options: {
   task: CoachTask;
   locale: Locale;
   now: Date;
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }): Promise<string> {
-  const client = new Anthropic({ apiKey: options.apiKey, timeout: 60_000, maxRetries: 1 });
+  const send = options.fetch;
+  const client = new Anthropic({
+    apiKey: options.apiKey,
+    timeout: 60_000,
+    maxRetries: 1,
+    ...(send
+      ? { fetch: (input, init) => send(input instanceof Request ? input.url : String(input), init) }
+      : {}),
+  });
   const response = await client.beta.messages.create({
     model: options.model,
     max_tokens: 16000,

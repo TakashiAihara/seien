@@ -8,11 +8,13 @@ import {
   Menu,
   safeStorage,
   screen,
+  shell,
   Tray,
   type BrowserWindowConstructorOptions,
 } from "electron";
 
 import type { ConnectionForm, ConnectionUpdate } from "../shared/settings-api";
+import { createActivityLog, createDailyFiles } from "./activity-log";
 import { type Bubble, createBubble } from "./bubble";
 import { localeOf } from "./coach";
 import {
@@ -34,6 +36,9 @@ let tray: Tray | undefined;
 
 // Taller than the avatar so that raised arms stay inside the window.
 const windowSize = { width: 400, height: 720 };
+
+/** The most the activity log may take on disk; an ask with Claude's answer is a few kilobytes. */
+const maxLogBytes = 200 * 1024 * 1024;
 
 function persistSettings(settingsFile: string, settings: Settings): void {
   try {
@@ -208,6 +213,7 @@ function createTray(win: BrowserWindow, settingsFile: string, settings: Settings
         click: () => void chooseAvatar(win, settingsFile, settings),
       },
       { label: "Settings…", click: () => app.emit("seien:open-settings") },
+      { label: "Open log folder", click: () => app.emit("seien:open-logs") },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },
     ]),
@@ -229,11 +235,17 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     const settingsFile = join(app.getPath("userData"), "settings.json");
     const secretsFile = join(app.getPath("userData"), "secrets.json");
+    const logDirectory = join(app.getPath("userData"), "activity");
     const mainWindow = createWindow(settingsFile);
     const { win, settings } = mainWindow;
     let keys: KeyStore = loadSecrets(secretsFile, safeStorage);
     let bubble: Bubble | undefined;
     let coach: CoachController | undefined;
+    const log = createActivityLog({
+      sink: createDailyFiles(logDirectory, maxLogBytes),
+      secrets: () => Object.values(keys.secrets),
+    });
+    log.record("started", { version: app.getVersion(), platform: process.platform });
 
     const bubbleFor = (): Bubble => {
       if (!bubble || bubble.isDestroyed()) {
@@ -250,6 +262,7 @@ if (!app.requestSingleInstanceLock()) {
       settings,
       secrets: () => keys.secrets,
       persist: () => saveSettings(settingsFile, settings),
+      log,
       locale: localeOf(app.getLocale()),
     });
 
@@ -289,13 +302,15 @@ if (!app.requestSingleInstanceLock()) {
 
         settings.coach = after.coach;
         keys = after.keys;
+        const { snoozes: _snoozes, ...connections } = after.coach;
+        log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });
 
         if (kaneoChanged(before, after)) {
           coach?.reset();
 
           // Greet the user with the first task as soon as kaneo is connected.
           if (after.coach.kaneo && after.keys.secrets.kaneo) {
-            void coach?.askNow(true);
+            void coach?.askNow("connected");
           }
         }
       },
@@ -303,8 +318,15 @@ if (!app.requestSingleInstanceLock()) {
 
     // The tray menu raises these on the app object; tests raise them the same way.
     const appEvents: NodeJS.EventEmitter = app;
-    appEvents.on("seien:ask-now", () => void coach?.askNow(true));
+    appEvents.on("seien:ask-now", () => void coach?.askNow("tray"));
     appEvents.on("seien:open-settings", () => openSettings());
+    appEvents.on("seien:open-logs", () => {
+      void shell.openPath(logDirectory).then((problem) => {
+        if (problem) {
+          console.warn("Failed to open the log folder", problem);
+        }
+      });
+    });
 
     win.on("closed", () => coach?.stop());
     createTray(win, settingsFile, settings);

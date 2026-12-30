@@ -2,6 +2,7 @@ import type { BrowserWindow } from "electron";
 
 import type { BubbleAction, BubbleView } from "../shared/bubble-api";
 import type { Performance } from "../shared/performance";
+import type { ActivityLog, Episode } from "./activity-log";
 import type { Bubble } from "./bubble";
 import {
   activeSnoozes,
@@ -24,9 +25,12 @@ export const defaultIntervalMinutes = 60;
 const firstAskDelayMs = 15_000;
 const checkEveryMs = 60_000;
 
+/** What set an ask off: the clock, the tray menu, or kaneo having just been connected. */
+export type AskTrigger = "timer" | "tray" | "connected";
+
 export type CoachController = {
-  /** Asks for a task now. A manual ask also says when there is nothing to ask or something is wrong. */
-  askNow(manual: boolean): Promise<void>;
+  /** Asks for a task now. Unless the clock set it off, it also says when it has nothing to ask. */
+  askNow(trigger: AskTrigger): Promise<void>;
   /** Handles a button of the view with this id; buttons of an earlier view do nothing. */
   answer(viewId: number, action: BubbleAction): Promise<void>;
   /** Drops the open question and any ask under way, because tasks now come from another place. */
@@ -37,7 +41,7 @@ export type CoachController = {
 };
 
 /** The open question, with the place its task came from: the answer goes back there. */
-type Question = { task: CoachTask; source: TaskSource };
+type Question = { task: CoachTask; source: TaskSource; episode: Episode };
 
 /** What the avatar reacts to once the bubble shows. `line` never holds text Claude wrote. */
 type Reaction = { event: CoachEvent; task: CoachTask | undefined; line: string };
@@ -51,6 +55,7 @@ export function createCoachController(options: {
   secrets: () => Secrets;
   /** Writes the settings to disk; throws when that fails. */
   persist: () => void;
+  log: ActivityLog;
   locale: Locale;
   createSource?: typeof createKaneoSource;
 }): CoachController {
@@ -67,7 +72,7 @@ export function createCoachController(options: {
   let timer: NodeJS.Timeout | undefined;
   let firstTimer: NodeJS.Timeout | undefined;
 
-  function source(): TaskSource | undefined {
+  function source(episode: Episode): TaskSource | undefined {
     const kaneo = options.settings.coach?.kaneo;
     const key = options.secrets().kaneo;
 
@@ -75,15 +80,22 @@ export function createCoachController(options: {
       return undefined;
     }
 
-    return createSource({ url: kaneo.url, projectId: kaneo.projectId, apiKey: key });
+    return createSource({
+      url: kaneo.url,
+      projectId: kaneo.projectId,
+      apiKey: key,
+      // The board holds every task of the project; the ones that matter are recorded with the pick.
+      fetch: episode.fetch("kaneo", { omitReads: true }),
+    });
   }
 
-  async function react({ event, task, line }: Reaction): Promise<void> {
+  async function react(episode: Episode, { event, task, line }: Reaction): Promise<void> {
     const reaction = ++reactions;
     const perform = (performance: Performance) => {
       // The decision model can answer after the moment has passed.
       if (reaction === reactions && !options.avatar.isDestroyed()) {
         options.avatar.webContents.send("seien:perform", performance);
+        episode.record("performed", performance);
       }
     };
     const decider = options.settings.coach?.decider ?? {
@@ -94,6 +106,7 @@ export function createCoachController(options: {
 
     // TypeSafe's endpoint needs a key; a local server on another address may not.
     if (!key && decider.url === defaultDeciderUrl) {
+      episode.record("default-motion", { reason: "no key for the decision model" });
       perform(defaultPerformance[event]);
       return;
     }
@@ -108,19 +121,27 @@ export function createCoachController(options: {
           task,
           line,
           locale: options.locale,
+          fetch: episode.fetch("decision model"),
         }),
       );
     } catch (error) {
       console.warn("The decision model did not answer; using the default motion", error);
+      episode.record("default-motion", { reason: "the decision model failed", error });
       perform(defaultPerformance[event]);
     }
   }
 
-  function say(text: string, buttons: BubbleView["buttons"], hideAfterMs?: number): void {
+  function say(
+    episode: Episode,
+    text: string,
+    buttons: BubbleView["buttons"],
+    hideAfterMs?: number,
+  ): void {
     viewId += 1;
     options
       .bubble()
       .show({ id: viewId, text, buttons }, hideAfterMs === undefined ? {} : { hideAfterMs });
+    episode.record("said", { text, buttons: buttons.map((button) => button.label) });
   }
 
   const closeOnly = (): BubbleView["buttons"] => [{ action: "close", label: words.closeButton }];
@@ -128,19 +149,20 @@ export function createCoachController(options: {
   /** Takes the open question away, so that no answer to it can arrive any more. */
   function withdraw(): void {
     if (question) {
+      question.episode.record("withdrawn", { reason: "another ask started" });
       question = undefined;
       options.bubble().hide();
     }
   }
 
-  /** Runs one ask or answer at a time, and reacts to its outcome after letting the next one in. */
+  /**
+   * Holds off other asks and answers during the work, and reacts to its outcome after letting the
+   * next one in. The caller checks `busy` first.
+   */
   async function exclusively(
+    episode: Episode,
     work: (stale: () => boolean) => Promise<Reaction | undefined>,
   ): Promise<void> {
-    if (busy) {
-      return;
-    }
-
     busy = true;
     const started = generation;
     const stale = () => started !== generation;
@@ -148,29 +170,40 @@ export function createCoachController(options: {
 
     try {
       reaction = await work(stale);
+    } catch (error) {
+      episode.record("failed", { what: "handle the question", error });
+      throw error;
     } finally {
-      // A reset has already let the next one in.
-      if (!stale()) {
+      if (stale()) {
+        // A reset has already let the next one in.
+        episode.record("interrupted", { reason: "the kaneo connection changed" });
+      } else {
         busy = false;
       }
     }
 
     if (reaction && !stale()) {
-      await react(reaction);
+      await react(episode, reaction);
     }
   }
 
-  async function ask(manual: boolean, stale: () => boolean): Promise<Reaction | undefined> {
+  async function ask(
+    episode: Episode,
+    manual: boolean,
+    stale: () => boolean,
+  ): Promise<Reaction | undefined> {
     lastAskAt = Date.now();
     withdraw();
-    const tasks = source();
+    const tasks = source(episode);
 
     if (!tasks) {
+      episode.record("nothing-to-ask", { reason: "kaneo is not connected" });
+
       if (!manual) {
         return undefined;
       }
 
-      say(words.notConfigured, closeOnly());
+      say(episode, words.notConfigured, closeOnly());
       return { event: "nothing", task: undefined, line: words.notConfigured };
     }
 
@@ -180,12 +213,13 @@ export function createCoachController(options: {
       open = await tasks.openTasks();
     } catch (error) {
       console.warn("Failed to read tasks", error);
+      episode.record("failed", { what: "read the tasks", error });
 
       if (!manual || stale()) {
         return undefined;
       }
 
-      say(words.error, closeOnly());
+      say(episode, words.error, closeOnly());
       return { event: "error", task: undefined, line: words.error };
     }
 
@@ -195,14 +229,25 @@ export function createCoachController(options: {
 
     const now = new Date();
     const coach = (options.settings.coach ??= {});
-    const task = pickTask(open, coach.snoozes ?? {}, now);
+    const snoozes = activeSnoozes(coach.snoozes ?? {}, now);
+    const task = pickTask(open, snoozes, now);
+    episode.record("picked", {
+      task: task ?? null,
+      from: open.map(({ id, title, priority, dueDate }) => ({
+        id,
+        title,
+        priority,
+        dueDate,
+        ...(snoozes[id] === undefined ? {} : { putOffUntil: snoozes[id] }),
+      })),
+    });
 
     if (!task) {
       if (!manual) {
         return undefined;
       }
 
-      say(words.nothing, closeOnly(), 10_000);
+      say(episode, words.nothing, closeOnly(), 10_000);
       return { event: "nothing", task: undefined, line: words.nothing };
     }
 
@@ -218,18 +263,22 @@ export function createCoachController(options: {
           task,
           locale: options.locale,
           now,
+          fetch: episode.fetch("claude"),
         });
       } catch (error) {
         console.warn("Claude did not write the line; using the default one", error);
+        episode.record("default-line", { reason: "Claude failed", error });
       }
 
       if (stale()) {
         return undefined;
       }
+    } else {
+      episode.record("default-line", { reason: "no key for Claude" });
     }
 
-    question = { task, source: tasks };
-    say(line, [
+    question = { task, source: tasks, episode };
+    say(episode, line, [
       { action: "done", label: words.doneButton },
       { action: "later", label: words.laterButton },
     ]);
@@ -261,7 +310,7 @@ export function createCoachController(options: {
   }
 
   async function record(
-    { task, source: tasks }: Question,
+    { task, source: tasks, episode }: Question,
     action: "done" | "later",
     stale: () => boolean,
   ): Promise<Reaction | undefined> {
@@ -273,12 +322,13 @@ export function createCoachController(options: {
       }
     } catch (error) {
       console.warn("Failed to record the answer", error);
+      episode.record("failed", { what: "record the answer", error });
 
       if (stale()) {
         return undefined;
       }
 
-      say(words.recordFailed, closeOnly());
+      say(episode, words.recordFailed, closeOnly());
       return { event: "error", task, line: words.recordFailed };
     }
 
@@ -288,6 +338,7 @@ export function createCoachController(options: {
       await tasks.note(task, action === "done" ? words.noteDone : words.noteLater(snoozeMinutes));
     } catch (error) {
       console.warn("Failed to leave a comment", error);
+      episode.record("failed", { what: "leave a comment", error });
       noted = false;
     }
 
@@ -299,9 +350,9 @@ export function createCoachController(options: {
 
     // The answer itself took effect, so say so, and that only the comment is missing.
     if (noted) {
-      say(line, [], 8_000);
+      say(episode, line, [], 8_000);
     } else {
-      say(`${line}\n${words.noteFailed}`, closeOnly());
+      say(episode, `${line}\n${words.noteFailed}`, closeOnly());
     }
 
     return { event: action, task, line };
@@ -314,11 +365,17 @@ export function createCoachController(options: {
       return;
     }
 
-    void askNow(false);
+    void askNow("timer");
   }
 
-  function askNow(manual: boolean): Promise<void> {
-    return exclusively((stale) => ask(manual, stale));
+  async function askNow(trigger: AskTrigger): Promise<void> {
+    if (busy) {
+      return;
+    }
+
+    const episode = options.log.episode();
+    episode.record("ask", { trigger });
+    await exclusively(episode, (stale) => ask(episode, trigger !== "timer", stale));
   }
 
   return {
@@ -341,13 +398,15 @@ export function createCoachController(options: {
       }
 
       question = undefined;
-      await exclusively((stale) => record(answered, action, stale));
+      answered.episode.record("answered", { answer: action, task: answered.task.title });
+      await exclusively(answered.episode, (stale) => record(answered, action, stale));
     },
 
     reset() {
       generation += 1;
       busy = false;
       reactions += 1;
+      question?.episode.record("withdrawn", { reason: "the kaneo connection changed" });
       question = undefined;
 
       // Also hides a question whose answer is still being recorded.
@@ -360,7 +419,7 @@ export function createCoachController(options: {
       firstTimer = setTimeout(() => {
         // The user may have asked from the tray or connected kaneo in the meantime.
         if (lastAskAt === 0 && !options.bubbleVisible()) {
-          void askNow(false);
+          void askNow("timer");
         }
       }, firstAskDelayMs);
       timer = setInterval(tick, checkEveryMs);

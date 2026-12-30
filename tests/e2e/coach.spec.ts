@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ElectronApplication, type Page, expect, test } from "@playwright/test";
 import { makeVrm } from "../fixtures/make-vrm";
@@ -87,6 +87,25 @@ function isBubbleVisible(app: ElectronApplication): Promise<boolean> {
   );
 }
 
+type LogEntry = { episode?: string; type: string; [field: string]: unknown };
+
+function readLog(userData: string): { text: string; entries: LogEntry[] } {
+  const folder = join(userData, "activity");
+  // The test may run across midnight, which starts a second file.
+  const text = readdirSync(folder)
+    .sort()
+    .map((name) => readFileSync(join(folder, name), "utf8"))
+    .join("");
+
+  return {
+    text,
+    entries: text
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line) as LogEntry),
+  };
+}
+
 let fakes: Fake[] = [];
 
 test.afterEach(async () => {
@@ -166,6 +185,47 @@ test("asks for the most urgent task in Claude's words and records it as done", a
       expect(settingsText).not.toContain(key);
     }
     expect(existsSync(join(userData, "secrets.json"))).toBe(true);
+
+    // The log tells the whole story of the question, and holds no key either.
+    const log = readLog(userData);
+    for (const key of [kaneoKey, claudeKey, deciderKey]) {
+      expect(log.text).not.toContain(key);
+    }
+    expect(log.entries.slice(0, 2).map((entry) => entry.type)).toEqual([
+      "started",
+      "settings-saved",
+    ]);
+    const story = log.entries.slice(2);
+    expect(new Set(story.map((entry) => entry.episode)).size).toBe(1);
+    expect(
+      story.map((entry) =>
+        entry.type === "exchange" ? `${entry.service} ${entry.method}` : entry.type,
+      ),
+    ).toEqual([
+      "ask",
+      "kaneo GET",
+      "picked",
+      "claude POST",
+      "said",
+      "decision model POST",
+      "performed",
+      "answered",
+      "kaneo GET",
+      "kaneo PUT",
+      "kaneo POST",
+      "said",
+      "decision model POST",
+      "performed",
+    ]);
+    expect(story[3]).toMatchObject({
+      request: { model: "claude-opus-5-5", messages: [{ role: "user" }] },
+      status: 200,
+      response: { content: [{ text: "書類集め、いまなら 10 分で終わります。いきましょう！" }] },
+    });
+    expect(story[5]).toMatchObject({
+      request: { model: "jev-test" },
+      response: { answers: { gesture: { choice: "cheer" } } },
+    });
   } finally {
     await quit(app);
   }
@@ -262,6 +322,28 @@ test("says it could not read the tasks when kaneo fails", async ({}, testInfo) =
     await expect.poll(performed).toEqual([{ emotion: "sad", gesture: "none" }]);
     await bubble.getByRole("button", { name: "閉じる" }).click();
     await expect.poll(() => isBubbleVisible(app)).toBe(false);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("opens the log folder from the tray menu's event", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const { app } = await start(userData);
+
+  try {
+    const opened = await app.evaluate(({ app, shell }) => {
+      const paths: string[] = [];
+      shell.openPath = async (path) => {
+        paths.push(path);
+        return "";
+      };
+      app.emit("seien:open-logs");
+      return paths;
+    });
+    expect(opened).toEqual([join(userData, "activity")]);
+    expect(existsSync(opened[0]!)).toBe(true);
   } finally {
     await quit(app);
   }
