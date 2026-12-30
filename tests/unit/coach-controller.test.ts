@@ -292,7 +292,9 @@ describe("talking", () => {
     messages: { role: string; content: unknown }[];
     tools?: { name: string }[];
     tool_choice?: { type: string };
-  };
+    betas?: unknown;
+  } & Record<string, unknown>;
+  let headers: Headers[];
   let sent: Sent[];
   let answer: () => Response | Promise<Response>;
   let server: ReturnType<typeof Bun.serve>;
@@ -331,10 +333,12 @@ describe("talking", () => {
 
   beforeEach(() => {
     sent = [];
+    headers = [];
     answer = () => claudeSays(`answer ${sent.length}`);
     server = Bun.serve({
       port: 0,
       async fetch(request) {
+        headers.push(request.headers);
         sent.push((await request.json()) as Sent);
         return answer();
       },
@@ -468,6 +472,50 @@ describe("talking", () => {
     await coach.talk(views[0]!.id, "I like tea");
 
     expect(views.at(-1)!.text).toBe("Noted.\nBut I couldn't write it down, so I'll forget it.");
+  });
+
+  test("talks with a server of the user's own, which also picks the motions", async () => {
+    // Anything that still went to Claude's address would fail.
+    process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:1";
+    const { coach, views, performed, settings, logged } = setup(undefined, {});
+    Object.assign(settings.coach!, {
+      llmUrl: String(server.url).replace(/\/$/, ""),
+      llmModel: "qwen",
+      decidesItself: true,
+    });
+    answer = () =>
+      sent.length === 1
+        ? claudeSays("<think>hm</think>\nHello!")
+        : claudeSays('Sure: ```json\n{"emotion": "surprised", "gesture": "wave"}\n```');
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "hi");
+
+    expect(views.at(-1)!.text).toBe("Hello!");
+    expect(performed).toEqual([{ emotion: "surprised", gesture: "wave" }]);
+    expect(sent[0]).toMatchObject({ model: "qwen", thinking: { type: "disabled" } });
+    expect(sent[0]!.tools).toHaveLength(2);
+
+    for (const field of ["tool_choice", "output_config", "fallbacks"]) {
+      expect(sent[0]).not.toHaveProperty(field);
+    }
+
+    expect(headers[0]!.get("anthropic-beta")).toBeNull();
+    expect(headers[0]!.get("authorization")).toBe("Bearer none");
+    expect(sent[1]!.tools).toBeUndefined();
+    expect(logged.filter((entry) => entry.type === "exchange")).toMatchObject([
+      { with: "own model" },
+      { with: "own model" },
+    ]);
+  });
+
+  test("plays the default motion when the model picks one that does not exist", async () => {
+    const { coach, views, performed, settings } = setup(undefined, { llm: "c" });
+    settings.coach!.decidesItself = true;
+    answer = () => claudeSays('{"emotion":"happy","gesture":"dance"}');
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "hi");
+
+    expect(performed).toEqual([{ emotion: "happy", gesture: "nod" }]);
   });
 
   test("keeps the open question and its buttons, and tells Claude about the tasks", async () => {

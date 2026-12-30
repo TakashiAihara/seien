@@ -338,7 +338,7 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
     const talk = () => app.evaluate(({ app }) => app.emit("seien:talk"));
     await talk();
     const bubble = await pageAt(app, "bubble");
-    await expect(bubble.locator("#text")).toContainText("Claude の API キーを入れると");
+    await expect(bubble.locator("#text")).toContainText("Claude の API キーを入れるか");
     await expect(bubble.locator("#talk")).toBeHidden();
 
     const settings = await openSettings(app);
@@ -388,6 +388,40 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
     await expect.poll(() => isBubbleVisible(app)).toBe(true);
     const heard = readLog(userData).entries.filter((entry) => entry.type === "heard");
     expect(heard.map((entry) => entry.text)).toEqual(["ただいま", "いい日だったよ"]);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("talks through a server of the user's own, without any key", async ({}, testInfo) => {
+  const own = await fakeClaude("やあ！");
+  fakes = [own];
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const { app } = await start(userData);
+
+  try {
+    const settings = await openSettings(app);
+    await expect(settings.locator('input[name="llmUrl"]')).toHaveValue("https://api.anthropic.com");
+    await settings.locator('input[name="llmUrl"]').fill(`${own.url}/v1`);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText(
+      "Enter the name of the model on your server.",
+    );
+    await settings.locator('input[name="llmModel"]').fill("qwen");
+    await settings.locator('input[name="decidesItself"]').check();
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+    await expect(settings.locator('input[name="llmUrl"]')).toHaveValue(own.url);
+    await expect(settings.locator('input[name="decidesItself"]')).toBeChecked();
+
+    await app.evaluate(({ app }) => app.emit("seien:talk"));
+    const bubble = await pageAt(app, "bubble");
+    await bubble.getByPlaceholder("話しかける").fill("こんにちは");
+    await bubble.getByRole("button", { name: "送る" }).click();
+    await expect(bubble.locator("#text")).toHaveText("やあ！");
+    await expect.poll(() => own.requests.length).toBe(2);
+    expect(own.requests.map((r) => (r.body as { model: string }).model)).toEqual(["qwen", "qwen"]);
   } finally {
     await quit(app);
   }

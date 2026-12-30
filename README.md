@@ -17,10 +17,14 @@ A desktop avatar that asks you to do your tasks and cheers you on
   - `Later` (あとで) leaves a comment and puts the task off for two hours.
 - It asks again on the interval you set (60 minutes by default), or now with `Ask for a task now`.
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
-- `Instructions` in the settings tell Claude how the avatar should talk and behave: its tone, its name,
-  what to call you. They apply to what Claude writes, not to the fixed lines or the motions.
+- Instead of Claude, a model on your own computer or network can write what the avatar says: any server
+  with the Anthropic Messages API (`/v1/messages`), such as [Ollama](https://ollama.com). Enter its
+  address and the model's name in the settings; it needs no key. The same model can also pick the
+  expressions and motions, so that nothing leaves your network except for kaneo.
+- `Instructions` in the settings tell the model how the avatar should talk and behave: its tone, its name,
+  what to call you. They apply to what the model writes, not to the fixed lines or the motions.
 - The avatar remembers what you tell it about yourself, up to 100 short facts, in `memory.json` in the
-  app's data folder. They go to Claude with every line it writes, and what Claude says goes on to the
+  app's data folder. They go to the model with every line it writes, and what it says goes on to the
   decision model. See, change or switch this off in the settings.
 - With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
   model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.

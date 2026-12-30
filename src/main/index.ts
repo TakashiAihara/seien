@@ -24,7 +24,7 @@ import {
 } from "./coach-controller";
 import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
-import { defaultLlmModel } from "./llm";
+import { defaultLlmModel, defaultLlmUrl } from "./llm";
 import { createMemory } from "./memory";
 import { loadPage, rendererPreload } from "./pages";
 import { isReachable } from "./placement";
@@ -307,10 +307,12 @@ if (!app.requestSingleInstanceLock()) {
         return {
           kaneoUrl: coachSettings.kaneo?.url ?? "",
           kaneoProjectId: coachSettings.kaneo?.projectId ?? "",
+          llmUrl: coachSettings.llmUrl ?? defaultLlmUrl,
           llmModel: coachSettings.llmModel ?? defaultLlmModel,
           instructions: coachSettings.instructions ?? "",
           remembers: coachSettings.remembers !== false,
           facts: memory.facts(),
+          decidesItself: coachSettings.decidesItself === true,
           deciderUrl: coachSettings.decider?.url ?? defaultDeciderUrl,
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,

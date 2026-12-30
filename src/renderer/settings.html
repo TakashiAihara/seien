@@ -25,14 +25,20 @@
       </fieldset>
 
       <fieldset>
-        <legend>What the avatar says (Claude)</legend>
-        <label>Anthropic API key <input name="llmKey" type="password" autocomplete="off" /></label>
+        <legend>What the avatar says</legend>
+        <label>Address <input name="llmUrl" type="url" /></label>
+        <label>API key <input name="llmKey" type="password" autocomplete="off" /></label>
         <p class="note" data-saved="llm"></p>
         <label class="remove" data-remove="llm" hidden
           ><input name="llmRemove" type="checkbox" /> Remove the saved key</label
         >
         <label>Model <input name="llmModel" type="text" /></label>
-        <p class="note">Without a key, the avatar uses a fixed line and cannot talk with you.</p>
+        <p class="note">
+          Claude at https://api.anthropic.com, or a model on your own computer or network: any
+          server with the same /v1/messages API, such as Ollama at http://localhost:11434. Your own
+          server may need no key. Without a key for Claude, the avatar uses a fixed line and cannot
+          talk with you. A saved key is forgotten when the address changes.
+        </p>
         <label
           >Instructions
           <textarea
@@ -42,7 +48,7 @@
           ></textarea>
         </label>
         <p class="note">
-          How the avatar should talk and behave, in your own words. They go to Claude with every
+          How the avatar should talk and behave, in your own words. They go to the model with every
           line it writes. The fixed lines and the choice of motions do not follow them.
         </p>
       </fieldset>
@@ -55,13 +61,17 @@
         <label>One per line <textarea name="facts" rows="5"></textarea></label>
         <p class="note">
           The avatar adds to this while you talk. Change or delete lines as you like. It is kept on
-          this computer and goes to Claude with every line the avatar writes. While remembering is
-          off, nothing is added or sent.
+          this computer and goes to the model with every line the avatar writes. While remembering
+          is off, nothing is added or sent.
         </p>
       </fieldset>
 
       <fieldset>
         <legend>Expressions and motions (decision model)</legend>
+        <label class="check"
+          ><input name="decidesItself" type="checkbox" /> Let the model above pick them
+          instead</label
+        >
         <label>Address <input name="deciderUrl" type="url" /></label>
         <label>Model <input name="deciderModel" type="text" /></label>
         <label>API key <input name="deciderKey" type="password" autocomplete="off" /></label>

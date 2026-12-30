@@ -4,6 +4,7 @@ import {
   maxInstructionsLength,
 } from "../shared/settings-api";
 import { endpointProblem } from "./endpoint";
+import { defaultLlmModel, defaultLlmUrl, serverAddress } from "./llm";
 
 function describe(what: string, url: string): string | undefined {
   switch (endpointProblem(url)) {
@@ -36,6 +37,17 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
     if (update.kaneoProjectId.trim() === "") {
       return "Enter the kaneo project ID.";
     }
+  }
+
+  const llmUrl = serverAddress(update.llmUrl);
+  const llmProblem = describe("model server's", llmUrl);
+
+  if (llmProblem !== undefined) {
+    return llmProblem;
+  }
+
+  if (llmUrl !== defaultLlmUrl && ["", defaultLlmModel].includes(update.llmModel.trim())) {
+    return "Enter the name of the model on your server.";
   }
 
   if (update.instructions.trim().length > maxInstructionsLength) {

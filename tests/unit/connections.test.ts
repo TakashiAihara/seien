@@ -16,10 +16,12 @@ const current: Connections = {
 const keep: ConnectionUpdate = {
   kaneoUrl: "https://a.example.com",
   kaneoProjectId: "p1",
+  llmUrl: "https://api.anthropic.com",
   llmModel: "claude-opus-5-5",
   instructions: "",
   remembers: true,
   memory: { add: [], remove: [] },
+  decidesItself: false,
   deciderUrl: jev,
   deciderModel: "jev-latest",
   intervalMinutes: 30,
@@ -42,6 +44,20 @@ describe("updateConnections", () => {
 
     const emptied = updateConnections({ ...current, coach: set.coach }, keep);
     expect(emptied.coach).not.toHaveProperty("instructions");
+  });
+
+  test("forgets the model's key on a change of server, and keeps the server's bare address", () => {
+    const own = { ...keep, llmUrl: " http://localhost:11434/v1/ ", llmModel: "qwen" };
+    const next = updateConnections(current, own);
+    expect(next.coach).toMatchObject({ llmUrl: "http://localhost:11434", llmModel: "qwen" });
+    expect(next.keys.secrets).toEqual({ kaneo: "ka", decider: "da" });
+
+    const typed = updateConnections(current, { ...own, keys: { ...own.keys, llm: "mine" } });
+    expect(typed.keys.secrets.llm).toBe("mine");
+
+    const back = updateConnections(typed, { ...keep, llmUrl: "" });
+    expect(back.coach).not.toHaveProperty("llmUrl");
+    expect(back.keys.secrets).not.toHaveProperty("llm");
   });
 
   test("writes down only that the memory is off", () => {

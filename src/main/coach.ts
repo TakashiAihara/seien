@@ -83,9 +83,9 @@ const words = {
     talkField: "話しかける",
     sendButton: "送る",
     talkNeedsKey:
-      "トレイの「Settings…」で Claude の API キーを入れると、お話しできるようになります。",
+      "トレイの「Settings…」で Claude の API キーを入れるか、自分のモデルにつなぐと、お話しできるようになります。",
     memoryFailed: "ただ、覚えておくためのファイルに書けませんでした。",
-    talkFailed: "返事を作れませんでした。Claude の API キーと接続を確かめてください。",
+    talkFailed: "返事を作れませんでした。モデルの設定と接続を確かめてください。",
     noteDone: "seien: 「やった」と返事がありました。",
     noteLater: (minutes: number) =>
       `seien: 「あとで」と返事がありました。${minutes} 分後にまた頼みます。`,
@@ -107,9 +107,11 @@ const words = {
     thinking: "…",
     talkField: "Say something",
     sendButton: "Send",
-    talkNeedsKey: "Add a Claude API key in Settings… in the tray menu, and we can talk.",
+    talkNeedsKey:
+      "Add a Claude API key or your own model in Settings… in the tray menu, and we can talk.",
     memoryFailed: "But I couldn't write it down, so I'll forget it.",
-    talkFailed: "I couldn't come up with an answer. Check the Claude API key and the connection.",
+    talkFailed:
+      "I couldn't come up with an answer. Check the model in the settings and the connection.",
     noteDone: 'seien: the user answered "done".',
     noteLater: (minutes: number) =>
       `seien: the user answered "later". seien will ask again in ${minutes} minutes.`,

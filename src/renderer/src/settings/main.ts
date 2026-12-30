@@ -53,11 +53,13 @@ function keyUpdate(name: "kaneo" | "llm" | "decider"): string | null {
 function render(current: ConnectionForm): void {
   field("kaneoUrl").value = current.kaneoUrl;
   field("kaneoProjectId").value = current.kaneoProjectId;
+  field("llmUrl").value = current.llmUrl;
   field("llmModel").value = current.llmModel;
   instructions.value = current.instructions;
   field("remembers").checked = current.remembers;
   shownFacts = current.facts;
   facts.value = current.facts.join("\n");
+  field("decidesItself").checked = current.decidesItself;
   field("deciderUrl").value = current.deciderUrl;
   field("deciderModel").value = current.deciderModel;
   field("intervalMinutes").value = String(current.intervalMinutes);
@@ -96,10 +98,12 @@ form.addEventListener("submit", (event) => {
     .save({
       kaneoUrl: field("kaneoUrl").value,
       kaneoProjectId: field("kaneoProjectId").value,
+      llmUrl: field("llmUrl").value,
       llmModel: field("llmModel").value,
       instructions: instructions.value,
       remembers: field("remembers").checked,
       memory: memoryUpdate(),
+      decidesItself: field("decidesItself").checked,
       deciderUrl: field("deciderUrl").value,
       deciderModel: field("deciderModel").value,
       intervalMinutes: Number(field("intervalMinutes").value),

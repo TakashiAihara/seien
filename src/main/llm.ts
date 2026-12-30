@@ -1,11 +1,22 @@
 import Anthropic from "@anthropic-ai/sdk";
 
-import type { Locale } from "./coach";
+import type { Performance } from "../shared/performance";
+import type { CoachEvent, Locale } from "./coach";
 import type { Said } from "./conversation";
+import { performancePrompt, performanceState, readPerformance } from "./decider";
+import { endpointProblem } from "./endpoint";
 import { type MemoryChange, toFact } from "./memory";
 import type { CoachTask } from "./tasks";
 
+export const defaultLlmUrl = "https://api.anthropic.com";
 export const defaultLlmModel = "claude-opus-5-5";
+
+/** The part of a model server's address that its API paths follow. */
+export function serverAddress(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, "");
+
+  return trimmed.replace(/\/v1(\/messages)?$/, "") || defaultLlmUrl;
+}
 
 const system = `You are seien, a small avatar that lives on the user's desktop. You never do tasks yourself. Your one job is to ask the user to do one task now and to cheer them on warmly and strongly, like a friend who believes in them.
 
@@ -111,11 +122,18 @@ const memoryTools: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
-type Request = {
-  apiKey: string;
+/** The model that writes what the avatar says, and how to reach it. */
+export type Llm = {
+  /** Absent for Anthropic's own API. */
+  url?: string | undefined;
+  /** Absent for a server of the user's own that needs none. */
+  apiKey?: string | undefined;
   model: string;
   /** How the user wants the avatar to talk and behave. */
   instructions?: string | undefined;
+};
+
+type Request = Llm & {
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
 };
 
@@ -210,6 +228,27 @@ export async function writeReply(
   }
 }
 
+/** Asks the model that writes the lines which expression and motion fit the moment. */
+export async function pickPerformance(
+  options: Request & {
+    event: CoachEvent;
+    task: CoachTask | undefined;
+    line: string;
+    locale: Locale;
+  },
+): Promise<Performance> {
+  const { event, task, line, locale, instructions: _instructions, ...request } = options;
+  const content = performanceState(event, task, line, locale);
+  const response = await send(
+    request,
+    { system: performancePrompt, messages: [{ role: "user", content }] },
+    // The moment passes; a model on a slow computer gets longer.
+    request.url === undefined ? 10_000 : 30_000,
+  );
+
+  return readPerformance(wordsOf(response, 1000));
+}
+
 /** Puts the user's own instructions after what holds in any case. */
 export function withInstructions(base: string, instructions: string | undefined): string {
   return instructions
@@ -217,18 +256,31 @@ export function withInstructions(base: string, instructions: string | undefined)
     : base;
 }
 
+type Prompt = Pick<
+  Anthropic.Beta.MessageCreateParamsNonStreaming,
+  "messages" | "tools" | "tool_choice"
+> & { system: string };
+
 async function send(
   options: Request,
-  prompt: Pick<
-    Anthropic.Beta.MessageCreateParamsNonStreaming,
-    "messages" | "tools" | "tool_choice"
-  > & { system: string },
+  prompt: Prompt,
+  timeout?: number,
 ): Promise<Anthropic.Beta.BetaMessage> {
-  const viaLog = options.fetch;
+  const { url, apiKey, model, fetch: viaLog } = options;
+
+  if (url !== undefined && endpointProblem(url) !== undefined) {
+    throw new LlmError("The model's address must be https, or http on your own network");
+  }
+
+  const own = url !== undefined;
   const client = new Anthropic({
-    apiKey: options.apiKey,
-    timeout: 60_000,
-    maxRetries: 1,
+    // Goes out as a bearer token. The client insists on one; a server that needs none ignores it.
+    apiKey: apiKey ?? "none",
+    authToken: null,
+    ...(own ? { baseURL: url, fetchOptions: { redirect: "error" } } : {}),
+    // A small model without a GPU can take minutes, and asking again would only add to its work.
+    timeout: timeout ?? (own ? 5 * 60_000 : 60_000),
+    maxRetries: own || timeout !== undefined ? 0 : 1,
     ...(viaLog
       ? {
           fetch: (input, init) =>
@@ -236,16 +288,22 @@ async function send(
         }
       : {}),
   });
-  const response = await client.beta.messages.create({
-    ...prompt,
-    model: options.model,
-    max_tokens: 16000,
-    system: withInstructions(prompt.system, options.instructions),
-    output_config: { effort: "low" },
-    // When a safety check declines the request, the API retries it on another model instead of failing.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-  });
+  const system = withInstructions(prompt.system, options.instructions);
+  const response = await client.beta.messages.create(
+    own
+      ? { model, ...forOwnServer(prompt), system }
+      : {
+          ...prompt,
+          system,
+          model,
+          max_tokens: 16000,
+          output_config: { effort: "low" },
+          // When a safety check declines the request, the API retries it on another model instead of
+          // failing.
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+        },
+  );
 
   if (response.stop_reason === "refusal") {
     throw new LlmError("The model declined to write the line");
@@ -254,11 +312,26 @@ async function send(
   return response;
 }
 
+/**
+ * What servers other than Anthropic's understand. They ignore `tool_choice`, so the tools go away
+ * when they must not be used. Thinking first would take a small model too long.
+ */
+function forOwnServer({ tools, tool_choice: choice, messages }: Prompt) {
+  return {
+    messages,
+    ...(tools && choice?.type !== "none" ? { tools } : {}),
+    max_tokens: 2000,
+    thinking: { type: "disabled" as const },
+  };
+}
+
 function wordsOf(response: Anthropic.Beta.BetaMessage, maxLength: number): string {
   const text = response.content
     .filter((block) => block.type === "text")
     .map((block) => block.text)
     .join("")
+    // Some servers leave a model's thinking in the text.
+    .replace(/^\s*<think>[\s\S]*?<\/think>/, "")
     .trim();
 
   if (text.length === 0) {

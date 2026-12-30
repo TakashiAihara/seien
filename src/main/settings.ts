@@ -4,11 +4,15 @@ import { dirname } from "node:path";
 /** Where seien finds tasks and which models it asks. Keys live in the secrets file, never here. */
 export type CoachSettings = {
   kaneo?: { url: string; projectId: string };
+  /** The server of the model that writes what the avatar says; Anthropic's API when absent. */
+  llmUrl?: string;
   llmModel?: string;
   /** How the user wants the avatar to talk and behave, in their own words. */
   instructions?: string;
   /** False when the avatar should not remember things about the user; it does by default. */
   remembers?: boolean;
+  /** True when the model that writes what the avatar says also picks its expressions and motions. */
+  decidesItself?: boolean;
   decider?: { url: string; model: string };
   intervalMinutes?: number;
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
@@ -43,6 +47,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
     coach.kaneo = { url: kaneo.url, projectId: kaneo.projectId };
   }
 
+  if (nonEmptyString(source.llmUrl)) {
+    coach.llmUrl = source.llmUrl;
+  }
+
   if (nonEmptyString(source.llmModel)) {
     coach.llmModel = source.llmModel;
   }
@@ -53,6 +61,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (source.remembers === false) {
     coach.remembers = false;
+  }
+
+  if (source.decidesItself === true) {
+    coach.decidesItself = true;
   }
 
   const decider = source.decider as { url?: unknown; model?: unknown } | undefined;

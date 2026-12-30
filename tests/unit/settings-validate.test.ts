@@ -5,10 +5,12 @@ import type { ConnectionUpdate } from "../../src/shared/settings-api";
 const valid: ConnectionUpdate = {
   kaneoUrl: "https://kaneo.example.com",
   kaneoProjectId: "p1",
+  llmUrl: "https://api.anthropic.com",
   llmModel: "claude-opus-5-5",
   instructions: "",
   remembers: true,
   memory: { add: [], remove: [] },
+  decidesItself: false,
   deciderUrl: "https://api.typesafe.ai/v1/systemone",
   deciderModel: "jev-latest",
   intervalMinutes: 60,
@@ -18,6 +20,10 @@ const valid: ConnectionUpdate = {
 test("accepts usable settings, including no kaneo at all", () => {
   expect(validateUpdate(valid)).toBeUndefined();
   expect(validateUpdate({ ...valid, kaneoUrl: "", kaneoProjectId: "" })).toBeUndefined();
+  expect(
+    validateUpdate({ ...valid, llmUrl: "http://localhost:11434/v1/", llmModel: "qwen" }),
+  ).toBeUndefined();
+  expect(validateUpdate({ ...valid, llmUrl: "", llmModel: "" })).toBeUndefined();
 });
 
 test.each([
@@ -30,6 +36,15 @@ test.each([
   [
     { deciderUrl: "http://models.example.com/v1/systemone" },
     "The decision model address must start with https:// outside your own network.",
+  ],
+  [
+    { llmUrl: "http://models.example.com", llmModel: "qwen" },
+    "The model server's address must start with https:// outside your own network.",
+  ],
+  [{ llmUrl: "http://localhost:11434" }, "Enter the name of the model on your server."],
+  [
+    { llmUrl: "http://localhost:11434", llmModel: " " },
+    "Enter the name of the model on your server.",
   ],
   [{ kaneoProjectId: " " }, "Enter the kaneo project ID."],
   [{ deciderUrl: "ftp://x" }, "The decision model address must start with https:// or http://."],

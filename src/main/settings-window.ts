@@ -25,7 +25,9 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
   return (
     typeof v.kaneoUrl === "string" &&
     typeof v.kaneoProjectId === "string" &&
+    typeof v.llmUrl === "string" &&
     typeof v.llmModel === "string" &&
+    typeof v.decidesItself === "boolean" &&
     typeof v.instructions === "string" &&
     typeof v.remembers === "boolean" &&
     typeof memory === "object" &&

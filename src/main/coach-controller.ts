@@ -16,7 +16,14 @@ import {
 import { createConversation } from "./conversation";
 import { decidePerformance, defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { createKaneoSource } from "./kaneo";
-import { defaultLlmModel, talkContext, writeAsk, writeReply } from "./llm";
+import {
+  defaultLlmModel,
+  type Llm,
+  pickPerformance,
+  talkContext,
+  writeAsk,
+  writeReply,
+} from "./llm";
 import type { Memory, MemoryChange } from "./memory";
 import type { Secrets } from "./secrets";
 import type { Settings } from "./settings";
@@ -94,6 +101,24 @@ export function createCoachController(options: {
     return options.settings.coach?.remembers === false ? undefined : options.memory.facts();
   }
 
+  /** The model that writes what the avatar says, or undefined when none is set up. */
+  function llm(): Llm | undefined {
+    const coach = options.settings.coach;
+    const apiKey = options.secrets().llm;
+
+    return apiKey || coach?.llmUrl
+      ? {
+          url: coach?.llmUrl,
+          apiKey,
+          model: coach?.llmModel ?? defaultLlmModel,
+          instructions: coach?.instructions,
+        }
+      : undefined;
+  }
+
+  /** The name the log gives to the exchanges with that model. */
+  const logName = (model: Llm) => (model.url === undefined ? "claude" : "own model");
+
   function source(episode: Episode): TaskSource | undefined {
     const kaneo = options.settings.coach?.kaneo;
     const key = options.secrets().kaneo;
@@ -126,6 +151,28 @@ export function createCoachController(options: {
       model: defaultDeciderModel,
     };
     const key = options.secrets().decider;
+
+    if (options.settings.coach?.decidesItself) {
+      const model = llm();
+
+      if (!model) {
+        episode.record("default-motion", { reason: "no model is set up" });
+        perform(defaultPerformance[event]);
+        return;
+      }
+
+      try {
+        const { locale } = options;
+        const fetch = episode.fetch(logName(model));
+        perform(await pickPerformance({ ...model, event, task, line, locale, fetch }));
+      } catch (error) {
+        console.warn("The model did not pick a motion; using the default one", error);
+        episode.record("default-motion", { reason: "the model failed", error });
+        perform(defaultPerformance[event]);
+      }
+
+      return;
+    }
 
     // TypeSafe's endpoint needs a key; a local server on another address may not.
     if (!key && decider.url === defaultDeciderUrl) {
@@ -316,30 +363,28 @@ export function createCoachController(options: {
 
     const fixedLine = words.ask(task.title);
     let line = fixedLine;
-    const llmKey = options.secrets().llm;
+    const model = llm();
 
-    if (llmKey) {
+    if (model) {
       try {
         line = await writeAsk({
-          apiKey: llmKey,
-          model: coach.llmModel ?? defaultLlmModel,
-          instructions: coach.instructions,
+          ...model,
           task,
           facts: facts() ?? [],
           locale: options.locale,
           now,
-          fetch: episode.fetch("claude"),
+          fetch: episode.fetch(logName(model)),
         });
       } catch (error) {
-        console.warn("Claude did not write the line; using the default one", error);
-        episode.record("default-line", { reason: "Claude failed", error });
+        console.warn("The model did not write the line; using the default one", error);
+        episode.record("default-line", { reason: "the model failed", error });
       }
 
       if (stale()) {
         return undefined;
       }
     } else {
-      episode.record("default-line", { reason: "no key for Claude" });
+      episode.record("default-line", { reason: "no model is set up" });
     }
 
     question = { task, line, source: tasks, episode };
@@ -444,7 +489,7 @@ export function createCoachController(options: {
 
   async function reply(
     episode: Episode,
-    apiKey: string,
+    model: Llm,
     text: string,
     stale: () => boolean,
   ): Promise<Reaction | undefined> {
@@ -473,17 +518,15 @@ export function createCoachController(options: {
 
     try {
       answered = await writeReply({
-        apiKey,
-        model: options.settings.coach?.llmModel ?? defaultLlmModel,
-        instructions: options.settings.coach?.instructions,
+        ...model,
         history: conversation.history(),
         text,
         context: talkContext({ tasks, asking: question?.task, now: new Date(), facts: known }),
         facts: known,
-        fetch: episode.fetch("claude"),
+        fetch: episode.fetch(logName(model)),
       });
     } catch (error) {
-      console.warn("Claude did not answer", error);
+      console.warn("The model did not answer", error);
       episode.record("failed", { what: "answer the user", error });
 
       if (stale()) {
@@ -570,7 +613,7 @@ export function createCoachController(options: {
       const episode = question?.episode ?? options.log.episode();
       episode.record("talk-opened");
 
-      if (!options.secrets().llm) {
+      if (!llm()) {
         say(episode, words.talkNeedsKey, [...(question ? answerButtons() : []), ...closeOnly()]);
         return;
       }
@@ -579,15 +622,15 @@ export function createCoachController(options: {
     },
 
     async talk(answeredView, text) {
-      const apiKey = options.secrets().llm;
+      const model = llm();
 
-      if (answeredView !== viewId || busy || !apiKey) {
+      if (answeredView !== viewId || busy || !model) {
         return;
       }
 
       const episode = options.log.episode();
       episode.record("heard", { text });
-      await exclusively(episode, (stale) => reply(episode, apiKey, text, stale));
+      await exclusively(episode, (stale) => reply(episode, model, text, stale));
     },
 
     reset() {

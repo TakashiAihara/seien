@@ -10,10 +10,14 @@ export type KeyState = "none" | "saved" | "unreadable";
 export type ConnectionForm = {
   kaneoUrl: string;
   kaneoProjectId: string;
+  /** The server that writes what the avatar says: Anthropic's API, or one that speaks like it. */
+  llmUrl: string;
   llmModel: string;
   instructions: string;
   /** Whether the avatar remembers things about the user, and uses them. */
   remembers: boolean;
+  /** Whether the model that writes what the avatar says also picks its expressions and motions. */
+  decidesItself: boolean;
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
@@ -29,10 +33,14 @@ export type ConnectionForm = {
 export type ConnectionUpdate = {
   kaneoUrl: string;
   kaneoProjectId: string;
+  /** The server that writes what the avatar says: Anthropic's API, or one that speaks like it. */
+  llmUrl: string;
   llmModel: string;
   instructions: string;
   /** Whether the avatar remembers things about the user, and uses them. */
   remembers: boolean;
+  /** Whether the model that writes what the avatar says also picks its expressions and motions. */
+  decidesItself: boolean;
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;

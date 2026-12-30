@@ -1,6 +1,6 @@
 import type { ConnectionUpdate } from "../shared/settings-api";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
-import { defaultLlmModel } from "./llm";
+import { defaultLlmModel, defaultLlmUrl, serverAddress } from "./llm";
 import { type KeyStore, type SecretName, secretNames } from "./secrets";
 import type { CoachSettings } from "./settings";
 
@@ -26,7 +26,7 @@ function sameOrigin(a: string, b: string): boolean {
 /**
  * The connections after the user saved the settings form, without changing the current ones. A saved
  * key belongs to the server it was entered for, so it never follows a change of address: throws with
- * a message for the user when kaneo needs its key again, and forgets the decision model's key.
+ * a message for the user when kaneo needs its key again, and forgets the key of a model's server.
  */
 export function updateConnections(current: Connections, update: ConnectionUpdate): Connections {
   const coach: CoachSettings = { ...current.coach };
@@ -59,6 +59,18 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     removeKey(keys, "decider");
   }
 
+  const llmUrl = serverAddress(update.llmUrl);
+
+  if (!sameOrigin(coach.llmUrl ?? defaultLlmUrl, llmUrl)) {
+    removeKey(keys, "llm");
+  }
+
+  if (llmUrl === defaultLlmUrl) {
+    delete coach.llmUrl;
+  } else {
+    coach.llmUrl = llmUrl;
+  }
+
   for (const name of secretNames) {
     const value = update.keys[name];
 
@@ -83,6 +95,12 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     delete coach.remembers;
   } else {
     coach.remembers = false;
+  }
+
+  if (update.decidesItself) {
+    coach.decidesItself = true;
+  } else {
+    delete coach.decidesItself;
   }
 
   coach.decider = { url: deciderUrl, model: update.deciderModel.trim() || defaultDeciderModel };
