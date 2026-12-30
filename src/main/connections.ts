@@ -79,6 +79,12 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     coach.instructions = instructions;
   }
 
+  if (update.remembers) {
+    delete coach.remembers;
+  } else {
+    coach.remembers = false;
+  }
+
   coach.decider = { url: deciderUrl, model: update.deciderModel.trim() || defaultDeciderModel };
   coach.intervalMinutes = update.intervalMinutes;
 

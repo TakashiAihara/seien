@@ -1,4 +1,8 @@
-import { type ConnectionUpdate, maxInstructionsLength } from "../shared/settings-api";
+import {
+  type ConnectionUpdate,
+  maxFactLength,
+  maxInstructionsLength,
+} from "../shared/settings-api";
 import { endpointProblem } from "./endpoint";
 
 function describe(what: string, url: string): string | undefined {
@@ -36,6 +40,10 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
 
   if (update.instructions.trim().length > maxInstructionsLength) {
     return `The instructions can have at most ${maxInstructionsLength} characters.`;
+  }
+
+  if (update.memory.add.some((fact) => fact.trim().length > maxFactLength)) {
+    return `Each thing to remember can have at most ${maxFactLength} characters.`;
   }
 
   const problem = describe("decision model", update.deciderUrl.trim());

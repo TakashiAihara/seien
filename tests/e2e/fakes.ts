@@ -110,11 +110,16 @@ export function fakeKaneo(options: {
 }
 
 /** The Messages endpoint of the Claude API, answering every request with one line. */
-export function fakeClaude(line: string): Promise<Fake> {
+/** Always answers with the same line. With `remember`, it first remembers that when told 「覚えて」. */
+export function fakeClaude(line: string, remember?: string): Promise<Fake> {
   return start((request) => {
     if (request.method !== "POST" || !request.path.startsWith("/v1/messages")) {
       return { status: 404, body: {} };
     }
+
+    const { messages } = request.body as { messages: { content: unknown }[] };
+    const told = messages.at(-1)?.content;
+    const remembers = remember !== undefined && typeof told === "string" && told.includes("覚えて");
 
     return {
       status: 200,
@@ -123,8 +128,10 @@ export function fakeClaude(line: string): Promise<Fake> {
         type: "message",
         role: "assistant",
         model: "claude-opus-5-5",
-        content: [{ type: "text", text: line }],
-        stop_reason: "end_turn",
+        content: remembers
+          ? [{ type: "tool_use", id: "toolu_fake", name: "remember", input: { fact: remember } }]
+          : [{ type: "text", text: line }],
+        stop_reason: remembers ? "tool_use" : "end_turn",
         stop_sequence: null,
         usage: { input_tokens: 1, output_tokens: 1 },
       },

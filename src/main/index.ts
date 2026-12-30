@@ -25,6 +25,7 @@ import {
 import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel } from "./llm";
+import { createMemory } from "./memory";
 import { loadPage, rendererPreload } from "./pages";
 import { isReachable } from "./placement";
 import { type KeyStore, keyState, loadSecrets, saveSecrets } from "./secrets";
@@ -269,6 +270,7 @@ if (!app.requestSingleInstanceLock()) {
     let keys: KeyStore = loadSecrets(secretsFile, safeStorage);
     let bubble: Bubble | undefined;
     let coach: CoachController | undefined;
+    const memory = createMemory(join(app.getPath("userData"), "memory.json"));
     const log = createActivityLog({
       sink: createDailyFiles(logDirectory, maxLogBytes),
       secrets: () => Object.values(keys.secrets),
@@ -293,6 +295,7 @@ if (!app.requestSingleInstanceLock()) {
       settings,
       secrets: () => keys.secrets,
       persist: () => saveSettings(settingsFile, settings),
+      memory,
       log,
       locale: localeOf(app.getLocale()),
     });
@@ -306,6 +309,8 @@ if (!app.requestSingleInstanceLock()) {
           kaneoProjectId: coachSettings.kaneo?.projectId ?? "",
           llmModel: coachSettings.llmModel ?? defaultLlmModel,
           instructions: coachSettings.instructions ?? "",
+          remembers: coachSettings.remembers !== false,
+          facts: memory.facts(),
           deciderUrl: coachSettings.decider?.url ?? defaultDeciderUrl,
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,
@@ -319,6 +324,11 @@ if (!app.requestSingleInstanceLock()) {
       },
 
       apply(update: ConnectionUpdate): void {
+        if (update.memory.add.length > 0 || update.memory.remove.length > 0) {
+          memory.change(update.memory);
+          log.record("memory-changed", { by: "the user", ...update.memory });
+        }
+
         const before = { coach: settings.coach ?? {}, keys };
         const after = updateConnections(before, update);
 

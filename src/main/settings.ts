@@ -7,6 +7,8 @@ export type CoachSettings = {
   llmModel?: string;
   /** How the user wants the avatar to talk and behave, in their own words. */
   instructions?: string;
+  /** False when the avatar should not remember things about the user; it does by default. */
+  remembers?: boolean;
   decider?: { url: string; model: string };
   intervalMinutes?: number;
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
@@ -47,6 +49,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (nonEmptyString(source.instructions)) {
     coach.instructions = source.instructions;
+  }
+
+  if (source.remembers === false) {
+    coach.remembers = false;
   }
 
   const decider = source.decider as { url?: unknown; model?: unknown } | undefined;

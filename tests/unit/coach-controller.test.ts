@@ -3,6 +3,7 @@ import type { BrowserWindow } from "electron";
 import { createActivityLog } from "../../src/main/activity-log";
 import type { Bubble } from "../../src/main/bubble";
 import { createCoachController } from "../../src/main/coach-controller";
+import { changeFacts, type Memory, type MemoryChange } from "../../src/main/memory";
 import type { Secrets } from "../../src/main/secrets";
 import type { Settings } from "../../src/main/settings";
 import type { CoachTask, TaskSource } from "../../src/main/tasks";
@@ -80,6 +81,11 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     isDestroyed: () => false,
     webContents: { send: (_channel: string, value: unknown) => performed.push(value) },
   };
+  let facts: string[] = [];
+  const memory: Memory = {
+    facts: () => facts,
+    change: (change: MemoryChange) => void (facts = changeFacts(facts, change)),
+  };
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
     bubble: () => bubble,
@@ -87,6 +93,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     settings,
     secrets: () => keys,
     persist,
+    memory,
     log: createActivityLog({
       sink: (line) => logged.push(JSON.parse(line)),
       secrets: () => ["k-secret"],
@@ -109,6 +116,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     logged,
     episodes,
     settings,
+    memory,
     a,
     b,
     isVisible: () => visible,
@@ -279,7 +287,12 @@ describe("createCoachController", () => {
 });
 
 describe("talking", () => {
-  type Sent = { system: string; messages: { role: string; content: string }[] };
+  type Sent = {
+    system: string;
+    messages: { role: string; content: unknown }[];
+    tools?: { name: string }[];
+    tool_choice?: { type: string };
+  };
   let sent: Sent[];
   let answer: () => Response | Promise<Response>;
   let server: ReturnType<typeof Bun.serve>;
@@ -292,6 +305,25 @@ describe("talking", () => {
       model: "claude-opus-5-5",
       content: [{ type: "text", text }],
       stop_reason: "end_turn",
+      stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
+  }
+
+  /** An answer in which Claude only changes its memory. */
+  function claudeCalls(...calls: [name: string, fact: unknown][]): Response {
+    return Response.json({
+      id: "m",
+      type: "message",
+      role: "assistant",
+      model: "claude-opus-5-5",
+      content: calls.map(([name, fact], index) => ({
+        type: "tool_use",
+        id: `call${index}`,
+        name,
+        input: { fact },
+      })),
+      stop_reason: "tool_use",
       stop_sequence: null,
       usage: { input_tokens: 1, output_tokens: 1 },
     });
@@ -335,6 +367,107 @@ describe("talking", () => {
     expect(sent[1]!.system).toContain('"openTasks":"not connected"');
     expect(calls).toEqual([]);
     expect(episodes()[1]).toEqual(["heard", "exchange", "said", "default-motion", "performed"]);
+  });
+
+  test("remembers and forgets what Claude asks for, and says so only once", async () => {
+    const { coach, views, memory, episodes } = setup(undefined, { llm: "c" });
+    memory.change({ add: ["Likes tea."], remove: [] });
+    answer = () =>
+      sent.length === 1
+        ? claudeCalls(
+            ["remember", " Likes\ncoffee. "],
+            ["forget", "Likes tea."],
+            ["forget", "Likes milk."],
+            ["remember", 5],
+          )
+        : claudeSays("Coffee it is!");
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "I drink coffee now");
+
+    expect(memory.facts()).toEqual(["Likes coffee."]);
+    expect(views.map((view) => view.text)).toEqual(["Hi! What's up?", "…", "Coffee it is!"]);
+    expect(sent[0]!.system).toContain('"youRememberAboutTheUser":["Likes tea."]');
+    expect(sent[0]!.tools!.map((tool) => tool.name)).toEqual(["remember", "forget"]);
+    expect(sent[1]!.messages.slice(1)).toMatchObject([
+      { role: "assistant", content: [{ type: "tool_use" }, {}, {}, {}] },
+      {
+        role: "user",
+        content: [
+          { tool_use_id: "call0", content: "Remembered." },
+          { tool_use_id: "call1", content: "Forgotten." },
+          { tool_use_id: "call2", is_error: true },
+          { tool_use_id: "call3", is_error: true },
+        ],
+      },
+    ]);
+    expect(episodes()[1]).toEqual([
+      "heard",
+      "exchange",
+      "exchange",
+      "memory-changed",
+      "said",
+      "default-motion",
+      "performed",
+    ]);
+  });
+
+  test("tells Claude to answer when it does nothing but remember", async () => {
+    const { coach, views } = setup(undefined, { llm: "c" });
+    answer = () =>
+      sent.at(-1)!.tool_choice!.type === "auto"
+        ? claudeCalls(["remember", `Fact ${sent.length}.`])
+        : claudeSays("Done.");
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "hi");
+
+    expect(sent).toHaveLength(4);
+    expect(views.at(-1)!.text).toBe("Done.");
+  });
+
+  test("changes nothing when the user closed the bubble before the answer", async () => {
+    const { coach, views, memory } = setup(undefined, { llm: "c" });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    answer = async () => {
+      await promise;
+      return sent.length === 1 ? claudeCalls(["remember", "Likes tea."]) : claudeSays("Noted.");
+    };
+    coach.openTalk();
+    const talk = coach.talk(views[0]!.id, "I like tea");
+    await coach.answer(views[1]!.id, "close");
+    resolve();
+    await talk;
+
+    expect(memory.facts()).toEqual([]);
+  });
+
+  test("neither sends nor changes the memory while it is off", async () => {
+    const { coach, views, memory, settings } = setup(undefined, { kaneo: "k", llm: "c" });
+    memory.change({ add: ["Likes tea."], remove: [] });
+    settings.coach!.remembers = false;
+    await coach.askNow("tray");
+    coach.openTalk();
+    await coach.talk(views.at(-1)!.id, "hi");
+
+    expect(sent).toHaveLength(2);
+    expect(JSON.stringify(sent)).not.toContain("Likes tea.");
+    expect(sent[1]!.tools).toBeUndefined();
+
+    settings.coach!.remembers = true;
+    await coach.askNow("tray");
+    expect(JSON.stringify(sent[2]!.messages)).toContain("Likes tea.");
+  });
+
+  test("says when it could not write the memory down", async () => {
+    const { coach, views, memory } = setup(undefined, { llm: "c" });
+    memory.change = () => {
+      throw new Error("disk full");
+    };
+    answer = () =>
+      sent.length === 1 ? claudeCalls(["remember", "Likes tea."]) : claudeSays("Noted.");
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "I like tea");
+
+    expect(views.at(-1)!.text).toBe("Noted.\nBut I couldn't write it down, so I'll forget it.");
   });
 
   test("keeps the open question and its buttons, and tells Claude about the tasks", async () => {

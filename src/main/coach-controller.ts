@@ -17,6 +17,7 @@ import { createConversation } from "./conversation";
 import { decidePerformance, defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { createKaneoSource } from "./kaneo";
 import { defaultLlmModel, talkContext, writeAsk, writeReply } from "./llm";
+import type { Memory, MemoryChange } from "./memory";
 import type { Secrets } from "./secrets";
 import type { Settings } from "./settings";
 import type { CoachTask, TaskSource } from "./tasks";
@@ -65,6 +66,7 @@ export function createCoachController(options: {
   secrets: () => Secrets;
   /** Writes the settings to disk; throws when that fails. */
   persist: () => void;
+  memory: Memory;
   log: ActivityLog;
   locale: Locale;
   createSource?: typeof createKaneoSource;
@@ -86,6 +88,11 @@ export function createCoachController(options: {
   let lastAskAt = 0;
   let timer: NodeJS.Timeout | undefined;
   let firstTimer: NodeJS.Timeout | undefined;
+
+  /** What the avatar remembers, or undefined when the user turned that off. */
+  function facts(): readonly string[] | undefined {
+    return options.settings.coach?.remembers === false ? undefined : options.memory.facts();
+  }
 
   function source(episode: Episode): TaskSource | undefined {
     const kaneo = options.settings.coach?.kaneo;
@@ -318,6 +325,7 @@ export function createCoachController(options: {
           model: coach.llmModel ?? defaultLlmModel,
           instructions: coach.instructions,
           task,
+          facts: facts() ?? [],
           locale: options.locale,
           now,
           fetch: episode.fetch("claude"),
@@ -412,6 +420,28 @@ export function createCoachController(options: {
     return { event: action, task, line };
   }
 
+  /** Changes the memory; false when that could not be written down. */
+  function keep(episode: Episode, change: MemoryChange): boolean {
+    if (change.add.length === 0 && change.remove.length === 0) {
+      return true;
+    }
+
+    // The user may have turned the memory off while Claude was writing.
+    if (facts() === undefined) {
+      return true;
+    }
+
+    try {
+      options.memory.change(change);
+      episode.record("memory-changed", { by: "the avatar", ...change });
+      return true;
+    } catch (error) {
+      console.warn("Failed to write the memory", error);
+      episode.record("failed", { what: "write the memory", error });
+      return false;
+    }
+  }
+
   async function reply(
     episode: Episode,
     apiKey: string,
@@ -438,16 +468,18 @@ export function createCoachController(options: {
       }
     }
 
-    let line: string;
+    const known = facts();
+    let answered: Awaited<ReturnType<typeof writeReply>>;
 
     try {
-      line = await writeReply({
+      answered = await writeReply({
         apiKey,
         model: options.settings.coach?.llmModel ?? defaultLlmModel,
         instructions: options.settings.coach?.instructions,
         history: conversation.history(),
         text,
-        context: talkContext({ tasks, asking: question?.task, now: new Date() }),
+        context: talkContext({ tasks, asking: question?.task, now: new Date(), facts: known }),
+        facts: known,
         fetch: episode.fetch("claude"),
       });
     } catch (error) {
@@ -467,8 +499,9 @@ export function createCoachController(options: {
       return undefined;
     }
 
+    const { line, memory } = answered;
     conversation.add(text, line);
-    sayAndListen(episode, line);
+    sayAndListen(episode, keep(episode, memory) ? line : `${line}\n${words.memoryFailed}`);
 
     return { event: "talk", task: undefined, line };
   }

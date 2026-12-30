@@ -17,6 +17,9 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
 
   const v = value as Record<string, unknown>;
   const keys = v.keys as Record<string, unknown> | undefined;
+  const memory = v.memory as Record<string, unknown> | undefined;
+  const isTexts = (list: unknown) =>
+    Array.isArray(list) && list.every((text) => typeof text === "string");
   const isKey = (k: unknown) => k === null || typeof k === "string";
 
   return (
@@ -24,6 +27,11 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.kaneoProjectId === "string" &&
     typeof v.llmModel === "string" &&
     typeof v.instructions === "string" &&
+    typeof v.remembers === "boolean" &&
+    typeof memory === "object" &&
+    memory !== null &&
+    isTexts(memory.add) &&
+    isTexts(memory.remove) &&
     typeof v.deciderUrl === "string" &&
     typeof v.deciderModel === "string" &&
     typeof v.intervalMinutes === "number" &&

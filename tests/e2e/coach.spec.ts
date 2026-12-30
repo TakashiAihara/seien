@@ -385,6 +385,60 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
   }
 });
 
+test("remembers across a restart, and lets the user edit what it remembers", async ({}, testInfo) => {
+  const claude = await fakeClaude("覚えました！", "コーヒーが好き。");
+  fakes = [claude];
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const first = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(first.app);
+    await settings.locator('input[name="llmKey"]').fill(claudeKey);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+
+    // The settings stay open while the avatar learns something; saving them must not lose it.
+    await first.app.evaluate(({ app }) => app.emit("seien:talk"));
+    const bubble = await pageAt(first.app, "bubble");
+    await bubble.getByPlaceholder("話しかける").fill("コーヒーが好きって覚えてね");
+    await bubble.getByRole("button", { name: "送る" }).click();
+    await expect(bubble.locator("#text")).toHaveText("覚えました！");
+    await expect(settings.locator('textarea[name="facts"]')).toHaveValue("");
+    await settings.locator('textarea[name="facts"]').fill("朝は苦手。");
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator('textarea[name="facts"]')).toHaveValue(
+      "コーヒーが好き。\n朝は苦手。",
+    );
+    await settings.screenshot({ path: testInfo.outputPath("settings.png"), fullPage: true });
+  } finally {
+    await quit(first.app);
+  }
+
+  const second = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(second.app);
+    const facts = settings.locator('textarea[name="facts"]');
+    await expect(facts).toHaveValue("コーヒーが好き。\n朝は苦手。");
+    await facts.fill("朝は苦手。");
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+    await expect(facts).toHaveValue("朝は苦手。");
+
+    await second.app.evaluate(({ app }) => app.emit("seien:talk"));
+    const bubble = await pageAt(second.app, "bubble");
+    await bubble.getByPlaceholder("話しかける").fill("おはよう");
+    await bubble.getByRole("button", { name: "送る" }).click();
+    await expect(bubble.locator("#text")).toHaveText("覚えました！");
+    const { system } = claude.requests.at(-1)!.body as { system: string };
+    expect(system).toContain("朝は苦手。");
+    expect(system).not.toContain("コーヒー");
+  } finally {
+    await quit(second.app);
+  }
+});
+
 test("opens the log folder from the tray menu's event", async ({}, testInfo) => {
   const userData = testInfo.outputPath("user-data");
   seed(userData, undefined);

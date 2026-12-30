@@ -167,6 +167,7 @@ describe("loadSettings coach", () => {
             kaneo: { url: "https://kaneo.example.com", projectId: "p1" },
             llmModel: "claude-opus-5-5",
             instructions: "Be brief.",
+            remembers: false,
             decider: { url: "https://api.typesafe.ai/v1/systemone", model: "" },
             intervalMinutes: 0,
             snoozes: { a: "2026-12-22T05:00:00Z", b: "not a date", c: 5 },
@@ -179,6 +180,7 @@ describe("loadSettings coach", () => {
           kaneo: { url: "https://kaneo.example.com", projectId: "p1" },
           llmModel: "claude-opus-5-5",
           instructions: "Be brief.",
+          remembers: false,
           snoozes: { a: "2026-12-22T05:00:00Z" },
         },
       });

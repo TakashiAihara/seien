@@ -18,6 +18,8 @@ const keep: ConnectionUpdate = {
   kaneoProjectId: "p1",
   llmModel: "claude-opus-5-5",
   instructions: "",
+  remembers: true,
+  memory: { add: [], remove: [] },
   deciderUrl: jev,
   deciderModel: "jev-latest",
   intervalMinutes: 30,
@@ -40,6 +42,11 @@ describe("updateConnections", () => {
 
     const emptied = updateConnections({ ...current, coach: set.coach }, keep);
     expect(emptied.coach).not.toHaveProperty("instructions");
+  });
+
+  test("writes down only that the memory is off", () => {
+    expect(updateConnections(current, keep).coach).not.toHaveProperty("remembers");
+    expect(updateConnections(current, { ...keep, remembers: false }).coach.remembers).toBe(false);
   });
 
   test("removes and replaces keys", () => {

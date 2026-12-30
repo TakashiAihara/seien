@@ -1,6 +1,9 @@
 /** The most characters the instructions can have. */
 export const maxInstructionsLength = 4000;
 
+/** The most characters one remembered fact can have. */
+export const maxFactLength = 200;
+
 export type KeyState = "none" | "saved" | "unreadable";
 
 /** The connection settings as the settings window shows them. Keys are never sent to the page. */
@@ -9,9 +12,13 @@ export type ConnectionForm = {
   kaneoProjectId: string;
   llmModel: string;
   instructions: string;
+  /** Whether the avatar remembers things about the user, and uses them. */
+  remembers: boolean;
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
+  /** What the avatar remembers, oldest first. */
+  facts: readonly string[];
   /** Which keys are already saved, and which of those the system cannot decrypt right now. */
   saved: { kaneo: KeyState; llm: KeyState; decider: KeyState };
   /** False when the operating system offers no way to encrypt the saved keys. */
@@ -24,9 +31,13 @@ export type ConnectionUpdate = {
   kaneoProjectId: string;
   llmModel: string;
   instructions: string;
+  /** Whether the avatar remembers things about the user, and uses them. */
+  remembers: boolean;
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
+  /** What the user changed in the memory. The avatar may have learned more since the page loaded. */
+  memory: { add: string[]; remove: string[] };
   keys: { kaneo: string | null; llm: string | null; decider: string | null };
 };
 

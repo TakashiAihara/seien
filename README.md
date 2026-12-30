@@ -19,6 +19,9 @@ A desktop avatar that asks you to do your tasks and cheers you on
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
 - `Instructions` in the settings tell Claude how the avatar should talk and behave: its tone, its name,
   what to call you. They apply to what Claude writes, not to the fixed lines or the motions.
+- The avatar remembers what you tell it about yourself, up to 100 short facts, in `memory.json` in the
+  app's data folder. They go to Claude with every line it writes, and what Claude says goes on to the
+  decision model. See, change or switch this off in the settings.
 - With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
   model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's

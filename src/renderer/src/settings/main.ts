@@ -10,6 +10,9 @@ const storage = document.getElementById("storage") as HTMLParagraphElement;
 
 const instructions = form.elements.namedItem("instructions") as HTMLTextAreaElement;
 
+const facts = form.elements.namedItem("facts") as HTMLTextAreaElement;
+let shownFacts: readonly string[] = [];
+
 instructions.maxLength = maxInstructionsLength;
 
 const savedNote: Record<KeyState, string> = {
@@ -29,6 +32,19 @@ function field(name: string): HTMLInputElement {
   return element;
 }
 
+/** What the user changed in the list of facts since it was shown. */
+function memoryUpdate(): { add: string[]; remove: string[] } {
+  const lines = facts.value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+
+  return {
+    add: lines.filter((line) => !shownFacts.includes(line)),
+    remove: shownFacts.filter((fact) => !lines.includes(fact)),
+  };
+}
+
 /** What to do with a key: null removes it, an empty text keeps it, anything else replaces it. */
 function keyUpdate(name: "kaneo" | "llm" | "decider"): string | null {
   return field(`${name}Remove`).checked ? null : field(`${name}Key`).value;
@@ -39,6 +55,9 @@ function render(current: ConnectionForm): void {
   field("kaneoProjectId").value = current.kaneoProjectId;
   field("llmModel").value = current.llmModel;
   instructions.value = current.instructions;
+  field("remembers").checked = current.remembers;
+  shownFacts = current.facts;
+  facts.value = current.facts.join("\n");
   field("deciderUrl").value = current.deciderUrl;
   field("deciderModel").value = current.deciderModel;
   field("intervalMinutes").value = String(current.intervalMinutes);
@@ -79,6 +98,8 @@ form.addEventListener("submit", (event) => {
       kaneoProjectId: field("kaneoProjectId").value,
       llmModel: field("llmModel").value,
       instructions: instructions.value,
+      remembers: field("remembers").checked,
+      memory: memoryUpdate(),
       deciderUrl: field("deciderUrl").value,
       deciderModel: field("deciderModel").value,
       intervalMinutes: Number(field("intervalMinutes").value),

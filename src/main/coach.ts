@@ -84,6 +84,7 @@ const words = {
     sendButton: "送る",
     talkNeedsKey:
       "トレイの「Settings…」で Claude の API キーを入れると、お話しできるようになります。",
+    memoryFailed: "ただ、覚えておくためのファイルに書けませんでした。",
     talkFailed: "返事を作れませんでした。Claude の API キーと接続を確かめてください。",
     noteDone: "seien: 「やった」と返事がありました。",
     noteLater: (minutes: number) =>
@@ -107,6 +108,7 @@ const words = {
     talkField: "Say something",
     sendButton: "Send",
     talkNeedsKey: "Add a Claude API key in Settings… in the tray menu, and we can talk.",
+    memoryFailed: "But I couldn't write it down, so I'll forget it.",
     talkFailed: "I couldn't come up with an answer. Check the Claude API key and the connection.",
     noteDone: 'seien: the user answered "done".',
     noteLater: (minutes: number) =>
