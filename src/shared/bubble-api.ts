@@ -7,13 +7,20 @@ export type BubbleView = {
   id: number;
   text: string;
   buttons: { action: BubbleAction; label: string }[];
+  /** A field to talk to the avatar with, when it is listening. */
+  input?: { placeholder: string; send: string; value?: string };
 };
+
+/** The most the user can say at once. */
+export const maxTalkLength = 2000;
 
 export type BubbleApi = {
   /** Called with each new line to show. */
   onShow(listener: (view: BubbleView) => void): void;
   /** The user pressed one of the buttons. */
   answer(viewId: number, action: BubbleAction): void;
+  /** The user said something in the view's field. */
+  talk(viewId: number, text: string): void;
   /** The bubble's content needs this many CSS pixels. */
   resize(width: number, height: number): void;
 };

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { askPrompt } from "../../src/main/llm";
+import { askPrompt, talkContext } from "../../src/main/llm";
 
 test("askPrompt sends the task and the language, with long descriptions cut", () => {
   const prompt = JSON.parse(
@@ -25,4 +25,24 @@ test("askPrompt sends the task and the language, with long descriptions cut", ()
   expect(prompt.task.description).toHaveLength(1000);
   expect(prompt.instruction).toContain("Japanese");
   expect(prompt.now).toBe("2026-12-22T03:00:00.000Z");
+});
+
+test("talkContext tells the open tasks without their descriptions", () => {
+  const context = talkContext({
+    tasks: [
+      {
+        id: "t",
+        title: "確定申告",
+        description: "secret detail",
+        priority: "urgent",
+        dueDate: null,
+        order: 0,
+      },
+    ],
+    asking: undefined,
+    now: new Date("2026-12-22T03:00:00Z"),
+  });
+
+  expect(context).toContain("確定申告");
+  expect(context).not.toContain("secret detail");
 });

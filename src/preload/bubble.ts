@@ -21,6 +21,10 @@ const api: BubbleApi & { onTail(listener: (tail: Tail) => void): void } = {
     ipcRenderer.send("seien:bubble-answer", viewId, action);
   },
 
+  talk: (viewId, text) => {
+    ipcRenderer.send("seien:bubble-talk", viewId, text);
+  },
+
   resize: (width, height) => {
     ipcRenderer.send("seien:bubble-resize", width, height);
   },

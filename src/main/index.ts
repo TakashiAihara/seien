@@ -40,6 +40,9 @@ const windowSize = { width: 400, height: 720 };
 /** The most the activity log may take on disk; an ask with Claude's answer is a few kilobytes. */
 const maxLogBytes = 200 * 1024 * 1024;
 
+/** A press that moves the cursor less than this is a click on the avatar, not a drag. */
+const clickSlop = 4;
+
 function persistSettings(settingsFile: string, settings: Settings): void {
   try {
     saveSettings(settingsFile, settings);
@@ -121,7 +124,9 @@ function createWindow(settingsFile: string) {
     setHit(win, hit);
   });
 
-  let drag: { cursorX: number; cursorY: number; windowX: number; windowY: number } | undefined;
+  let drag:
+    | { cursorX: number; cursorY: number; windowX: number; windowY: number; moved: boolean }
+    | undefined;
 
   ipcMain.on("seien:drag-start", (event) => {
     if (event.sender !== win.webContents) {
@@ -130,7 +135,7 @@ function createWindow(settingsFile: string) {
 
     const cursor = screen.getCursorScreenPoint();
     const { x, y } = win.getBounds();
-    drag = { cursorX: cursor.x, cursorY: cursor.y, windowX: x, windowY: y };
+    drag = { cursorX: cursor.x, cursorY: cursor.y, windowX: x, windowY: y, moved: false };
   });
 
   ipcMain.on("seien:drag-move", (event) => {
@@ -141,19 +146,38 @@ function createWindow(settingsFile: string) {
     }
 
     const cursor = screen.getCursorScreenPoint();
+    currentDrag.moved ||=
+      Math.hypot(cursor.x - currentDrag.cursorX, cursor.y - currentDrag.cursorY) >= clickSlop;
+
+    if (!currentDrag.moved) {
+      return;
+    }
+
     win.setPosition(
       currentDrag.windowX + cursor.x - currentDrag.cursorX,
       currentDrag.windowY + cursor.y - currentDrag.cursorY,
     );
   });
 
-  ipcMain.on("seien:drag-end", (event) => {
+  ipcMain.on("seien:drag-end", (event, released: unknown) => {
     if (event.sender !== win.webContents) {
       return;
     }
 
+    const clicked = drag !== undefined && !drag.moved && released === true;
     drag = undefined;
-    saveWindowPosition();
+
+    if (clicked) {
+      app.emit("seien:talk");
+    } else {
+      saveWindowPosition();
+    }
+  });
+
+  ipcMain.on("seien:open-menu", (event) => {
+    if (event.sender === win.webContents) {
+      app.emit("seien:open-menu");
+    }
   });
 
   win.on("close", saveWindowPosition);
@@ -192,7 +216,24 @@ async function chooseAvatar(
   win.webContents.send("seien:avatar-changed");
 }
 
-function createTray(win: BrowserWindow, settingsFile: string, settings: Settings): void {
+/** The menu of the tray icon and of a right click on the avatar. */
+function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings): Menu {
+  return Menu.buildFromTemplate([
+    { label: "Talk", click: () => app.emit("seien:talk") },
+    { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
+    { type: "separator" },
+    {
+      label: "Choose avatar (.vrm)…",
+      click: () => void chooseAvatar(win, settingsFile, settings),
+    },
+    { label: "Settings…", click: () => app.emit("seien:open-settings") },
+    { label: "Open log folder", click: () => app.emit("seien:open-logs") },
+    { type: "separator" },
+    { label: "Quit", click: () => app.quit() },
+  ]);
+}
+
+function createTray(menu: Menu): void {
   const icon = join(app.getAppPath(), "resources/tray.png");
   let instance: Tray;
 
@@ -204,20 +245,7 @@ function createTray(win: BrowserWindow, settingsFile: string, settings: Settings
   }
 
   instance.setToolTip("seien");
-  instance.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
-      { type: "separator" },
-      {
-        label: "Choose avatar (.vrm)…",
-        click: () => void chooseAvatar(win, settingsFile, settings),
-      },
-      { label: "Settings…", click: () => app.emit("seien:open-settings") },
-      { label: "Open log folder", click: () => app.emit("seien:open-logs") },
-      { type: "separator" },
-      { label: "Quit", click: () => app.quit() },
-    ]),
-  );
+  instance.setContextMenu(menu);
   tray = instance;
 }
 
@@ -249,7 +277,10 @@ if (!app.requestSingleInstanceLock()) {
 
     const bubbleFor = (): Bubble => {
       if (!bubble || bubble.isDestroyed()) {
-        bubble = createBubble(win, (viewId, action) => void coach?.answer(viewId, action));
+        bubble = createBubble(win, {
+          answer: (viewId, action) => void coach?.answer(viewId, action),
+          talk: (viewId, text) => void coach?.talk(viewId, text),
+        });
       }
 
       return bubble;
@@ -316,9 +347,10 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
 
-    // The tray menu raises these on the app object; tests raise them the same way.
+    // The menu and the avatar raise these on the app object; tests raise them the same way.
     const appEvents: NodeJS.EventEmitter = app;
     appEvents.on("seien:ask-now", () => void coach?.askNow("tray"));
+    appEvents.on("seien:talk", () => coach?.openTalk());
     appEvents.on("seien:open-settings", () => openSettings());
     appEvents.on("seien:open-logs", () => {
       void shell.openPath(logDirectory).then((problem) => {
@@ -329,7 +361,9 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     win.on("closed", () => coach?.stop());
-    createTray(win, settingsFile, settings);
+    const menu = createMenu(win, settingsFile, settings);
+    appEvents.on("seien:open-menu", () => menu.popup({ window: win }));
+    createTray(menu);
     coach.start();
   });
 }

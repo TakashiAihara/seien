@@ -327,6 +327,60 @@ test("says it could not read the tasks when kaneo fails", async ({}, testInfo) =
   }
 });
 
+test("talks with the user without kaneo, and keeps the talk in the log", async ({}, testInfo) => {
+  const claude = await fakeClaude("おつかれさま！今日はどんな一日でしたか？");
+  fakes = [claude];
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const { app, performed } = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const talk = () => app.evaluate(({ app }) => app.emit("seien:talk"));
+    await talk();
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toContainText("Claude の API キーを入れると");
+    await expect(bubble.locator("#talk")).toBeHidden();
+
+    const settings = await openSettings(app);
+    await settings.locator('input[name="llmKey"]').fill(claudeKey);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+    await settings.close();
+
+    await talk();
+    await expect(bubble.locator("#text")).toHaveText("はい、どうしました？");
+    await expect.poll(() => isBubbleVisible(app)).toBe(true);
+    const field = bubble.getByPlaceholder("話しかける");
+    await field.fill("ただいま");
+    await bubble.screenshot({ path: testInfo.outputPath("listening.png"), omitBackground: true });
+    await field.press("Enter");
+    await expect(bubble.locator("#text")).toHaveText("おつかれさま！今日はどんな一日でしたか？");
+    await expect(field).toHaveValue("");
+    await expect.poll(performed).toEqual([{ emotion: "happy", gesture: "nod" }]);
+
+    // An empty message is not sent; the next one carries what was said before.
+    await field.fill("   ");
+    await bubble.getByRole("button", { name: "送る" }).click();
+    await field.fill("いい日だったよ");
+    await bubble.getByRole("button", { name: "送る" }).click();
+    await expect.poll(() => claude.requests.length).toBe(2);
+    expect((claude.requests[1]!.body as { messages: unknown }).messages).toEqual([
+      { role: "user", content: "ただいま" },
+      { role: "assistant", content: "おつかれさま！今日はどんな一日でしたか？" },
+      { role: "user", content: "いい日だったよ" },
+    ]);
+    await expect(field).toBeVisible();
+    await bubble.screenshot({ path: testInfo.outputPath("answered.png"), omitBackground: true });
+
+    await field.press("Escape");
+    await expect.poll(() => isBubbleVisible(app)).toBe(false);
+    const heard = readLog(userData).entries.filter((entry) => entry.type === "heard");
+    expect(heard.map((entry) => entry.text)).toEqual(["ただいま", "いい日だったよ"]);
+  } finally {
+    await quit(app);
+  }
+});
+
 test("opens the log folder from the tray menu's event", async ({}, testInfo) => {
   const userData = testInfo.outputPath("user-data");
   seed(userData, undefined);
@@ -357,7 +411,7 @@ test("explains how to connect kaneo when asked before it is connected", async ({
   try {
     await askNow(app);
     const bubble = await pageAt(app, "bubble");
-    await expect(bubble.locator("#text")).toContainText("「設定…」から kaneo をつなぐ");
+    await expect(bubble.locator("#text")).toContainText("「Settings…」から kaneo をつなぐ");
   } finally {
     await quit(app);
   }

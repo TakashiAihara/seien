@@ -253,13 +253,21 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     }
 
     dragPointerId = undefined;
-    window.seien.dragEnd();
+    window.seien.dragEnd(event.type === "pointerup");
     needsReCheck = true;
   }
 
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
   canvas.addEventListener("lostpointercapture", endDrag);
+
+  canvas.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+
+    if (hit && dragPointerId === undefined) {
+      window.seien.openMenu();
+    }
+  });
 
   canvas.addEventListener("pointerleave", () => {
     if (dragPointerId !== undefined) {
@@ -275,7 +283,7 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
 
     if (dragPointerId !== undefined) {
       dragPointerId = undefined;
-      window.seien.dragEnd();
+      window.seien.dragEnd(false);
       needsReCheck = true;
     }
 

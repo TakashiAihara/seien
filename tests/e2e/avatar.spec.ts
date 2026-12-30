@@ -323,9 +323,9 @@ for (const [name, press] of [
       await expect.poll(lastIgnoreCall).toEqual(onAvatar);
       await page.mouse.down();
       await dragStarted(app);
-      await putCursorAt(app, 2001, 2002);
+      await putCursorAt(app, 2010, 2020);
       await page.mouse.move(141, 301);
-      await expect.poll(() => windowPosition(app)).toEqual([138, 213]);
+      await expect.poll(() => windowPosition(app)).toEqual([147, 231]);
       await page.mouse.up();
     } finally {
       await quit(app);
@@ -378,6 +378,7 @@ test("exposes only its own functions to the page and ignores malformed requests"
       "loadAvatar",
       "onAvatarChanged",
       "onPerform",
+      "openMenu",
       "setHit",
     ]);
 
@@ -397,21 +398,21 @@ test("exposes only its own functions to the page and ignores malformed requests"
     await call("dragMove");
     await call("dragStart");
     await dragStarted(app);
-    await putCursorAt(app, 1001, 1002);
+    await putCursorAt(app, 1010, 1020);
     await call("dragMove");
-    await expect.poll(() => windowPosition(app)).toEqual([138, 213]);
+    await expect.poll(() => windowPosition(app)).toEqual([147, 231]);
 
     // A move after the drag has ended: the window must still be there when the next drag starts.
     await call("dragEnd");
     await putCursorAt(app, 1500, 1500);
     await call("dragMove");
     await settled(page);
-    expect(await windowPosition(app)).toEqual([138, 213]);
+    expect(await windowPosition(app)).toEqual([147, 231]);
     await call("dragStart");
     await dragStarted(app);
     await putCursorAt(app, 1510, 1520);
     await call("dragMove");
-    await expect.poll(() => windowPosition(app)).toEqual([148, 233]);
+    await expect.poll(() => windowPosition(app)).toEqual([157, 251]);
   } finally {
     await quit(app);
   }
@@ -488,6 +489,78 @@ test("lets clicks through again after the page reloads under the pointer", async
     await expect.poll(lastIgnoreCall, "the new page has not seen the pointer").toEqual(offAvatar);
 
     await avatarTakesMouse(page, lastIgnoreCall);
+  } finally {
+    await quit(app);
+  }
+});
+
+// Records what the avatar asks the app for, instead of opening windows and native menus.
+async function recordRequests(app: ElectronApplication): Promise<() => Promise<string[]>> {
+  await app.evaluate(({ app }) => {
+    const requests: string[] = [];
+    (globalThis as unknown as { requests: string[] }).requests = requests;
+    for (const name of ["seien:talk", "seien:open-menu"]) {
+      app.removeAllListeners(name as "ready");
+      (app as NodeJS.EventEmitter).on(name, () => requests.push(name));
+    }
+  });
+
+  return () =>
+    app.evaluate(() => (globalThis as unknown as { requests: string[] }).requests.slice());
+}
+
+test("tells a click on the avatar from a drag, and does not move for it", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, {
+    window: { x: 137, y: 211 },
+    avatarPath: writeAvatar(testInfo.outputPath("box.vrm")),
+  });
+  const { app, page } = await shownAvatar(userData);
+
+  try {
+    const requests = await recordRequests(app);
+
+    // A drag comes first, so that a talk it wrongly asked for would show up before the click's.
+    await putCursorAt(app, 1000, 1000);
+    await page.mouse.down();
+    await dragStarted(app);
+    await putCursorAt(app, 1010, 1020);
+    await page.mouse.move(141, 301);
+    await expect.poll(() => windowPosition(app)).toEqual([147, 231]);
+    await page.mouse.up();
+
+    // A hand that trembles a little while it clicks.
+    await putCursorAt(app, 500, 500);
+    await page.mouse.move(140, 300);
+    await settled(page);
+    await page.mouse.down();
+    await dragStarted(app);
+    await putCursorAt(app, 502, 501);
+    await page.mouse.move(142, 301);
+    await page.mouse.up();
+    await expect.poll(requests).toEqual(["seien:talk"]);
+    expect(await windowPosition(app)).toEqual([147, 231]);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("asks for the menu on a right click on the avatar only", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, { avatarPath: writeAvatar(testInfo.outputPath("box.vrm")) });
+  const { app, page, lastIgnoreCall } = await shownAvatar(userData);
+
+  try {
+    const requests = await recordRequests(app);
+    await page.mouse.move(5, 5);
+    await expect.poll(lastIgnoreCall).toEqual(offAvatar);
+    await page.mouse.click(5, 5, { button: "right" });
+    expect(await requests()).toEqual([]);
+
+    await page.mouse.move(140, 300);
+    await expect.poll(lastIgnoreCall).toEqual(onAvatar);
+    await page.mouse.click(140, 300, { button: "right" });
+    await expect.poll(requests).toEqual(["seien:open-menu"]);
   } finally {
     await quit(app);
   }

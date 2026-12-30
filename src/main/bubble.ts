@@ -1,6 +1,11 @@
 import { BrowserWindow, ipcMain, screen } from "electron";
 
-import { type BubbleAction, type BubbleView, isBubbleAction } from "../shared/bubble-api";
+import {
+  type BubbleAction,
+  type BubbleView,
+  isBubbleAction,
+  maxTalkLength,
+} from "../shared/bubble-api";
 import { placeBubble } from "./bubble-placement";
 import { loadPage, rendererPreload } from "./pages";
 
@@ -9,8 +14,11 @@ const defaultSize = { width: 348, height: 160 };
 const maxSize = { width: 360, height: 400 };
 
 export type Bubble = {
-  show(view: BubbleView, options?: { hideAfterMs?: number }): void;
+  /** With `focus`, the keyboard goes to the bubble once it is on screen. */
+  show(view: BubbleView, options?: { hideAfterMs?: number; focus?: boolean }): void;
   hide(): void;
+  /** Gives the keyboard to the bubble when it is on screen. */
+  focus(): void;
   isVisible(): boolean;
   /** Whether the window is gone, for example after Alt+F4; a new bubble is needed then. */
   isDestroyed(): boolean;
@@ -20,7 +28,10 @@ export type Bubble = {
 
 export function createBubble(
   avatar: BrowserWindow,
-  onAnswer: (viewId: number, action: BubbleAction) => void,
+  on: {
+    answer(viewId: number, action: BubbleAction): void;
+    talk(viewId: number, text: string): void;
+  },
 ): Bubble {
   const win = new BrowserWindow({
     ...defaultSize,
@@ -47,6 +58,7 @@ export function createBubble(
   let ready = false;
   /** Whether something should be on screen; the page reports its size later than it is asked. */
   let wanted = false;
+  let focusWanted = false;
   let pending: BubbleView | undefined;
 
   function place(): void {
@@ -67,7 +79,19 @@ export function createBubble(
 
   function onAnswerMessage(event: Electron.IpcMainEvent, viewId: unknown, action: unknown): void {
     if (isFromBubble(event) && typeof viewId === "number" && isBubbleAction(action)) {
-      onAnswer(viewId, action);
+      on.answer(viewId, action);
+    }
+  }
+
+  function onTalkMessage(event: Electron.IpcMainEvent, viewId: unknown, text: unknown): void {
+    if (!isFromBubble(event) || typeof viewId !== "number" || typeof text !== "string") {
+      return;
+    }
+
+    const words = text.trim().slice(0, maxTalkLength);
+
+    if (words !== "") {
+      on.talk(viewId, words);
     }
   }
 
@@ -89,9 +113,15 @@ export function createBubble(
     if (wanted && !win.isVisible()) {
       win.showInactive();
     }
+
+    if (wanted && focusWanted) {
+      focusWanted = false;
+      win.focus();
+    }
   }
 
   ipcMain.on("seien:bubble-answer", onAnswerMessage);
+  ipcMain.on("seien:bubble-talk", onTalkMessage);
   ipcMain.on("seien:bubble-resize", onResize);
 
   win.webContents.once("did-finish-load", () => {
@@ -105,6 +135,7 @@ export function createBubble(
 
   win.on("closed", () => {
     ipcMain.off("seien:bubble-answer", onAnswerMessage);
+    ipcMain.off("seien:bubble-talk", onTalkMessage);
     ipcMain.off("seien:bubble-resize", onResize);
     clearTimeout(hideTimer);
 
@@ -120,6 +151,7 @@ export function createBubble(
     clearTimeout(hideTimer);
     hideTimer = undefined;
     wanted = false;
+    focusWanted = false;
     pending = undefined;
 
     if (!win.isDestroyed()) {
@@ -137,6 +169,7 @@ export function createBubble(
       }
 
       wanted = true;
+      focusWanted = options.focus === true;
       // Lay the new text out at full width; the page then reports the size it needs
       // (seien:bubble-resize), and the window is shown or fitted to it.
       win.setSize(defaultSize.width, size.height);
@@ -153,6 +186,12 @@ export function createBubble(
     },
 
     hide,
+
+    focus() {
+      if (!win.isDestroyed() && win.isVisible()) {
+        win.focus();
+      }
+    },
 
     isVisible() {
       return !win.isDestroyed() && win.isVisible();

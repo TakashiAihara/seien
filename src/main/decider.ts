@@ -22,7 +22,8 @@ const eventMeaning: Record<CoachEvent, string> = {
   done: "The user just said they finished the task.",
   later: "The user said they will do the task later.",
   nothing: "There is no task to ask for right now.",
-  error: "The avatar could not read the user's tasks.",
+  error: "Something went wrong, and the avatar is telling the user so.",
+  talk: "The avatar is answering the user in a conversation.",
 };
 
 const emotionCriteria: Record<Emotion, string> = {

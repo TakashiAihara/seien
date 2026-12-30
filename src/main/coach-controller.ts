@@ -13,9 +13,10 @@ import {
   snoozeMinutes,
   wordsFor,
 } from "./coach";
+import { createConversation } from "./conversation";
 import { decidePerformance, defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { createKaneoSource } from "./kaneo";
-import { defaultLlmModel, writeAsk } from "./llm";
+import { defaultLlmModel, talkContext, writeAsk, writeReply } from "./llm";
 import type { Secrets } from "./secrets";
 import type { Settings } from "./settings";
 import type { CoachTask, TaskSource } from "./tasks";
@@ -24,6 +25,8 @@ export const defaultIntervalMinutes = 60;
 /** How soon after start the first ask comes. */
 const firstAskDelayMs = 15_000;
 const checkEveryMs = 60_000;
+/** After this long without a word, a conversation no longer holds back the periodic asks. */
+const talkEndsAfterMs = 10 * 60_000;
 
 /** What set an ask off: the clock, the tray menu, or kaneo having just been connected. */
 export type AskTrigger = "timer" | "tray" | "connected";
@@ -33,6 +36,10 @@ export type CoachController = {
   askNow(trigger: AskTrigger): Promise<void>;
   /** Handles a button of the view with this id; buttons of an earlier view do nothing. */
   answer(viewId: number, action: BubbleAction): Promise<void>;
+  /** Shows that the avatar is listening, next to the open question if there is one. */
+  openTalk(): void;
+  /** Answers what the user said in the view with this id. */
+  talk(viewId: number, text: string): Promise<void>;
   /** Drops the open question and any ask under way, because tasks now come from another place. */
   reset(): void;
   /** Starts the periodic asks. */
@@ -41,9 +48,12 @@ export type CoachController = {
 };
 
 /** The open question, with the place its task came from: the answer goes back there. */
-type Question = { task: CoachTask; source: TaskSource; episode: Episode };
+type Question = { task: CoachTask; line: string; source: TaskSource; episode: Episode };
 
-/** What the avatar reacts to once the bubble shows. `line` never holds text Claude wrote. */
+/**
+ * What the avatar reacts to once the bubble shows. `line` goes to the decision model, so it never
+ * holds text Claude wrote after seeing a task's description.
+ */
 type Reaction = { event: CoachEvent; task: CoachTask | undefined; line: string };
 
 export function createCoachController(options: {
@@ -63,10 +73,15 @@ export function createCoachController(options: {
   const createSource = options.createSource ?? createKaneoSource;
   let question: Question | undefined;
   let viewId = 0;
+  const conversation = createConversation();
+  /** The bubble belongs to a conversation: it listens, or an answer is on its way. */
+  let talking = false;
+  let lastTalkAt = 0;
   /** An ask is being prepared or an answer recorded; neither may start during the other. */
   let busy = false;
-  /** Counts resets, so that work started before one can tell that it no longer applies. */
+  /** Counts how often work was abandoned, so that work can tell that it no longer applies. */
   let generation = 0;
+  let abandonedBecause = "";
   let reactions = 0;
   let lastAskAt = 0;
   let timer: NodeJS.Timeout | undefined;
@@ -131,20 +146,48 @@ export function createCoachController(options: {
     }
   }
 
+  function show(
+    view: Omit<BubbleView, "id">,
+    how: { hideAfterMs?: number; focus?: boolean } = {},
+  ): void {
+    viewId += 1;
+    talking = false;
+    options.bubble().show({ id: viewId, ...view }, how);
+  }
+
   function say(
     episode: Episode,
     text: string,
     buttons: BubbleView["buttons"],
     hideAfterMs?: number,
   ): void {
-    viewId += 1;
-    options
-      .bubble()
-      .show({ id: viewId, text, buttons }, hideAfterMs === undefined ? {} : { hideAfterMs });
+    show({ text, buttons }, hideAfterMs === undefined ? {} : { hideAfterMs });
     episode.record("said", { text, buttons: buttons.map((button) => button.label) });
   }
 
   const closeOnly = (): BubbleView["buttons"] => [{ action: "close", label: words.closeButton }];
+  const answerButtons = (): BubbleView["buttons"] => [
+    { action: "done", label: words.doneButton },
+    { action: "later", label: words.laterButton },
+  ];
+
+  /** Says something and listens. The open question can still be answered with its buttons. */
+  function sayAndListen(
+    episode: Episode,
+    text: string,
+    how: { focus?: boolean; value?: string } = {},
+  ): void {
+    const buttons = [...(question ? answerButtons() : []), ...closeOnly()];
+    const input = {
+      placeholder: words.talkField,
+      send: words.sendButton,
+      ...(how.value === undefined ? {} : { value: how.value }),
+    };
+    show({ text, buttons, input }, { focus: how.focus === true });
+    talking = true;
+    lastTalkAt = Date.now();
+    episode.record("said", { text, buttons: buttons.map((button) => button.label) });
+  }
 
   /** Takes the open question away, so that no answer to it can arrive any more. */
   function withdraw(): void {
@@ -152,7 +195,19 @@ export function createCoachController(options: {
       question.episode.record("withdrawn", { reason: "another ask started" });
       question = undefined;
       options.bubble().hide();
+    } else if (talking) {
+      options.bubble().hide();
     }
+
+    talking = false;
+  }
+
+  /** Lets go of the work under way: whatever it still brings no longer applies. */
+  function abandon(reason: string): void {
+    generation += 1;
+    busy = false;
+    reactions += 1;
+    abandonedBecause = reason;
   }
 
   /**
@@ -176,7 +231,7 @@ export function createCoachController(options: {
     } finally {
       if (stale()) {
         // A reset has already let the next one in.
-        episode.record("interrupted", { reason: "the kaneo connection changed" });
+        episode.record("interrupted", { reason: abandonedBecause });
       } else {
         busy = false;
       }
@@ -277,11 +332,8 @@ export function createCoachController(options: {
       episode.record("default-line", { reason: "no key for Claude" });
     }
 
-    question = { task, source: tasks, episode };
-    say(episode, line, [
-      { action: "done", label: words.doneButton },
-      { action: "later", label: words.laterButton },
-    ]);
+    question = { task, line, source: tasks, episode };
+    say(episode, line, answerButtons());
 
     // Claude saw the task's description and may repeat it, so its line stays out of the request to
     // the decision model.
@@ -358,10 +410,72 @@ export function createCoachController(options: {
     return { event: action, task, line };
   }
 
+  async function reply(
+    episode: Episode,
+    apiKey: string,
+    text: string,
+    stale: () => boolean,
+  ): Promise<Reaction | undefined> {
+    show({ text: words.thinking, buttons: closeOnly() });
+    talking = true;
+    lastTalkAt = Date.now();
+    const kaneo = source(episode);
+    let tasks: Parameters<typeof talkContext>[0]["tasks"] = "not connected";
+
+    if (kaneo) {
+      try {
+        tasks = await kaneo.openTasks();
+      } catch (error) {
+        console.warn("Failed to read tasks", error);
+        episode.record("failed", { what: "read the tasks", error });
+        tasks = "could not be read";
+      }
+
+      if (stale()) {
+        return undefined;
+      }
+    }
+
+    let line: string;
+
+    try {
+      line = await writeReply({
+        apiKey,
+        model: options.settings.coach?.llmModel ?? defaultLlmModel,
+        history: conversation.history(),
+        text,
+        context: talkContext({ tasks, asking: question?.task, now: new Date() }),
+        fetch: episode.fetch("claude"),
+      });
+    } catch (error) {
+      console.warn("Claude did not answer", error);
+      episode.record("failed", { what: "answer the user", error });
+
+      if (stale()) {
+        return undefined;
+      }
+
+      // What the user typed stays in the field, ready to be sent again.
+      sayAndListen(episode, words.talkFailed, { value: text });
+      return { event: "error", task: undefined, line: words.talkFailed };
+    }
+
+    if (stale()) {
+      return undefined;
+    }
+
+    conversation.add(text, line);
+    sayAndListen(episode, line);
+
+    return { event: "talk", task: undefined, line };
+  }
+
   function tick(): void {
     const minutes = options.settings.coach?.intervalMinutes ?? defaultIntervalMinutes;
+    const inUse =
+      options.bubbleVisible() && !(talking && Date.now() - lastTalkAt >= talkEndsAfterMs);
 
-    if (options.bubbleVisible() || Date.now() - lastAskAt < minutes * 60_000) {
+    if (inUse || Date.now() - lastAskAt < minutes * 60_000) {
       return;
     }
 
@@ -387,6 +501,11 @@ export function createCoachController(options: {
       }
 
       if (action === "close") {
+        if (talking && busy) {
+          abandon("the user closed the bubble");
+        }
+
+        talking = false;
         options.bubble().hide();
         return;
       }
@@ -402,10 +521,42 @@ export function createCoachController(options: {
       await exclusively(answered.episode, (stale) => record(answered, action, stale));
     },
 
+    openTalk() {
+      if (talking && options.bubbleVisible()) {
+        options.bubble().focus();
+        return;
+      }
+
+      if (busy) {
+        return;
+      }
+
+      const episode = question?.episode ?? options.log.episode();
+      episode.record("talk-opened");
+
+      if (!options.secrets().llm) {
+        say(episode, words.talkNeedsKey, [...(question ? answerButtons() : []), ...closeOnly()]);
+        return;
+      }
+
+      sayAndListen(episode, question?.line ?? words.greeting, { focus: true });
+    },
+
+    async talk(answeredView, text) {
+      const apiKey = options.secrets().llm;
+
+      if (answeredView !== viewId || busy || !apiKey) {
+        return;
+      }
+
+      const episode = options.log.episode();
+      episode.record("heard", { text });
+      await exclusively(episode, (stale) => reply(episode, apiKey, text, stale));
+    },
+
     reset() {
-      generation += 1;
-      busy = false;
-      reactions += 1;
+      abandon("the kaneo connection changed");
+      talking = false;
       question?.episode.record("withdrawn", { reason: "the kaneo connection changed" });
       question = undefined;
 

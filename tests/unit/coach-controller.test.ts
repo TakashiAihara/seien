@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { BrowserWindow } from "electron";
 import { createActivityLog } from "../../src/main/activity-log";
 import type { Bubble } from "../../src/main/bubble";
 import { createCoachController } from "../../src/main/coach-controller";
+import type { Secrets } from "../../src/main/secrets";
 import type { Settings } from "../../src/main/settings";
 import type { CoachTask, TaskSource } from "../../src/main/tasks";
 import type { BubbleView } from "../../src/shared/bubble-api";
@@ -49,12 +50,13 @@ function fakeSource(name: string, tasks: CoachTask[], calls: string[]) {
   };
 }
 
-function setup(persist: () => void = () => {}) {
+function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const calls: string[] = [];
   const views: BubbleView[] = [];
   const performed: unknown[] = [];
   const logged: Record<string, unknown>[] = [];
   let visible = false;
+  let focused = 0;
   const bubble: Bubble = {
     show(view) {
       views.push(view);
@@ -62,6 +64,9 @@ function setup(persist: () => void = () => {}) {
     },
     hide() {
       visible = false;
+    },
+    focus() {
+      focused += 1;
     },
     isVisible: () => visible,
     isDestroyed: () => false,
@@ -79,7 +84,7 @@ function setup(persist: () => void = () => {}) {
     bubble: () => bubble,
     bubbleVisible: () => visible,
     settings,
-    secrets: () => ({ kaneo: "k" }),
+    secrets: () => keys,
     persist,
     log: createActivityLog({
       sink: (line) => logged.push(JSON.parse(line)),
@@ -106,6 +111,7 @@ function setup(persist: () => void = () => {}) {
     a,
     b,
     isVisible: () => visible,
+    focused: () => focused,
   };
 }
 
@@ -268,5 +274,135 @@ describe("createCoachController", () => {
     await asking;
 
     expect(episodes()).toEqual([["ask", "interrupted"]]);
+  });
+});
+
+describe("talking", () => {
+  type Sent = { system: string; messages: { role: string; content: string }[] };
+  let sent: Sent[];
+  let answer: () => Response | Promise<Response>;
+  let server: ReturnType<typeof Bun.serve>;
+
+  function claudeSays(text: string): Response {
+    return Response.json({
+      id: "m",
+      type: "message",
+      role: "assistant",
+      model: "claude-opus-5-5",
+      content: [{ type: "text", text }],
+      stop_reason: "end_turn",
+      stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
+  }
+
+  beforeEach(() => {
+    sent = [];
+    answer = () => claudeSays(`answer ${sent.length}`);
+    server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        sent.push((await request.json()) as Sent);
+        return answer();
+      },
+    });
+    process.env.ANTHROPIC_BASE_URL = String(server.url);
+  });
+
+  afterEach(async () => {
+    delete process.env.ANTHROPIC_BASE_URL;
+    await server.stop(true);
+  });
+
+  test("works without kaneo and remembers what was said", async () => {
+    const { coach, calls, views, performed, episodes } = setup(undefined, { llm: "c" });
+    coach.openTalk();
+    expect(views[0]).toMatchObject({ text: "Hi! What's up?", input: { send: "Send" } });
+
+    await coach.talk(views[0]!.id, "hello");
+    expect(views[1]).toMatchObject({ text: "…" });
+    expect(views[1]!.input).toBeUndefined();
+    expect(views[2]).toMatchObject({ text: "answer 1", input: { send: "Send" } });
+    expect(performed).toEqual([{ emotion: "happy", gesture: "nod" }]);
+
+    await coach.talk(views[2]!.id, "and then?");
+    expect(sent[1]!.messages).toEqual([
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "answer 1" },
+      { role: "user", content: "and then?" },
+    ]);
+    expect(sent[1]!.system).toContain('"openTasks":"not connected"');
+    expect(calls).toEqual([]);
+    expect(episodes()[1]).toEqual(["heard", "exchange", "said", "default-motion", "performed"]);
+  });
+
+  test("keeps the open question and its buttons, and tells Claude about the tasks", async () => {
+    const { coach, calls, views } = setup(undefined, { kaneo: "k", llm: "c" });
+    answer = () => claudeSays("Do t1!");
+    await coach.askNow("tray");
+    coach.openTalk();
+    expect(views[1]!.text).toBe("Do t1!");
+    expect(views[1]!.buttons.map((button) => button.action)).toEqual(["done", "later", "close"]);
+
+    await coach.talk(views[1]!.id, "it's hard");
+    expect(sent[1]!.system).toContain('"youJustAskedFor":"t1"');
+    expect(sent[1]!.system).toContain('"title":"t2"');
+    expect(sent[1]!.messages).toEqual([{ role: "user", content: "it's hard" }]);
+
+    await coach.answer(views.at(-1)!.id, "done");
+    expect(calls).toContain("a:complete t1");
+  });
+
+  test("says how to connect Claude instead of listening without a key", () => {
+    const { coach, views } = setup(undefined, {});
+    coach.openTalk();
+
+    expect(views[0]!.text).toContain("Claude API key");
+    expect(views[0]!.input).toBeUndefined();
+  });
+
+  test("keeps the user's words in the field when no answer comes", async () => {
+    const { coach, views, logged } = setup(undefined, { llm: "c" });
+    answer = () => new Response("{}", { status: 401 });
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "hello");
+
+    expect(views.at(-1)).toMatchObject({ input: { value: "hello" } });
+    expect(views.at(-1)!.text).toContain("couldn't come up with an answer");
+    expect(logged.find((entry) => entry.type === "failed")).toMatchObject({
+      what: "answer the user",
+      error: { status: 401 },
+    });
+  });
+
+  test("drops an answer when the bubble was closed, and listens again at once", async () => {
+    const { coach, views, logged, isVisible } = setup(undefined, { llm: "c" });
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    answer = () => promise;
+    coach.openTalk();
+    const talking = coach.talk(views[0]!.id, "hello");
+    await coach.answer(views[1]!.id, "close");
+    expect(isVisible()).toBe(false);
+
+    coach.openTalk();
+    resolve(claudeSays("too late"));
+    await talking;
+    expect(views.map((view) => view.text)).toEqual(["Hi! What's up?", "…", "Hi! What's up?"]);
+    expect(logged.find((entry) => entry.type === "interrupted")).toMatchObject({
+      reason: "the user closed the bubble",
+    });
+
+    answer = () => claudeSays("fresh");
+    await coach.talk(views[2]!.id, "again");
+    expect(sent[1]!.messages).toEqual([{ role: "user", content: "again" }]);
+  });
+
+  test("returns to the field instead of starting over when it is already listening", () => {
+    const { coach, views, focused } = setup(undefined, { llm: "c" });
+    coach.openTalk();
+    coach.openTalk();
+
+    expect(views).toHaveLength(1);
+    expect(focused()).toBe(1);
   });
 });

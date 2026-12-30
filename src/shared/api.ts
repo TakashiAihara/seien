@@ -13,6 +13,11 @@ export type SeienApi = {
   dragStart(): void;
   /** The pointer moved during a drag; the window should follow the cursor. */
   dragMove(): void;
-  /** The drag is over; the position should be saved. */
-  dragEnd(): void;
+  /**
+   * The drag is over; the position should be saved. `released` tells a let-go button from a drag
+   * that was cut off; only the former can be a click.
+   */
+  dragEnd(released: boolean): void;
+  /** The user asked for the menu on the avatar. */
+  openMenu(): void;
 };

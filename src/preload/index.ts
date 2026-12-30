@@ -30,8 +30,12 @@ const api: SeienApi = {
     ipcRenderer.send("seien:drag-move");
   },
 
-  dragEnd: () => {
-    ipcRenderer.send("seien:drag-end");
+  dragEnd: (released) => {
+    ipcRenderer.send("seien:drag-end", released);
+  },
+
+  openMenu: () => {
+    ipcRenderer.send("seien:open-menu");
   },
 };
 

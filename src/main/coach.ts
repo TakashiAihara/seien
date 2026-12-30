@@ -4,7 +4,7 @@ import type { CoachTask } from "./tasks";
 export type Locale = "ja" | "en";
 
 /** The moments the avatar reacts to. */
-export type CoachEvent = "ask" | "done" | "later" | "nothing" | "error";
+export type CoachEvent = "ask" | "done" | "later" | "nothing" | "error" | "talk";
 
 const priorityRank: Record<CoachTask["priority"], number> = {
   urgent: 0,
@@ -62,6 +62,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   later: { emotion: "relaxed", gesture: "nod" },
   nothing: { emotion: "relaxed", gesture: "bow" },
   error: { emotion: "sad", gesture: "none" },
+  talk: { emotion: "happy", gesture: "nod" },
 };
 
 const words = {
@@ -71,12 +72,19 @@ const words = {
     later: "わかりました。少し休んで、また声をかけますね。",
     nothing: "いま頼めるタスクはありません。いい調子です！",
     error: "タスクを読めませんでした。設定と接続を確かめてください。",
-    notConfigured: "トレイの「設定…」から kaneo をつなぐと、タスクを頼めるようになります。",
+    notConfigured: "トレイの「Settings…」から kaneo をつなぐと、タスクを頼めるようになります。",
     recordFailed: "kaneo に記録できませんでした。あとでもう一度試してください。",
     noteFailed: "kaneo へのコメントだけは残せませんでした。",
     doneButton: "やった",
     laterButton: "あとで",
     closeButton: "閉じる",
+    greeting: "はい、どうしました？",
+    thinking: "…",
+    talkField: "話しかける",
+    sendButton: "送る",
+    talkNeedsKey:
+      "トレイの「Settings…」で Claude の API キーを入れると、お話しできるようになります。",
+    talkFailed: "返事を作れませんでした。Claude の API キーと接続を確かめてください。",
     noteDone: "seien: 「やった」と返事がありました。",
     noteLater: (minutes: number) =>
       `seien: 「あとで」と返事がありました。${minutes} 分後にまた頼みます。`,
@@ -94,6 +102,12 @@ const words = {
     doneButton: "Done",
     laterButton: "Later",
     closeButton: "Close",
+    greeting: "Hi! What's up?",
+    thinking: "…",
+    talkField: "Say something",
+    sendButton: "Send",
+    talkNeedsKey: "Add a Claude API key in Settings… in the tray menu, and we can talk.",
+    talkFailed: "I couldn't come up with an answer. Check the Claude API key and the connection.",
     noteDone: 'seien: the user answered "done".',
     noteLater: (minutes: number) =>
       `seien: the user answered "later". seien will ask again in ${minutes} minutes.`,
