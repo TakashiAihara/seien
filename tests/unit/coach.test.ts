@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { activeSnoozes, localeOf, pickTask } from "../../src/main/coach";
+import { activeSnoozes, laterChoices, localeOf, pickTask } from "../../src/main/coach";
 import type { CoachTask } from "../../src/main/tasks";
 
 function task(id: string, fields: Partial<CoachTask> = {}): CoachTask {
@@ -64,4 +64,24 @@ test("localeOf speaks Japanese only for Japanese locales", () => {
   expect(localeOf("ja-JP")).toBe("ja");
   expect(localeOf("en-US")).toBe("en");
   expect(localeOf("fr")).toBe("en");
+});
+
+test("a task the user chose a time for comes first once that time has come", () => {
+  const now = new Date("2026-12-22T03:00:00Z");
+  const tasks = [task("first", { priority: "urgent" }), task("chosen"), task("longer ago")];
+  const promises = { chosen: "2026-12-22T02:00:00Z", "longer ago": "2026-12-22T01:00:00Z" };
+  expect(pickTask(tasks, {}, now, promises)?.id).toBe("longer ago");
+  expect(pickTask(tasks, {}, now, { chosen: "2026-12-22T03:00:01Z" })?.id).toBe("first");
+});
+
+test("laterChoices offers times that still lie ahead", () => {
+  const at = (hours: number, minutes = 0) =>
+    laterChoices(new Date(2026, 11, 31, hours, minutes)).map(
+      (choice) => `${choice.at.getDate()} ${choice.at.getHours()}:${choice.at.getMinutes()}`,
+    );
+
+  expect(at(10)).toEqual(["31 11:0", "31 17:0", "1 9:0"]);
+  expect(at(15, 45)).toEqual(["31 16:45", "31 20:0", "1 9:0"]);
+  expect(at(19)).toEqual(["31 20:0", "1 9:0"]);
+  expect(at(2, 30)).toEqual(["31 3:30", "31 9:0"]);
 });

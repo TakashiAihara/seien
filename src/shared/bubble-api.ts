@@ -1,6 +1,14 @@
 import type { Emotion } from "./performance";
 
-export const bubbleActions = ["done", "later", "close"] as const;
+export const bubbleActions = [
+  "done",
+  "later",
+  // When to ask again, after "later".
+  "in-an-hour",
+  "today",
+  "in-the-morning",
+  "close",
+] as const;
 export type BubbleAction = (typeof bubbleActions)[number];
 
 /** What the speech bubble shows: the line the avatar says and the buttons under it. */

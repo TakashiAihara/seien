@@ -822,6 +822,91 @@ describe("the moment to ask", () => {
     coach.stop();
   });
 
+  describe("after later", () => {
+    /** Started, asked by hand, and put off. */
+    async function putOff() {
+      const it = await started({ kaneo: "k" });
+      await it.coach.askNow("tray");
+      await it.coach.answer(it.views.at(-1)!.id, "later");
+      it.calls.length = 0;
+
+      return it;
+    }
+
+    test("asks for the task again at the time the user chose, ahead of the others", async () => {
+      const { coach, views, calls, settings, isVisible, logged } = await putOff();
+      expect(views.at(-1)!.buttons.map((button) => button.action)).toContain("in-an-hour");
+      expect(calls).toEqual([]);
+      await coach.answer(views.at(-1)!.id, "in-an-hour");
+      expect(calls).toEqual(["a:note t1"]);
+      expect(Object.keys(settings.coach!.promises!)).toEqual(["t1"]);
+      await coach.answer(views.at(-1)!.id, "close");
+      expect(isVisible()).toBe(false);
+
+      // Long before the usual time after the other ask.
+      settings.coach!.intervalMinutes = 600;
+      const before = views.length;
+      await pass(58);
+      expect(views).toHaveLength(before);
+      await pass(4);
+      expect(views.at(-1)!.text).toContain("t1");
+      expect(logged.filter((entry) => entry.type === "ask").at(-1)?.trigger).toBe("promised");
+      expect(settings.coach!.promises).toEqual({});
+      coach.stop();
+    });
+
+    test("keeps to two hours when the user closes the choice or lets it pass", async () => {
+      for (const how of ["close", "wait"]) {
+        const { coach, views, calls, settings, isVisible } = await putOff();
+
+        if (how === "close") {
+          await coach.answer(views.at(-1)!.id, "close");
+        } else {
+          await pass(1);
+        }
+
+        expect(isVisible()).toBe(false);
+        expect(calls).toEqual(["a:note t1"]);
+        expect(settings.coach!.promises).toEqual({});
+        const left = Date.parse(settings.coach!.snoozes!.t1!) - Date.now();
+        expect(left).toBeGreaterThan(118 * minute);
+        await pass(3);
+        expect(calls).toHaveLength(1);
+        coach.stop();
+      }
+    });
+
+    test("waits with the promise until the user is back", async () => {
+      const { coach, views, presence, settings } = await putOff();
+      await coach.answer(views.at(-1)!.id, "in-an-hour");
+      await coach.answer(views.at(-1)!.id, "close");
+      settings.coach!.intervalMinutes = 600;
+      presence.away = true;
+      const before = views.length;
+      await pass(90);
+      expect(views).toHaveLength(before);
+      presence.away = false;
+      await pass(1);
+      expect(views.at(-1)!.text).toContain("t1");
+      coach.stop();
+    });
+
+    test("drops a promise whose task is no longer open, instead of asking every minute", async () => {
+      const { coach, views, settings, calls } = await putOff();
+      await coach.answer(views.at(-1)!.id, "close");
+      settings.coach!.promises = { gone: new Date(0).toISOString() };
+      settings.coach!.intervalMinutes = 600;
+      await pass(1);
+      expect(settings.coach!.promises).toEqual({});
+      expect(views.at(-1)!.text).toContain("t2");
+      await coach.answer(views.at(-1)!.id, "close");
+      calls.length = 0;
+      await pass(20);
+      expect(calls).toEqual([]);
+      coach.stop();
+    });
+  });
+
   describe("with a look at the screen", () => {
     const picture = { mediaType: "image/jpeg" as const, data: "/9j/x" };
     let words: string[];

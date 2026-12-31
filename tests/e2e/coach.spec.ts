@@ -276,9 +276,9 @@ test("puts a task off when the user answers later, and asks for the next one", a
     await expect(bubble.locator("#text")).toContainText("確定申告の書類を集める");
     await bubble.getByRole("button", { name: "あとで" }).click();
 
-    await expect(bubble.locator("#text")).toHaveText(
-      "わかりました。少し休んで、また声をかけますね。",
-    );
+    await expect(bubble.locator("#text")).toContainText("いつ声をかけましょう？");
+    await bubble.getByRole("button", { name: "1 時間後" }).click();
+    await expect(bubble.locator("#text")).toContainText("にまた声をかけますね。");
     await expect
       .poll(() => kaneo.requests.filter((r) => r.method === "POST").map((r) => r.path))
       .toEqual(["/api/comment/t-urgent"]);
@@ -294,9 +294,10 @@ test("puts a task off when the user answers later, and asks for the next one", a
       });
 
     const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as {
-      coach: { snoozes: Record<string, string> };
+      coach: { snoozes: Record<string, string>; promises: Record<string, string> };
     };
     expect(Object.keys(saved.coach.snoozes)).toEqual(["t-urgent"]);
+    expect(saved.coach.promises).toEqual(saved.coach.snoozes);
 
     await askNow(app);
     await expect(bubble.locator("#text")).toContainText("歯医者を予約する");

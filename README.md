@@ -17,7 +17,9 @@ A desktop avatar that asks you to do your tasks and cheers you on
   project ID and an API key. seien then asks you for one open task at a time in a speech bubble,
   most urgent first, and records your answer in kaneo:
   - `Done` (やった) moves the task to the project's finished column and leaves a comment.
-  - `Later` (あとで) leaves a comment and puts the task off for two hours.
+  - `Later` (あとで) puts the task off and lets you choose until when: in an hour, today, or in the
+    morning. At that time seien asks for it first, once you are there. Without a choice it is two hours.
+    kaneo gets a comment with the time.
 - It asks again on the interval you set (60 minutes by default), or now with `Ask for a task now`.
   With a decision model, the model looks at the moment once a minute and may ask sooner, or wait for
   up to twice that long. It is told the task, how long you have been at the computer, and when you

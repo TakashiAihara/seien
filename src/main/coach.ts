@@ -36,23 +36,59 @@ export function activeSnoozes(snoozes: Record<string, string>, now: Date): Recor
 
 /**
  * The task to ask for: most urgent priority first, then the earliest due date, then the order the
- * tool lists them in. Tasks the user put off are skipped until their snooze ends.
+ * tool lists them in. Tasks the user put off are skipped until their snooze ends. A task the user
+ * chose a time for comes before all others once that time has come.
  */
 export function pickTask(
   tasks: readonly CoachTask[],
   snoozes: Record<string, string>,
   now: Date,
+  promises: Record<string, string> = {},
 ): CoachTask | undefined {
   const active = activeSnoozes(snoozes, now);
+  /** When the promise for this task came due; the longest ago comes first. */
+  const promised = ({ id }: CoachTask) => {
+    const time = Date.parse(promises[id] ?? "");
+
+    return time <= now.getTime() ? time : Number.POSITIVE_INFINITY;
+  };
 
   return tasks
     .filter((task) => active[task.id] === undefined)
     .toSorted(
       (a, b) =>
+        Math.sign(promised(a) - promised(b)) ||
         priorityRank[a.priority] - priorityRank[b.priority] ||
         dueTime(a) - dueTime(b) ||
         a.order - b.order,
     )[0];
+}
+
+export type LaterAction = "in-an-hour" | "today" | "in-the-morning";
+
+/** The times to offer after "later", soonest first. */
+export function laterChoices(now: Date): { action: LaterAction; at: Date }[] {
+  const todayAt = (hours: number) => {
+    const at = new Date(now);
+    at.setHours(hours, 0, 0, 0);
+
+    return at;
+  };
+  const hour = now.getHours() + now.getMinutes() / 60;
+  // In the evening, or else at night, if that is still a while off.
+  const today = [17, 20].find((hours) => hours - hour >= 1.5);
+  const morning = todayAt(9);
+
+  // Before dawn, the morning is today's.
+  if (hour >= 5) {
+    morning.setDate(morning.getDate() + 1);
+  }
+
+  return [
+    { action: "in-an-hour" as const, at: new Date(now.getTime() + 60 * 60_000) },
+    ...(today === undefined || hour < 5 ? [] : [{ action: "today" as const, at: todayAt(today) }]),
+    { action: "in-the-morning" as const, at: morning },
+  ];
 }
 
 /** The expression and motion for each moment when no decision model answers. */
@@ -70,7 +106,13 @@ const words = {
   ja: {
     ask: (title: string) => `「${title}」、いまやってみませんか？あなたならできます！`,
     done: "やりましたね！本当にすごいです。この調子でいきましょう！",
-    later: "わかりました。少し休んで、また声をかけますね。",
+    later: "わかりました。いつ声をかけましょう？選ばなければ 2 時間後にしますね。",
+    promised: (at: string) => `では、${at} にまた声をかけますね。`,
+    laterChoice: {
+      "in-an-hour": () => "1 時間後",
+      today: (time: string) => `今日の ${time}`,
+      "in-the-morning": (time: string) => `朝の ${time}`,
+    },
     nothing: "いま頼めるタスクはありません。いい調子です！",
     error: "タスクを読めませんでした。設定と接続を確かめてください。",
     notConfigured: "トレイの「Settings…」から kaneo をつなぐと、タスクを頼めるようになります。",
@@ -102,13 +144,18 @@ const words = {
         "返事を作れませんでした。くわしい理由は、トレイの「Open log folder」のログにあります。",
     },
     noteDone: "seien: 「やった」と返事がありました。",
-    noteLater: (minutes: number) =>
-      `seien: 「あとで」と返事がありました。${minutes} 分後にまた頼みます。`,
+    noteLater: (at: string) => `seien: 「あとで」と返事がありました。${at} にまた頼みます。`,
   },
   en: {
     ask: (title: string) => `How about "${title}" right now? You've got this!`,
     done: "You did it! That's great. Keep it going!",
-    later: "Got it. Take a breather, and I'll ask again later.",
+    later: "Got it. When should I ask again? If you don't pick, I'll ask in 2 hours.",
+    promised: (at: string) => `OK, I'll ask again on ${at}.`,
+    laterChoice: {
+      "in-an-hour": () => "In an hour",
+      today: (time: string) => `Today at ${time}`,
+      "in-the-morning": (time: string) => `In the morning at ${time}`,
+    },
     nothing: "There's nothing to ask for right now. Nice work!",
     error: "I couldn't read your tasks. Check the settings and the connection.",
     notConfigured:
@@ -141,8 +188,7 @@ const words = {
       other: "I couldn't answer. The log has the reason: Open log folder in the tray menu.",
     },
     noteDone: 'seien: the user answered "done".',
-    noteLater: (minutes: number) =>
-      `seien: the user answered "later". seien will ask again in ${minutes} minutes.`,
+    noteLater: (at: string) => `seien: the user answered "later". seien will ask again on ${at}.`,
   },
 } as const;
 

@@ -8,6 +8,7 @@ import {
   activeSnoozes,
   type CoachEvent,
   defaultPerformance,
+  laterChoices,
   type Locale,
   pickTask,
   snoozeMinutes,
@@ -42,7 +43,7 @@ import type { Look } from "./look";
 import type { Memory, MemoryChange } from "./memory";
 import type { Presence } from "./presence";
 import type { Secrets } from "./secrets";
-import type { Settings } from "./settings";
+import type { CoachSettings, Settings } from "./settings";
 import type { CoachTask, TaskSource } from "./tasks";
 
 export const defaultIntervalMinutes = 60;
@@ -53,6 +54,8 @@ const checkEveryMs = 60_000;
 const quietAfterAskMs = 5 * 60_000;
 /** Someone who touched the keyboard or the mouse within this time is in the middle of something. */
 const workingWithinSeconds = 2 * 60;
+/** How long the bubble offers the times to ask again. */
+const choiceEndsAfterMs = 60_000;
 /** Below this, the decision model is unsure enough to be told what the user is doing. */
 const sureFrom = 0.6;
 /** After this long without a word, a conversation no longer holds back the periodic asks. */
@@ -67,10 +70,10 @@ const untilFormat: Intl.DateTimeFormatOptions = {
 };
 
 /**
- * What set an ask off: the clock, the decision model finding the moment right, the tray menu, or
- * kaneo having just been connected.
+ * What set an ask off: the clock, the decision model finding the moment right, a time the user chose
+ * after "later", the tray menu, or kaneo having just been connected.
  */
-export type AskTrigger = "timer" | "judged" | "tray" | "connected";
+export type AskTrigger = "timer" | "judged" | "promised" | "tray" | "connected";
 
 export type CoachController = {
   /** Asks for a task now. When the user set it off, it also says when it has nothing to ask. */
@@ -119,6 +122,10 @@ export function createCoachController(options: {
   const words = wordsFor(options.locale);
   const createSource = options.createSource ?? createKaneoSource;
   let question: Question | undefined;
+  /** Put off, while the user may still choose until when; kaneo gets its comment after that. */
+  let deferred:
+    | { question: Question; times: ReturnType<typeof laterChoices>; timer: NodeJS.Timeout }
+    | undefined;
   let viewId = 0;
   const conversation = createConversation();
   /** The bubble belongs to a conversation: it listens, or an answer is on its way. */
@@ -195,7 +202,7 @@ export function createCoachController(options: {
   /** The task to ask for, recorded with what there was to pick from. */
   function pick(episode: Episode, open: CoachTask[], now: Date): CoachTask | undefined {
     const snoozes = activeSnoozes(options.settings.coach?.snoozes ?? {}, now);
-    const task = pickTask(open, snoozes, now);
+    const task = pickTask(open, snoozes, now, options.settings.coach?.promises);
     episode.record("picked", {
       task: task ?? null,
       from: open.map(({ id, title, priority, dueDate }) => ({
@@ -339,6 +346,8 @@ export function createCoachController(options: {
 
   /** Takes the open question away, so that no answer to it can arrive any more. */
   function withdraw(): void {
+    void settle();
+
     if (question) {
       question.episode.record("withdrawn", { reason: "another ask started" });
       question = undefined;
@@ -433,6 +442,8 @@ export function createCoachController(options: {
     const now = new Date();
     const task = pick(episode, open, now);
 
+    keepPromises(open, task, now);
+
     if (!task) {
       if (!manual) {
         return undefined;
@@ -486,37 +497,157 @@ export function createCoachController(options: {
     return { event: "ask", task, line: fixedLine };
   }
 
-  function snooze(task: CoachTask): void {
+  /** Changes when tasks may come up again; when that cannot be saved, nothing changes. */
+  function schedule(next: Pick<CoachSettings, "snoozes" | "promises">): void {
     const coach = (options.settings.coach ??= {});
-    const before = coach.snoozes;
-    coach.snoozes = {
-      ...activeSnoozes(before ?? {}, new Date()),
-      [task.id]: new Date(Date.now() + snoozeMinutes * 60_000).toISOString(),
-    };
+    const { snoozes, promises } = coach;
+    Object.assign(coach, next);
 
     try {
       options.persist();
     } catch (error) {
-      if (before === undefined) {
-        delete coach.snoozes;
-      } else {
-        coach.snoozes = before;
+      for (const [name, before] of Object.entries({ snoozes, promises })) {
+        if (before === undefined) {
+          delete coach[name as "snoozes" | "promises"];
+        } else {
+          coach[name as "snoozes" | "promises"] = before;
+        }
       }
 
       throw error;
     }
   }
 
+  /** Leaves the task alone until then. With `promised`, it comes first at that time. */
+  function snooze(task: CoachTask, until: Date, promised = false): void {
+    const coach = options.settings.coach;
+    const { [task.id]: _earlier, ...promises } = coach?.promises ?? {};
+    const at = until.toISOString();
+    schedule({
+      snoozes: { ...activeSnoozes(coach?.snoozes ?? {}, new Date()), [task.id]: at },
+      promises: promised ? { ...promises, [task.id]: at } : promises,
+    });
+  }
+
+  const promiseDue = (now: number) =>
+    Object.values(options.settings.coach?.promises ?? {}).some((at) => Date.parse(at) <= now);
+
+  /** Drops the promises that this ask fulfills, and those whose task is no longer open. */
+  function keepPromises(open: CoachTask[], asked: CoachTask | undefined, now: Date): void {
+    const promises = options.settings.coach?.promises ?? {};
+    const left = Object.fromEntries(
+      Object.entries(promises).filter(
+        ([id, at]) =>
+          id !== asked?.id && (Date.parse(at) > now.getTime() || open.some((t) => t.id === id)),
+      ),
+    );
+
+    if (Object.keys(left).length === Object.keys(promises).length) {
+      return;
+    }
+
+    try {
+      schedule({ promises: left });
+    } catch (error) {
+      // Kept in memory all the same, or the same task would come up every minute.
+      options.settings.coach!.promises = left;
+      console.warn("Failed to save the promises", error);
+    }
+  }
+
+  const clock = (at: Date) =>
+    at.toLocaleTimeString(options.locale, { hour: "numeric", minute: "2-digit" });
+
+  /** Puts the task off for the usual time, and offers other times. */
+  function offerTimes(asked: Question): Reaction {
+    const { task, episode } = asked;
+    const times = laterChoices(new Date());
+    const timer = setTimeout(() => {
+      if (deferred?.question === asked) {
+        void settle();
+        options.bubble().hide();
+      }
+    }, choiceEndsAfterMs);
+    deferred = { question: asked, times, timer };
+    say(episode, words.later, [
+      ...times.map(({ action, at }) => ({ action, label: words.laterChoice[action](clock(at)) })),
+      ...closeOnly(),
+    ]);
+
+    return { event: "later", task, line: words.later };
+  }
+
+  /** Ends the choice of a time, and tells kaneo until when the task is put off. */
+  async function settle(): Promise<boolean> {
+    if (!deferred) {
+      return true;
+    }
+
+    const { question: asked, timer } = deferred;
+    const { task, source: tasks, episode } = asked;
+    deferred = undefined;
+    clearTimeout(timer);
+    const until = options.settings.coach?.snoozes?.[task.id];
+
+    try {
+      const at = new Date(until ?? Date.now());
+      await tasks.note(task, words.noteLater(at.toLocaleString(options.locale, untilFormat)));
+
+      return true;
+    } catch (error) {
+      console.warn("Failed to leave a comment", error);
+      episode.record("failed", { what: "leave a comment", error });
+
+      return false;
+    }
+  }
+
+  /** The user chose when to be asked again. */
+  async function promise(
+    asked: Question,
+    at: Date,
+    stale: () => boolean,
+  ): Promise<Reaction | undefined> {
+    const { task, episode } = asked;
+
+    try {
+      snooze(task, at, true);
+    } catch (error) {
+      console.warn("Failed to save the promise", error);
+      episode.record("failed", { what: "save the promise", error });
+      say(episode, words.recordFailed, closeOnly());
+
+      return { event: "error", task, line: words.recordFailed };
+    }
+
+    const line = words.promised(at.toLocaleString(options.locale, untilFormat));
+    const noted = await settle();
+
+    if (stale()) {
+      return undefined;
+    }
+
+    if (noted) {
+      say(episode, line, [], 8_000);
+    } else {
+      say(episode, `${line}\n${words.noteFailed}`, closeOnly());
+    }
+
+    return { event: "later", task, line };
+  }
+
   async function record(
-    { task, source: tasks, episode }: Question,
+    asked: Question,
     action: "done" | "later",
     stale: () => boolean,
   ): Promise<Reaction | undefined> {
+    const { task, source: tasks, episode } = asked;
+
     try {
       if (action === "done") {
         await tasks.complete(task);
       } else {
-        snooze(task);
+        snooze(task, new Date(Date.now() + snoozeMinutes * 60_000));
       }
     } catch (error) {
       console.warn("Failed to record the answer", error);
@@ -531,10 +662,15 @@ export function createCoachController(options: {
     }
 
     options.history.add(action);
+
+    if (action === "later") {
+      return offerTimes(asked);
+    }
+
     let noted = true;
 
     try {
-      await tasks.note(task, action === "done" ? words.noteDone : words.noteLater(snoozeMinutes));
+      await tasks.note(task, words.noteDone);
     } catch (error) {
       console.warn("Failed to leave a comment", error);
       episode.record("failed", { what: "leave a comment", error });
@@ -545,7 +681,7 @@ export function createCoachController(options: {
       return undefined;
     }
 
-    const line = action === "done" ? words.done : words.later;
+    const line = words.done;
 
     // The answer itself took effect, so say so, and that only the comment is missing.
     if (noted) {
@@ -554,7 +690,7 @@ export function createCoachController(options: {
       say(episode, `${line}\n${words.noteFailed}`, closeOnly());
     }
 
-    return { event: action, task, line };
+    return { event: "done", task, line };
   }
 
   /** Changes the memory; false when that could not be written down. */
@@ -681,7 +817,8 @@ export function createCoachController(options: {
     const sinceLastAsk = Date.now() - lastAskAt;
     const due = sinceLastAsk >= minutes * 60_000;
 
-    const mayAsk = model ? sinceLastAsk >= quietAfterAskMs : due;
+    const promised = promiseDue(Date.now());
+    const mayAsk = promised || (model ? sinceLastAsk >= quietAfterAskMs : due);
     const mayCheer = cheerDue(present, minutes);
 
     if (judging || !free(present) || !(mayAsk || mayCheer)) {
@@ -703,9 +840,11 @@ export function createCoachController(options: {
       const overdue = sinceLastAsk >= 2 * minutes * 60_000 && present.presentMinutes >= 10;
       const verdict = !mayAsk
         ? "wait"
-        : model && !overdue
-          ? await judge(model, present, front, minutes)
-          : "unknown";
+        : promised
+          ? "ask"
+          : model && !overdue
+            ? await judge(model, present, front, minutes)
+            : "unknown";
 
       // Meanwhile the user may have started something or left.
       if (generation !== started || lastAskAt !== askedAt || !free(options.presence())) {
@@ -713,7 +852,7 @@ export function createCoachController(options: {
       }
 
       if (verdict === "ask" || (verdict === "unknown" && due)) {
-        await askNow(verdict === "ask" ? "judged" : "timer");
+        await askNow(promised ? "promised" : verdict === "ask" ? "judged" : "timer");
       }
 
       // Also after an ask that found no task.
@@ -914,13 +1053,28 @@ export function createCoachController(options: {
         }
 
         talking = false;
+        void settle();
         options.bubble().hide();
+        return;
+      }
+
+      const time = deferred?.times.find((choice) => choice.action === action);
+
+      if (deferred && time) {
+        if (!busy) {
+          const { question: asked, timer } = deferred;
+          // The minute is up for choosing, not for writing it down.
+          clearTimeout(timer);
+          asked.episode.record("answered", { answer: action, until: time.at.toISOString() });
+          await exclusively(asked.episode, (stale) => promise(asked, time.at, stale));
+        }
+
         return;
       }
 
       const answered = question;
 
-      if (busy || !answered) {
+      if (busy || !answered || (action !== "done" && action !== "later")) {
         return;
       }
 
@@ -939,6 +1093,7 @@ export function createCoachController(options: {
         return;
       }
 
+      void settle();
       const episode = question?.episode ?? options.log.episode();
       episode.record("talk-opened");
 
@@ -965,6 +1120,7 @@ export function createCoachController(options: {
     reset() {
       abandon("the kaneo connection changed");
       talking = false;
+      void settle();
       question?.episode.record("withdrawn", { reason: "the kaneo connection changed" });
       question = undefined;
 

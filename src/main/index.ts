@@ -436,7 +436,7 @@ if (!app.requestSingleInstanceLock()) {
 
         settings.coach = after.coach;
         keys = after.keys;
-        const { snoozes: _snoozes, ...connections } = after.coach;
+        const { snoozes: _snoozes, promises: _promises, ...connections } = after.coach;
         log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });
 
         if (kaneoChanged(before, after)) {

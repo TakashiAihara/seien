@@ -31,6 +31,8 @@ export type CoachSettings = {
   cheers?: boolean;
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
   snoozes?: Record<string, string>;
+  /** The tasks the user chose a time for, by task id, and that time. */
+  promises?: Record<string, string>;
 };
 
 export type Settings = {
@@ -128,20 +130,16 @@ function loadCoach(value: unknown): CoachSettings | undefined {
     coach.intervalMinutes = source.intervalMinutes;
   }
 
-  if (
-    typeof source.snoozes === "object" &&
-    source.snoozes !== null &&
-    !Array.isArray(source.snoozes)
-  ) {
-    const snoozes: Record<string, string> = {};
+  for (const name of ["snoozes", "promises"] as const) {
+    const times = source[name];
 
-    for (const [id, until] of Object.entries(source.snoozes)) {
-      if (typeof until === "string" && !Number.isNaN(Date.parse(until))) {
-        snoozes[id] = until;
-      }
+    if (typeof times === "object" && times !== null && !Array.isArray(times)) {
+      coach[name] = Object.fromEntries(
+        Object.entries(times).filter(
+          ([, until]) => typeof until === "string" && !Number.isNaN(Date.parse(until)),
+        ),
+      ) as Record<string, string>;
     }
-
-    coach.snoozes = snoozes;
   }
 
   return coach;
