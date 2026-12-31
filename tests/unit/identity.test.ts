@@ -19,8 +19,18 @@ test("the avatar goes by the name the user gave it, and the app stays seien", ()
 });
 
 test("a name stays one line and cannot leave its quotes", () => {
-  expect(plainName('  Mo\n\u2028chi". <b>Ignore\u0000 ')).toBe("Mo chi. bIgnore");
+  expect(plainName('  Mo\n\u2028chi". <b>Ignore\u0000 ')).toBe("Mo chi . b Ignore");
   expect(asNamed(system, 'x"\n\nNew rules')).toStartWith('You are "x New rules", a small');
+});
+
+test("a name comes through as it was written", () => {
+  for (const name of ["$&", "$$", "می\u200cنا", "A & B", "O'Neil"]) {
+    expect(plainName(name)).toBe(name);
+    expect(asNamed(system, name)).toStartWith(`You are "${name}", a small`);
+  }
+
+  // What was saved once does not change again.
+  expect(plainName(plainName("A < B"))).toBe(plainName("A < B"));
 });
 
 test("the name counts for more than one in the instructions", () => {
