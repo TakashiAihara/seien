@@ -550,11 +550,26 @@ describe("talking", () => {
     await coach.talk(views[0]!.id, "hello");
 
     expect(views.at(-1)).toMatchObject({ input: { value: "hello" } });
-    expect(views.at(-1)!.text).toContain("couldn't come up with an answer");
+    expect(views.at(-1)!.text).toContain("API key was not accepted");
     expect(logged.find((entry) => entry.type === "failed")).toMatchObject({
       what: "answer the user",
       error: { status: 401 },
     });
+  });
+
+  test("says until when the usage limit keeps it from answering", async () => {
+    const { coach, views } = setup(undefined, { llm: "c" });
+    const message =
+      "You have reached your specified API usage limits. You will regain access on 2027-01-15 at 12:00 UTC.";
+    answer = () =>
+      Response.json(
+        { type: "error", error: { type: "invalid_request_error", message } },
+        { status: 400 },
+      );
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "hello");
+
+    expect(views.at(-1)!.text).toMatch(/usage limit is reached\. .* from January 1\d/);
   });
 
   test("drops an answer when the bubble was closed, and listens again at once", async () => {

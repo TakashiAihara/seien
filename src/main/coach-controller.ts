@@ -18,6 +18,7 @@ import { decidePerformance, defaultDeciderModel, defaultDeciderUrl } from "./dec
 import { createKaneoSource } from "./kaneo";
 import {
   defaultLlmModel,
+  failureOf,
   type Llm,
   pickPerformance,
   talkContext,
@@ -35,6 +36,14 @@ const firstAskDelayMs = 15_000;
 const checkEveryMs = 60_000;
 /** After this long without a word, a conversation no longer holds back the periodic asks. */
 const talkEndsAfterMs = 10 * 60_000;
+
+/** Such as "1月1日 9:00", in the user's time zone. */
+const untilFormat: Intl.DateTimeFormatOptions = {
+  month: "long",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+};
 
 /** What set an ask off: the clock, the tray menu, or kaneo having just been connected. */
 export type AskTrigger = "timer" | "tray" | "connected";
@@ -533,9 +542,15 @@ export function createCoachController(options: {
         return undefined;
       }
 
+      const failure = failureOf(error);
+      const why =
+        failure.reason === "limit"
+          ? words.talkFailed.limit(failure.until?.toLocaleString(options.locale, untilFormat))
+          : words.talkFailed[failure.reason];
+
       // What the user typed stays in the field, ready to be sent again.
-      sayAndListen(episode, words.talkFailed, { value: text });
-      return { event: "error", task: undefined, line: words.talkFailed };
+      sayAndListen(episode, why, { value: text });
+      return { event: "error", task: undefined, line: why };
     }
 
     if (stale()) {

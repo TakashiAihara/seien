@@ -34,6 +34,45 @@ export class LlmError extends Error {
   }
 }
 
+/** Why a model did not answer, as far as the user can do something about it. */
+export type LlmFailure =
+  | { reason: "limit"; until?: Date }
+  | { reason: "key" | "model" | "busy" | "unreachable" | "slow" | "other" };
+
+export function failureOf(error: unknown): LlmFailure {
+  // A timeout is a kind of connection error, so it comes first.
+  if (error instanceof Anthropic.APIConnectionTimeoutError) {
+    return { reason: "slow" };
+  }
+
+  if (error instanceof Anthropic.APIConnectionError) {
+    return { reason: "unreachable" };
+  }
+
+  if (!(error instanceof Anthropic.APIError)) {
+    return { reason: "other" };
+  }
+
+  // Neither has a status of its own; Anthropic's API answers both with 400.
+  if (/usage limits|credit balance/i.test(error.message)) {
+    const [, day, time] = /(\d{4}-\d\d-\d\d) at (\d\d:\d\d) UTC/.exec(error.message) ?? [];
+
+    return { reason: "limit", ...(day && time ? { until: new Date(`${day}T${time}:00Z`) } : {}) };
+  }
+
+  const status: number = error.status ?? 0;
+
+  if (status === 401 || status === 403) {
+    return { reason: "key" };
+  }
+
+  if (status === 404) {
+    return { reason: "model" };
+  }
+
+  return { reason: status === 429 || status >= 500 ? "busy" : "other" };
+}
+
 /** Builds the request content the model sees for one task. */
 export function askPrompt(
   task: CoachTask,

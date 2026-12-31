@@ -85,7 +85,20 @@ const words = {
     talkNeedsKey:
       "トレイの「Settings…」で Claude の API キーを入れるか、自分のモデルにつなぐと、お話しできるようになります。",
     memoryFailed: "ただ、覚えておくためのファイルに書けませんでした。",
-    talkFailed: "返事を作れませんでした。モデルの設定と接続を確かめてください。",
+    talkFailed: {
+      limit: (until: string | undefined) =>
+        until
+          ? `API の利用上限に達しているので、返事を作れません。${until} からまた話せます。`
+          : "API の利用上限に達しているので、返事を作れません。上限か残高を確かめてください。",
+      key: "API キーが受け付けられず、返事を作れませんでした。トレイの「Settings…」で確かめてください。",
+      model:
+        "そのモデルが見つからず、返事を作れませんでした。トレイの「Settings…」でモデルの名前を確かめてください。",
+      busy: "モデルが混み合っていて、返事を作れませんでした。少し待ってから、もう一度送ってください。",
+      unreachable: "モデルにつながりませんでした。接続と、設定の Address を確かめてください。",
+      slow: "モデルの返事が時間内に来ませんでした。もう一度送るか、軽いモデルを試してください。",
+      other:
+        "返事を作れませんでした。くわしい理由は、トレイの「Open log folder」のログにあります。",
+    },
     noteDone: "seien: 「やった」と返事がありました。",
     noteLater: (minutes: number) =>
       `seien: 「あとで」と返事がありました。${minutes} 分後にまた頼みます。`,
@@ -110,8 +123,20 @@ const words = {
     talkNeedsKey:
       "Add a Claude API key or your own model in Settings… in the tray menu, and we can talk.",
     memoryFailed: "But I couldn't write it down, so I'll forget it.",
-    talkFailed:
-      "I couldn't come up with an answer. Check the model in the settings and the connection.",
+    talkFailed: {
+      limit: (until: string | undefined) =>
+        until
+          ? `I can't answer, because the API's usage limit is reached. We can talk again from ${until}.`
+          : "I can't answer, because the API's usage limit is reached. Check the limit or the balance.",
+      key: "I couldn't answer, because the API key was not accepted. Check it in Settings… in the tray menu.",
+      model:
+        "I couldn't answer, because that model was not found. Check its name in Settings… in the tray menu.",
+      busy: "I couldn't answer, because the model is too busy. Wait a little and send it again.",
+      unreachable:
+        "I couldn't reach the model. Check the connection and the address in the settings.",
+      slow: "The model took too long to answer. Send it again, or try a smaller model.",
+      other: "I couldn't answer. The log has the reason: Open log folder in the tray menu.",
+    },
     noteDone: 'seien: the user answered "done".',
     noteLater: (minutes: number) =>
       `seien: the user answered "later". seien will ask again in ${minutes} minutes.`,
