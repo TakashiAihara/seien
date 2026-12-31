@@ -15,6 +15,7 @@ const valid: ConnectionUpdate = {
   deciderModel: "jev-latest",
   intervalMinutes: 60,
   judges: true,
+  sharesApp: false,
   forgetHistory: false,
   keys: { kaneo: "", llm: null, decider: "" },
 };

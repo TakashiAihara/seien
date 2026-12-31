@@ -34,6 +34,7 @@ import {
 import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel, defaultLlmUrl } from "./llm";
+import { createForegroundReader } from "./foreground";
 import { createHistory } from "./history";
 import { createMemory } from "./memory";
 import { awayAfterSeconds, createPresence } from "./presence";
@@ -312,6 +313,7 @@ if (!app.requestSingleInstanceLock()) {
     let coach: CoachController | undefined;
     const memory = createMemory(join(app.getPath("userData"), "memory.json"));
     const history = createHistory(join(app.getPath("userData"), "history.json"));
+    const foreground = createForegroundReader();
     const presence = createPresence(() => ({
       idleSeconds: powerMonitor.getSystemIdleTime(),
       locked: powerMonitor.getSystemIdleState(awayAfterSeconds) === "locked",
@@ -352,6 +354,7 @@ if (!app.requestSingleInstanceLock()) {
       memory,
       history,
       presence,
+      foreground: foreground.read,
       log,
       locale: localeOf(app.getLocale()),
     });
@@ -373,6 +376,7 @@ if (!app.requestSingleInstanceLock()) {
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,
           judges: coachSettings.judges !== false,
+          sharesApp: coachSettings.sharesApp === true,
           saved: {
             kaneo: keyState(keys, "kaneo"),
             llm: keyState(keys, "llm"),
@@ -435,7 +439,10 @@ if (!app.requestSingleInstanceLock()) {
       });
     });
 
-    win.on("closed", () => coach?.stop());
+    win.on("closed", () => {
+      coach?.stop();
+      foreground.stop();
+    });
     let menu = createMenu(win, settingsFile, settings);
 
     /** Menus do not change once they are built, so what they show needs a new one. */

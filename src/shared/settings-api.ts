@@ -23,6 +23,8 @@ export type ConnectionForm = {
   intervalMinutes: number;
   /** Whether the decision model chooses the moment to ask, and not only the clock. */
   judges: boolean;
+  /** Whether that model is told the name of the app in front. */
+  sharesApp: boolean;
   /** What the avatar remembers, oldest first. */
   facts: readonly string[];
   /** Which keys are already saved, and which of those the system cannot decrypt right now. */
@@ -48,6 +50,8 @@ export type ConnectionUpdate = {
   intervalMinutes: number;
   /** Whether the decision model chooses the moment to ask, and not only the clock. */
   judges: boolean;
+  /** Whether that model is told the name of the app in front. */
+  sharesApp: boolean;
   /** What the user changed in the memory. The avatar may have learned more since the page loaded. */
   memory: { add: string[]; remove: string[] };
   /** Forget when the user was asked and how they answered. */

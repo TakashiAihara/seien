@@ -22,6 +22,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
   With a decision model, the model looks at the moment once a minute and may ask sooner, or wait for
   up to twice that long. It is told the task, how long you have been at the computer, and when you
   answered before. Switch this off in the settings.
+- On Windows it also stays quiet while something fills the screen, such as a game or a presentation.
+  If you allow it in the settings, the decision model is told the name of the app you are using.
 - It stays quiet while you are away: no key or mouse for 5 minutes, or a locked screen. It never
   learns what you type. When it asked and how you answered stays in `history.json` in the settings
   folder for 60 days, without the task; clear it in the settings.

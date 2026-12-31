@@ -21,6 +21,7 @@ import {
   defaultDeciderUrl,
   judgeMoment,
 } from "./decider";
+import type { Foreground } from "./foreground";
 import { type History, summarize } from "./history";
 import { createKaneoSource } from "./kaneo";
 import {
@@ -98,6 +99,7 @@ export function createCoachController(options: {
   memory: Memory;
   history: History;
   presence: () => Presence;
+  foreground: () => Promise<Foreground | undefined>;
   log: ActivityLog;
   locale: Locale;
   createSource?: typeof createKaneoSource;
@@ -114,6 +116,8 @@ export function createCoachController(options: {
   let busy = false;
   /** The decision model is being asked about the moment. The user can still do anything. */
   let judging = false;
+  /** seien kept quiet at the last look because something filled the screen. */
+  let heldBack = false;
   /** Counts how often work was abandoned, so that work can tell that it no longer applies. */
   let generation = 0;
   let abandonedBecause = "";
@@ -603,33 +607,29 @@ export function createCoachController(options: {
     return !inUse && !busy && !present.away;
   }
 
+  /** Whether something fills the screen, which seien must not talk over. */
+  function covered(front: Foreground | undefined): boolean {
+    const now = front?.fullScreen === true;
+
+    // Once is enough for the log; this is looked at every minute.
+    if (now && !heldBack) {
+      options.log.record("held-back", { reason: "something fills the screen" });
+    }
+
+    heldBack = now;
+
+    return now;
+  }
+
   async function tick(): Promise<void> {
     // Read every time, because it also learns from it when the user came back.
     const present = options.presence();
-
-    if (judging || !free(present)) {
-      return;
-    }
-
-    const minutes = options.settings.coach?.intervalMinutes ?? defaultIntervalMinutes;
-    const due = Date.now() - lastAskAt >= minutes * 60_000;
     const model = options.settings.coach?.judges === false ? undefined : decider();
+    const minutes = options.settings.coach?.intervalMinutes ?? defaultIntervalMinutes;
+    const sinceLastAsk = Date.now() - lastAskAt;
+    const due = sinceLastAsk >= minutes * 60_000;
 
-    if (!model) {
-      if (due) {
-        await askNow("timer");
-      }
-
-      return;
-    }
-
-    if (Date.now() - lastAskAt < quietAfterAskMs) {
-      return;
-    }
-
-    // However the model judges, a user who is there hears from seien after twice the usual time.
-    if (Date.now() - lastAskAt >= 2 * minutes * 60_000 && present.presentMinutes >= 10) {
-      await askNow("timer");
+    if (judging || !free(present) || (model ? sinceLastAsk < quietAfterAskMs : !due)) {
       return;
     }
 
@@ -638,7 +638,15 @@ export function createCoachController(options: {
     judging = true;
 
     try {
-      const verdict = await judge(model, present, minutes);
+      const front = await options.foreground();
+
+      if (covered(front)) {
+        return;
+      }
+
+      // However the model judges, a user who is there hears from seien after twice the usual time.
+      const overdue = sinceLastAsk >= 2 * minutes * 60_000 && present.presentMinutes >= 10;
+      const verdict = model && !overdue ? await judge(model, present, front, minutes) : "unknown";
 
       // Meanwhile the user may have started something or left.
       if (generation !== started || lastAskAt !== askedAt || !free(options.presence())) {
@@ -657,6 +665,7 @@ export function createCoachController(options: {
   async function judge(
     model: Decider,
     present: Presence,
+    front: Foreground | undefined,
     intervalMinutes: number,
   ): Promise<"ask" | "wait" | "unknown"> {
     const episode = options.log.episode();
@@ -686,6 +695,7 @@ export function createCoachController(options: {
           user: {
             secondsSinceLastInput: Math.round(present.idleSeconds),
             minutesAtTheComputer: present.presentMinutes,
+            ...(options.settings.coach?.sharesApp && front?.app ? { appInFront: front.app } : {}),
           },
           history: summarize(options.history.entries(), now),
         },

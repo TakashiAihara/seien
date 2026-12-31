@@ -20,6 +20,8 @@ export type CoachSettings = {
   intervalMinutes?: number;
   /** False when only the clock should decide when to ask; the decision model does by default. */
   judges?: boolean;
+  /** Whether the decision model is told which app the user is in; not unless they say so. */
+  sharesApp?: boolean;
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
   snoozes?: Record<string, string>;
 };
@@ -85,6 +87,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
     nonEmptyString(decider.model)
   ) {
     coach.decider = { url: decider.url, model: decider.model };
+  }
+
+  if (source.sharesApp === true) {
+    coach.sharesApp = true;
   }
 
   if (source.judges === false) {

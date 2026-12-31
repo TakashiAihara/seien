@@ -3,6 +3,7 @@ import type { BrowserWindow } from "electron";
 import { createActivityLog } from "../../src/main/activity-log";
 import type { Bubble } from "../../src/main/bubble";
 import { createCoachController } from "../../src/main/coach-controller";
+import type { Foreground } from "../../src/main/foreground";
 import type { HistoryEntry, HistoryKind } from "../../src/main/history";
 import { changeFacts, type Memory, type MemoryChange } from "../../src/main/memory";
 import type { Presence } from "../../src/main/presence";
@@ -90,6 +91,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   };
   const history: HistoryEntry[] = [];
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
+  const front: Foreground = { app: "Editor", fullScreen: false };
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
     bubble: () => bubble,
@@ -104,6 +106,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
       clear: () => void history.splice(0),
     },
     presence: () => presence,
+    foreground: async () => front,
     log: createActivityLog({
       sink: (line) => logged.push(JSON.parse(line)),
       secrets: () => ["k-secret"],
@@ -129,6 +132,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     memory,
     history,
     presence,
+    front,
     a,
     b,
     isVisible: () => visible,
@@ -760,6 +764,34 @@ describe("the moment to ask", () => {
     answer.resolve(Response.json({ answers: { moment: { choice: "ask", confidence: 1 } } }));
     await pass(1);
     expect(views).toHaveLength(1);
+    coach.stop();
+  });
+
+  test("never talks over something that fills the screen, and notes that once", async () => {
+    for (const keys of [{ kaneo: "k" }, { kaneo: "k", decider: "d" }]) {
+      const { views, coach, front, logged } = await started(keys);
+      front.fullScreen = true;
+      answers = Array.from({ length: 200 }, () => ({ choice: "ask" }));
+      await pass(130);
+      expect(views).toHaveLength(1);
+      expect(asked).toHaveLength(0);
+      expect(logged.filter((entry) => entry.type === "held-back")).toHaveLength(1);
+      front.fullScreen = false;
+      await pass(1);
+      expect(views).toHaveLength(2);
+      coach.stop();
+    }
+  });
+
+  test("tells the model the app in front only when the user agreed", async () => {
+    const { coach, settings } = await started();
+    await pass(6);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(JSON.stringify(asked)).not.toContain("Editor");
+    asked = [];
+    settings.coach!.sharesApp = true;
+    await pass(1);
+    expect(JSON.parse(asked[0]!.state).user.appInFront).toBe("Editor");
     coach.stop();
   });
 
