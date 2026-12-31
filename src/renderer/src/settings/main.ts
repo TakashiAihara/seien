@@ -65,6 +65,7 @@ function render(current: ConnectionForm): void {
   field("quietTo").value = current.quietTo;
   field("togetherMinutes").value = String(current.togetherMinutes);
   field("looksForUpdates").checked = current.looksForUpdates;
+  field("lively").checked = current.lively;
   field("judges").checked = current.judges;
   field("sharesApp").checked = current.sharesApp;
   field("looks").checked = current.looks;
@@ -133,6 +134,7 @@ form.addEventListener("submit", (event) => {
       quietTo: field("quietTo").value,
       togetherMinutes: Number(field("togetherMinutes").value),
       looksForUpdates: field("looksForUpdates").checked,
+      lively: field("lively").checked,
       judges: field("judges").checked,
       sharesApp: field("sharesApp").checked,
       looks: field("looks").checked,

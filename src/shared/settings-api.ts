@@ -23,6 +23,8 @@ export type ConnectionForm = {
   strength: "gentle" | "normal" | "persistent";
   /** Whether seien looks for a new version once a day. */
   looksForUpdates: boolean;
+  /** Whether the avatar follows the cursor with its eyes and reacts to petting. */
+  lively: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;
   /** Hours without a word from seien, such as "22:00" and "07:00"; both empty for none. */
@@ -78,6 +80,8 @@ export type ConnectionUpdate = {
   strength: "gentle" | "normal" | "persistent";
   /** Whether seien looks for a new version once a day. */
   looksForUpdates: boolean;
+  /** Whether the avatar follows the cursor with its eyes and reacts to petting. */
+  lively: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;
   /** Hours without a word from seien, such as "22:00" and "07:00"; both empty for none. */

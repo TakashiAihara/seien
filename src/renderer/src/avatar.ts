@@ -2,7 +2,17 @@ import { VRM, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
+import type { Point } from "../../shared/api";
 import { type Emotion, emotions, type Gesture, type Performance } from "../../shared/performance";
+import {
+  createAttention,
+  createPetting,
+  eyeDegrees,
+  type Gaze,
+  gazeAt,
+  gazeStep,
+  headOffsets,
+} from "./attention";
 import {
   addOffsets,
   dozeOffsets,
@@ -27,6 +37,8 @@ type AvatarRenderer = {
   perform(performance: Performance): void;
   /** Closes the avatar's eyes until it is told to wake; it opens them to perform. */
   doze(dozing: boolean): void;
+  /** Notices where the cursor is, or that it has gone. */
+  see(point: Point | null): void;
 };
 
 /** Room above the avatar's head, as a share of its height, so that raised arms stay in view. */
@@ -37,6 +49,8 @@ const footRoom = 0.025;
 type Rest = {
   bones: Map<PoseBone, { node: THREE.Object3D; rest: THREE.Quaternion }>;
   hipsY: number;
+  /** The highest point of the avatar. */
+  top: number;
 };
 
 export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer {
@@ -67,6 +81,12 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
   let dozing = false;
   /** From awake (0) to asleep (1). */
   let dozed = 0;
+  const ahead: Gaze = { yaw: 0, pitch: 0 };
+  let gaze = ahead;
+  const attention = createAttention();
+  const petting = createPetting();
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const corner = new THREE.Vector3();
   const turn = new THREE.Quaternion();
   const euler = new THREE.Euler();
   let hit = false;
@@ -98,6 +118,7 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     rest = undefined;
     gesture = undefined;
     emotion = undefined;
+    gaze = ahead;
   }
 
   function remember(avatar: VRM): Rest {
@@ -113,7 +134,11 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
 
     const hips = avatar.humanoid.getNormalizedBoneNode("hips");
 
-    return { bones, hipsY: hips?.position.y ?? 0 };
+    return {
+      bones,
+      hipsY: hips?.position.y ?? 0,
+      top: new THREE.Box3().setFromObject(avatar.scene).max.y,
+    };
   }
 
   function pose(avatar: VRM, seconds: number): void {
@@ -122,6 +147,14 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     }
 
     let offsets = addOffsets(idleOffsets(seconds, facing), dozeOffsets(dozed, facing));
+
+    offsets = addOffsets(offsets, headOffsets(gaze, Boolean(avatar.lookAt), facing));
+
+    if (avatar.lookAt) {
+      const eyes = eyeDegrees(gaze);
+      avatar.lookAt.yaw = eyes.yaw;
+      avatar.lookAt.pitch = eyes.pitch;
+    }
 
     if (gesture) {
       offsets = addOffsets(offsets, gestureOffsets(gesture.name, seconds - gesture.start, facing));
@@ -155,6 +188,54 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
         expressionManager.setValue(name, weight);
       }
     }
+  }
+
+  /** Where something in the scene is in the window. */
+  function onScreen(place: THREE.Vector3): Point {
+    const bounds = canvas.getBoundingClientRect();
+    const { x, y } = place.project(camera);
+
+    return {
+      x: bounds.left + ((x + 1) / 2) * bounds.width,
+      y: bounds.top + ((1 - y) / 2) * bounds.height,
+    };
+  }
+
+  /** The middle of the head in the window, and its height there. */
+  function headOf(avatar: VRM): (Point & { height: number }) | undefined {
+    const head = avatar.humanoid.getNormalizedBoneNode("head");
+
+    if (!head || !rest) {
+      return undefined;
+    }
+
+    // The bone is where the head sits on the neck.
+    const neck = onScreen(head.getWorldPosition(corner));
+    head.getWorldPosition(corner).y = rest.top;
+    const height = neck.y - onScreen(corner).y;
+
+    return { x: neck.x, y: neck.y - height / 2, height };
+  }
+
+  function isOnHead({ x, y }: Point): boolean {
+    const head = vrm && headOf(vrm);
+
+    return (
+      head !== undefined &&
+      Math.abs(x - head.x) < head.height &&
+      Math.abs(y - head.y) < head.height * 0.7
+    );
+  }
+
+  const isPerforming = (seconds: number) =>
+    emotion !== undefined && seconds - emotion.start < emotionSeconds;
+
+  /** Turns the eyes and the head a little further toward what the avatar looks at. */
+  function lookAround(avatar: VRM, seconds: number, delta: number): void {
+    const target = dozing || calm.matches ? undefined : attention.target(seconds);
+    const head = target && headOf(avatar);
+    const goal = target && head ? gazeAt(target, head, window.innerHeight * 0.8) : ahead;
+    gaze = gazeStep(gaze, goal, delta);
   }
 
   function frameAvatar(avatar: VRM): void {
@@ -251,6 +332,19 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     rememberPointer(event);
 
     if (event.pointerId !== dragPointerId) {
+      const at = { x: event.clientX, y: event.clientY };
+      const now = timer.getElapsed();
+      const still = !dozing && !isPerforming(now);
+
+      if (
+        petting.move(
+          { x: at.x, onHead: still && hit && isOnHead(at), pressed: event.buttons !== 0 },
+          now,
+        )
+      ) {
+        window.seien.petted();
+      }
+
       return;
     }
 
@@ -342,8 +436,8 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
 
     if (currentVrm) {
       const expressionManager = currentVrm.expressionManager;
-      const performing = emotion !== undefined && seconds - emotion.start < emotionSeconds;
-      dozed = dozeStep(dozed, dozing && !performing, Math.min(delta, 0.1));
+      dozed = dozeStep(dozed, dozing && !isPerforming(seconds), Math.min(delta, 0.1));
+      lookAround(currentVrm, seconds, Math.min(delta, 0.1));
 
       if (expressionManager?.getExpression("blink")) {
         expressionManager.setValue("blink", Math.max(blinkWeight(seconds), dozed));
@@ -408,6 +502,10 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
 
     doze(value) {
       dozing = value;
+    },
+
+    see(point) {
+      attention.see(point, timer.getElapsed());
     },
 
     clear() {

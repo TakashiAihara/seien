@@ -24,10 +24,11 @@ const probes = [
   [311, 428, offAvatar],
 ] as const;
 
-function seed(userData: string, settings: unknown): string {
+// The avatar would read the cursor by itself to look at it, and the tests of a drag count the reads.
+function seed(userData: string, settings: object): string {
   const file = join(userData, "settings.json");
   mkdirSync(userData, { recursive: true });
-  writeFileSync(file, JSON.stringify(settings));
+  writeFileSync(file, JSON.stringify({ lively: false, ...settings }));
 
   return file;
 }
@@ -280,7 +281,7 @@ test("follows the cursor when dragged by the avatar and saves where it was dropp
     await page.mouse.up();
     await expect
       .poll(() => JSON.parse(readFileSync(settingsFile, "utf8")))
-      .toEqual({ window: { x: 147, y: 251 }, avatarPath });
+      .toEqual({ window: { x: 147, y: 251 }, avatarPath, lively: false });
     await expect.poll(lastIgnoreCall, "the pointer was left off the avatar").toEqual(offAvatar);
 
     await putCursorAt(app, 1500, 1500);
@@ -378,8 +379,10 @@ test("exposes only its own functions to the page and ignores malformed requests"
       "loadAvatar",
       "onAvatarChanged",
       "onDoze",
+      "onGaze",
       "onPerform",
       "openMenu",
+      "petted",
       "resizeBy",
       "setHit",
     ]);
@@ -473,7 +476,7 @@ test("ends the drag and saves when the pointer capture is lost", async ({}, test
 
     await expect
       .poll(() => JSON.parse(readFileSync(settingsFile, "utf8")))
-      .toEqual({ window: { x: 167, y: 231 }, avatarPath });
+      .toEqual({ window: { x: 167, y: 231 }, avatarPath, lively: false });
     await settled(page);
     expect(await windowPosition(app)).toEqual([167, 231]);
   } finally {
@@ -542,6 +545,59 @@ test("tells a click on the avatar from a drag, and does not move for it", async 
     await page.mouse.up();
     await expect.poll(requests).toEqual(["seien:talk"]);
     expect(await windowPosition(app)).toEqual([147, 231]);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("notices the cursor near it and enjoys petting, unless it is told not to", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, {
+    window: { x: 137, y: 211 },
+    avatarPath: writeAvatar(testInfo.outputPath("box.vrm")),
+    lively: true,
+  });
+  const { app, page } = await shownAvatar(userData);
+
+  try {
+    await app.evaluate(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+      const send = contents.send.bind(contents);
+      const sent: unknown[][] = [];
+      (globalThis as unknown as { sent: unknown[][] }).sent = sent;
+      contents.send = (channel: string, ...args: unknown[]) => {
+        sent.push([channel, ...args]);
+        send(channel, ...args);
+      };
+    });
+    const sent = () => app.evaluate(() => (globalThis as unknown as { sent: unknown[][] }).sent);
+    await putCursorAt(app, 147, 221);
+    await expect.poll(sent).toContainEqual(["seien:gaze", { x: 10, y: 10 }]);
+    await putCursorAt(app, 5000, 5000);
+    await expect.poll(sent).toContainEqual(["seien:gaze", null]);
+
+    const performed = async () => (await sent()).filter(([channel]) => channel === "seien:perform");
+    // The head is the upper part of the box.
+    const y = await page.evaluate(() => window.innerHeight * 0.3);
+
+    async function pet(): Promise<void> {
+      for (let stroke = 0; stroke < 7; stroke += 1) {
+        await page.mouse.move(stroke % 2 === 0 ? 120 : 160, y, { steps: 4 });
+        await settled(page);
+      }
+    }
+
+    // With the button down it is a drag.
+    await page.mouse.move(140, y);
+    await settled(page);
+    await page.mouse.down();
+    await pet();
+    await page.mouse.up();
+    expect(await performed()).toEqual([]);
+    await pet();
+    await expect
+      .poll(performed)
+      .toEqual([["seien:perform", { emotion: "relaxed", gesture: "none" }]]);
   } finally {
     await quit(app);
   }

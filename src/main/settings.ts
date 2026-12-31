@@ -78,6 +78,8 @@ export type CoachSettings = {
 export type Settings = {
   /** False when seien should not look for new versions by itself. */
   looksForUpdates?: boolean;
+  /** False when the avatar should not follow the cursor with its eyes, nor react to petting. */
+  lively?: boolean;
   window?: { x: number; y: number };
   avatarPath?: string;
   /** How big the avatar is, in percent; 100 when absent. */
@@ -302,6 +304,10 @@ export function loadSettings(file: string): Settings {
   if (isBubbleSpot(source.bubble)) {
     const { x, y, edge } = source.bubble;
     settings.bubble = { x, y, edge };
+  }
+
+  if (source.lively === false) {
+    settings.lively = false;
   }
 
   if (source.looksForUpdates === false) {

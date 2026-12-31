@@ -1,5 +1,8 @@
 import type { Performance } from "./performance";
 
+/** A place in pixels, from the top left corner. */
+export type Point = { x: number; y: number };
+
 export type SeienApi = {
   /** Bytes of the chosen .vrm, or null when no avatar is chosen. Rejects when the file cannot be read. */
   loadAvatar(): Promise<ArrayBuffer | null>;
@@ -9,6 +12,10 @@ export type SeienApi = {
   onPerform(listener: (performance: Performance) => void): void;
   /** Called with whether the avatar should doze, because the user wants quiet. */
   onDoze(listener: (dozing: boolean) => void): void;
+  /** Called with where the cursor is in the window's own pixels, or null when it has gone. */
+  onGaze(listener: (point: Point | null) => void): void;
+  /** The user petted the avatar's head. */
+  petted(): void;
   /** Whether the pointer is over a pixel of the avatar. */
   setHit(hit: boolean): void;
   /** A drag of the window has started. */

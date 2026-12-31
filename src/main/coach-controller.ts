@@ -136,6 +136,8 @@ export type CoachController = {
   answer(viewId: number, action: BubbleAction): Promise<void>;
   /** Shows that the avatar is listening, next to the open question if there is one. */
   openTalk(): void;
+  /** Whether seien is working along with the user right now. */
+  isTogether(): boolean;
   /** Answers what the user said in the view with this id. */
   talk(viewId: number, text: string): Promise<void>;
   /**
@@ -2401,6 +2403,8 @@ export function createCoachController(options: {
       }, firstAskDelayMs);
       timer = setInterval(() => void tick(), checkEveryMs);
     },
+
+    isTogether: () => togetherUntil !== undefined,
 
     stop() {
       diary.end("seien closed");

@@ -57,6 +57,7 @@ import { type KeyStore, keyState, loadSecrets, saveSecrets } from "./secrets";
 import { createSettingsWindowOpener } from "./settings-window";
 import { createExtensionStore } from "./extension-store";
 import { createPluginHost } from "./plugin-host";
+import { createGaze, gazeEveryMs } from "./gaze";
 import { createExtensionsWindowOpener } from "./extensions-window";
 import { createToolbox, type ServerState } from "./mcp";
 import { coverServers, parseServers, secretValues } from "./mcp-config";
@@ -503,6 +504,28 @@ if (!app.requestSingleInstanceLock()) {
       locale: localeOf(app.getLocale()),
     });
 
+    const lively = () => settings.lively !== false && !win.isDestroyed();
+    const eyes = createGaze({
+      // While they work together, eyes that follow would feel like being watched.
+      allowed: () => !coach?.isTogether(),
+      cursor: () => screen.getCursorScreenPoint(),
+      window: () => win.getBounds(),
+      send: (point) => win.webContents.send("seien:gaze", point),
+    });
+    setInterval(() => {
+      if (lively()) {
+        eyes.look();
+      }
+    }, gazeEveryMs);
+
+    ipcMain.on("seien:petted", (event) => {
+      if (event.sender === win.webContents && lively()) {
+        const performance = { emotion: "relaxed", gesture: "none" } as const;
+        win.webContents.send("seien:perform", performance);
+        log.episode().record("petted", performance);
+      }
+    });
+
     const updater = createUpdater({
       running: { version: app.getVersion(), electron: process.versions.electron },
       directory: join(app.getPath("userData"), "update"),
@@ -531,6 +554,7 @@ if (!app.requestSingleInstanceLock()) {
           strength: coachSettings.strength ?? "normal",
           togetherMinutes: coachSettings.togetherMinutes ?? defaultTogetherMinutes,
           looksForUpdates: settings.looksForUpdates !== false,
+          lively: settings.lively !== false,
           judges: coachSettings.judges !== false,
           sharesApp: coachSettings.sharesApp === true,
           looks: coachSettings.looks === true,
@@ -569,14 +593,15 @@ if (!app.requestSingleInstanceLock()) {
         saveSecrets(secretsFile, after.keys, safeStorage);
 
         try {
-          const { looksForUpdates } = update;
-          saveSettings(settingsFile, { ...settings, looksForUpdates, coach: after.coach });
+          const { looksForUpdates, lively } = update;
+          saveSettings(settingsFile, { ...settings, looksForUpdates, lively, coach: after.coach });
         } catch (error) {
           saveSecrets(secretsFile, before.keys, safeStorage);
           throw error;
         }
 
         settings.looksForUpdates = update.looksForUpdates;
+        settings.lively = update.lively;
         settings.coach = after.coach;
         keys = after.keys;
 

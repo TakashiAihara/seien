@@ -17,6 +17,7 @@ const valid: ConnectionUpdate = {
   strength: "normal",
   togetherMinutes: 25,
   looksForUpdates: true,
+  lively: true,
   judges: true,
   sharesApp: false,
   looks: false,
