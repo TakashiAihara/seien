@@ -18,6 +18,8 @@ export type SeienApi = {
    * that was cut off; only the former can be a click.
    */
   dragEnd(released: boolean): void;
+  /** The user turned the wheel on the avatar to make it bigger (positive) or smaller. */
+  resizeBy(steps: number): void;
   /** The user asked for the menu on the avatar. */
   openMenu(): void;
 };

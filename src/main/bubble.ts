@@ -7,11 +7,13 @@ import {
   maxTalkLength,
 } from "../shared/bubble-api";
 import type { Emotion } from "../shared/performance";
-import { placeBubble } from "./bubble-placement";
+import { type BubbleSpot, placeAtSpot, placeBubble, spotOf } from "./bubble-placement";
 import { loadPage, rendererPreload } from "./pages";
 
 // Wide enough for the bubble's largest width (320) plus the margins that hold the tail.
 const defaultSize = { width: 348, height: 160 };
+/** A press that moves the cursor less than this leaves the bubble where it is. */
+const dragSlop = 4;
 const maxSize = { width: 360, height: 400 };
 
 export type Bubble = {
@@ -34,7 +36,11 @@ export function createBubble(
   on: {
     answer(viewId: number, action: BubbleAction): void;
     talk(viewId: number, text: string): void;
+    /** The user dragged the bubble here. */
+    moved(spot: BubbleSpot): void;
   },
+  /** Where the user wants the bubble, if they ever dragged it. */
+  wantedSpot: () => BubbleSpot | undefined,
 ): Bubble {
   const win = new BrowserWindow({
     ...defaultSize,
@@ -65,14 +71,26 @@ export function createBubble(
   let pending: BubbleView | undefined;
   let mood: Emotion | undefined;
 
+  let drag: { cursorX: number; cursorY: number; x: number; y: number; moved: boolean } | undefined;
+
   function place(): void {
     if (win.isDestroyed() || avatar.isDestroyed()) {
       return;
     }
 
+    if (drag?.moved) {
+      // It stays in the user's hand, also when it has something new to say.
+      const { x, y } = win.getBounds();
+      win.setBounds({ x, y, ...size });
+      return;
+    }
+
     const avatarBounds = avatar.getBounds();
-    const display = screen.getDisplayMatching(avatarBounds);
-    const placed = placeBubble(avatarBounds, size, display.workArea);
+    const { workArea } = screen.getDisplayMatching(avatarBounds);
+    const spot = wantedSpot();
+    const placed = spot
+      ? placeAtSpot(avatarBounds, size, workArea, spot)
+      : placeBubble(avatarBounds, size, workArea);
     win.setBounds({ x: placed.x, y: placed.y, ...size });
     win.webContents.send("seien:bubble-tail", placed.tail);
   }
@@ -96,6 +114,43 @@ export function createBubble(
 
     if (words !== "") {
       on.talk(viewId, words);
+    }
+  }
+
+  function onDragStart(event: Electron.IpcMainEvent): void {
+    if (isFromBubble(event)) {
+      const cursor = screen.getCursorScreenPoint();
+      const { x, y } = win.getBounds();
+      drag = { cursorX: cursor.x, cursorY: cursor.y, x, y, moved: false };
+    }
+  }
+
+  function onDragMove(event: Electron.IpcMainEvent): void {
+    if (!isFromBubble(event) || !drag) {
+      return;
+    }
+
+    const cursor = screen.getCursorScreenPoint();
+    const x = cursor.x - drag.cursorX;
+    const y = cursor.y - drag.cursorY;
+    drag.moved ||= Math.hypot(x, y) >= dragSlop;
+
+    if (drag.moved) {
+      win.setBounds({ x: drag.x + x, y: drag.y + y, ...size });
+    }
+  }
+
+  function onDragEnd(event: Electron.IpcMainEvent): void {
+    if (!isFromBubble(event) || !drag) {
+      return;
+    }
+
+    const { moved } = drag;
+    drag = undefined;
+
+    if (moved && !avatar.isDestroyed()) {
+      on.moved(spotOf(avatar.getBounds(), win.getBounds()));
+      place();
     }
   }
 
@@ -128,6 +183,9 @@ export function createBubble(
   ipcMain.on("seien:bubble-answer", onAnswerMessage);
   ipcMain.on("seien:bubble-talk", onTalkMessage);
   ipcMain.on("seien:bubble-resize", onResize);
+  ipcMain.on("seien:bubble-drag-start", onDragStart);
+  ipcMain.on("seien:bubble-drag-move", onDragMove);
+  ipcMain.on("seien:bubble-drag-end", onDragEnd);
 
   win.webContents.once("did-finish-load", () => {
     ready = true;
@@ -146,14 +204,19 @@ export function createBubble(
     ipcMain.off("seien:bubble-answer", onAnswerMessage);
     ipcMain.off("seien:bubble-talk", onTalkMessage);
     ipcMain.off("seien:bubble-resize", onResize);
+    ipcMain.off("seien:bubble-drag-start", onDragStart);
+    ipcMain.off("seien:bubble-drag-move", onDragMove);
+    ipcMain.off("seien:bubble-drag-end", onDragEnd);
     clearTimeout(hideTimer);
 
     if (!avatar.isDestroyed()) {
       avatar.off("move", place);
+      avatar.off("resize", place);
     }
   });
 
   avatar.on("move", place);
+  avatar.on("resize", place);
   loadPage(win, "bubble");
 
   function hide(): void {
@@ -162,6 +225,7 @@ export function createBubble(
     wanted = false;
     focusWanted = false;
     pending = undefined;
+    drag = undefined;
 
     if (!win.isDestroyed()) {
       win.hide();

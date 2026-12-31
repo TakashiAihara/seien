@@ -379,6 +379,7 @@ test("exposes only its own functions to the page and ignores malformed requests"
       "onAvatarChanged",
       "onPerform",
       "openMenu",
+      "resizeBy",
       "setHit",
     ]);
 
@@ -563,5 +564,49 @@ test("asks for the menu on a right click on the avatar only", async ({}, testInf
     await expect.poll(requests).toEqual(["seien:open-menu"]);
   } finally {
     await quit(app);
+  }
+});
+
+test("resizes the avatar on its feet, from the menu and with the wheel, and keeps the size", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, {
+    window: { x: 300, y: 20 },
+    avatarPath: writeAvatar(testInfo.outputPath("box.vrm")),
+  });
+  const first = await shownAvatar(userData);
+  const bounds = (app: ElectronApplication) =>
+    app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith("/index.html"),
+      );
+      return win?.getBounds();
+    });
+
+  try {
+    await first.app.evaluate(({ app }) => {
+      (app as NodeJS.EventEmitter).emit("seien:resize-avatar", 50);
+    });
+    await expect.poll(() => bounds(first.app)).toEqual({ x: 400, y: 380, width: 200, height: 360 });
+
+    // The avatar still fills the window, so its middle is a hit.
+    await first.page.mouse.move(70, 150);
+    await expect.poll(first.lastIgnoreCall).toEqual(onAvatar);
+    await first.page.mouse.wheel(0, -100);
+    await settled(first.page);
+    expect((await bounds(first.app))?.width).toBe(200);
+    await first.page.keyboard.down("Control");
+    await first.page.mouse.wheel(0, -100);
+    await first.page.keyboard.up("Control");
+    await expect.poll(() => bounds(first.app)).toEqual({ x: 380, y: 308, width: 240, height: 432 });
+  } finally {
+    await quit(first.app);
+  }
+
+  const second = await launch(userData);
+
+  try {
+    await expect.poll(() => bounds(second)).toEqual({ x: 380, y: 308, width: 240, height: 432 });
+  } finally {
+    await quit(second);
   }
 });

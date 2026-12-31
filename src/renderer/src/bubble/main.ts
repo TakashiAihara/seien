@@ -129,6 +129,41 @@ close.addEventListener("click", () => {
   }
 });
 
+/** Whether a press here is meant for something in the bubble, and not for the bubble itself. */
+function isControl(event: PointerEvent): boolean {
+  const target = event.target as Element;
+
+  return (
+    target.closest("button, input") !== null ||
+    // The scroll bar of a long text.
+    (target === text && event.offsetX >= text.clientWidth)
+  );
+}
+
+let dragPointerId: number | undefined;
+
+bubble.addEventListener("pointerdown", (event) => {
+  if (event.button === 0 && dragPointerId === undefined && !isControl(event)) {
+    dragPointerId = event.pointerId;
+    bubble.setPointerCapture(event.pointerId);
+    window.seienBubble.dragStart();
+  }
+});
+
+bubble.addEventListener("pointermove", (event) => {
+  if (event.pointerId === dragPointerId) {
+    window.seienBubble.dragMove();
+  }
+});
+
+// Follows a let-go button as well as a drag that was cut off.
+bubble.addEventListener("lostpointercapture", (event) => {
+  if (event.pointerId === dragPointerId) {
+    dragPointerId = undefined;
+    window.seienBubble.dragEnd();
+  }
+});
+
 window.addEventListener("focus", focusField);
 window.addEventListener("keydown", (event) => {
   // Escape during Japanese input belongs to the input method.

@@ -36,6 +36,18 @@ const api: BubbleApi & { onTail(listener: (tail: Tail) => void): void } = {
     ipcRenderer.send("seien:bubble-talk", viewId, text);
   },
 
+  dragStart: () => {
+    ipcRenderer.send("seien:bubble-drag-start");
+  },
+
+  dragMove: () => {
+    ipcRenderer.send("seien:bubble-drag-move");
+  },
+
+  dragEnd: () => {
+    ipcRenderer.send("seien:bubble-drag-end");
+  },
+
   resize: (width, height) => {
     ipcRenderer.send("seien:bubble-resize", width, height);
   },

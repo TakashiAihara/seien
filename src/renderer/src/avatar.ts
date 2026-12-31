@@ -71,6 +71,8 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    // Setting the size clears the canvas; without this the avatar flickers while it is resized.
+    renderer.render(scene, camera);
     needsReCheck = true;
   }
 
@@ -260,6 +262,34 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
   canvas.addEventListener("lostpointercapture", endDrag);
+
+  /** How far the wheel was turned since the last step, in pixels; a notch of a mouse is about 100. */
+  let turned = 0;
+
+  canvas.addEventListener(
+    "wheel",
+    (event) => {
+      if (!event.ctrlKey) {
+        return;
+      }
+
+      // Ctrl and the wheel would zoom the page.
+      event.preventDefault();
+
+      if (!hit) {
+        return;
+      }
+
+      turned -= event.deltaY;
+      const steps = Math.trunc(turned / 50);
+      turned -= steps * 50;
+
+      if (steps !== 0) {
+        window.seien.resizeBy(steps);
+      }
+    },
+    { passive: false },
+  );
 
   canvas.addEventListener("contextmenu", (event) => {
     event.preventDefault();

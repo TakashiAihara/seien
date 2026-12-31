@@ -29,6 +29,10 @@ export type BubbleApi = {
   answer(viewId: number, action: BubbleAction): void;
   /** The user said something in the view's field. */
   talk(viewId: number, text: string): void;
+  /** The user grabbed the bubble; it follows the cursor until `dragEnd`. */
+  dragStart(): void;
+  dragMove(): void;
+  dragEnd(): void;
   /** The bubble's content needs this many CSS pixels. */
   resize(width: number, height: number): void;
 };

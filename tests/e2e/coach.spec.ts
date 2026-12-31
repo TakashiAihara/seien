@@ -481,6 +481,90 @@ test("remembers across a restart, and lets the user edit what it remembers", asy
   }
 });
 
+test("lets the user drag the bubble, and keeps it there next to the avatar", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const { app } = await start(userData);
+
+  try {
+    const place = () =>
+      app.evaluate(({ BrowserWindow }) => {
+        const at = (page: string) =>
+          BrowserWindow.getAllWindows()
+            .find((w) => w.webContents.getURL().endsWith(page))!
+            .getBounds();
+        const [avatar, bubble] = [at("/index.html"), at("/bubble.html")];
+        return { x: bubble.x - avatar.x, y: bubble.y - avatar.y };
+      });
+    const putCursorAt = (x: number, y: number) =>
+      app.evaluate(
+        ({ screen }, point) => {
+          const seen = globalThis as unknown as { cursorRead: boolean };
+          seen.cursorRead = false;
+          screen.getCursorScreenPoint = () => {
+            seen.cursorRead = true;
+            return point;
+          };
+        },
+        { x, y },
+      );
+    // The main process looks at the cursor when it hears of the press, which is after the press.
+    const dragStarted = () =>
+      expect
+        .poll(() =>
+          app.evaluate(() => (globalThis as unknown as { cursorRead: boolean }).cursorRead),
+        )
+        .toBe(true);
+    const moveAvatar = (x: number, y: number) =>
+      app.evaluate(
+        ({ BrowserWindow }, to) =>
+          BrowserWindow.getAllWindows()
+            .find((w) => w.webContents.getURL().endsWith("/index.html"))!
+            .setPosition(to.x, to.y),
+        { x, y },
+      );
+
+    await moveAvatar(400, 100);
+    await app.evaluate(({ app }) => app.emit("seien:talk"));
+    const bubble = await pageAt(app, "bubble");
+    await expect.poll(() => isBubbleVisible(app)).toBe(true);
+    const text = bubble.locator("#text");
+    const before = await place();
+
+    await putCursorAt(500, 500);
+    await text.hover();
+    await bubble.mouse.down();
+    await dragStarted();
+    await putCursorAt(400, 700);
+    await bubble.mouse.move(60, 40);
+    const dragged = { x: before.x - 100, y: before.y + 200 };
+    await expect.poll(place).toEqual(dragged);
+    await bubble.mouse.up();
+    await expect(bubble.locator("#bubble")).toHaveAttribute("data-tail", "right");
+    await expect.poll(place).toEqual(dragged);
+
+    await moveAvatar(450, 60);
+    await expect.poll(place).toEqual(dragged);
+    await expect
+      .poll(() => JSON.parse(readFileSync(join(userData, "settings.json"), "utf8")).bubble)
+      .toMatchObject({ edge: "top" });
+
+    // A press on a button is not a drag.
+    await putCursorAt(500, 500);
+    await bubble.getByRole("button", { name: "閉じる" }).hover();
+    await bubble.mouse.down();
+    await putCursorAt(600, 600);
+    await bubble.mouse.move(62, 42);
+    await bubble.mouse.up();
+    expect(await place()).toEqual(dragged);
+
+    await app.evaluate(({ app }) => (app as NodeJS.EventEmitter).emit("seien:reset-bubble"));
+    await expect(bubble.locator("#bubble")).not.toHaveAttribute("data-tail", "right");
+  } finally {
+    await quit(app);
+  }
+});
+
 test("opens the log folder from the tray menu's event", async ({}, testInfo) => {
   const userData = testInfo.outputPath("user-data");
   seed(userData, undefined);

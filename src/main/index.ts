@@ -15,6 +15,14 @@ import {
 
 import type { ConnectionForm, ConnectionUpdate } from "../shared/settings-api";
 import { createActivityLog, createDailyFiles } from "./activity-log";
+import {
+  avatarPercents,
+  fitPercent,
+  isAvatarPercent,
+  percentStep,
+  resizeAtFeet,
+  sizeAt,
+} from "./avatar-size";
 import { type Bubble, createBubble } from "./bubble";
 import { localeOf } from "./coach";
 import {
@@ -34,9 +42,6 @@ import { loadSettings, saveSettings, type Settings } from "./settings";
 
 // A Tray is garbage collected unless a reference outlives the creating function.
 let tray: Tray | undefined;
-
-// Taller than the avatar so that raised arms stay inside the window.
-const windowSize = { width: 400, height: 720 };
 
 /** The most the activity log may take on disk; an ask with Claude's answer is a few kilobytes. */
 const maxLogBytes = 200 * 1024 * 1024;
@@ -64,6 +69,7 @@ function setHit(win: BrowserWindow, hit: boolean): void {
 
 function createWindow(settingsFile: string) {
   const settings = loadSettings(settingsFile);
+  const windowSize = sizeAt(settings.avatarPercent ?? 100);
   const options: BrowserWindowConstructorOptions = {
     ...windowSize,
     frame: false,
@@ -181,11 +187,27 @@ function createWindow(settingsFile: string) {
     }
   });
 
+  /** Makes the avatar this big, or as big as the screen allows, on the spot where it stands. */
+  function resizeAvatar(percent: number): void {
+    const bounds = win.getBounds();
+    const fitting = fitPercent(percent, screen.getDisplayMatching(bounds).workArea);
+
+    if (fitting === (settings.avatarPercent ?? 100)) {
+      return;
+    }
+
+    settings.avatarPercent = fitting;
+    // A drag remembers where the window was at its old size.
+    drag = undefined;
+    win.setBounds(resizeAtFeet(bounds, fitting));
+    saveWindowPosition();
+  }
+
   win.on("close", saveWindowPosition);
 
   loadPage(win, "index");
 
-  return { win, settings };
+  return { win, settings, resizeAvatar };
 }
 
 async function chooseAvatar(
@@ -227,6 +249,21 @@ function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings
       label: "Choose avatar (.vrm)…",
       click: () => void chooseAvatar(win, settingsFile, settings),
     },
+    {
+      label: "Avatar size",
+      submenu: avatarPercents.map((percent) => ({
+        label: `${percent}%`,
+        // Not a radio button: one of those is always on, but the wheel also sets sizes in between.
+        type: "checkbox" as const,
+        checked: percent === (settings.avatarPercent ?? 100),
+        click: () => app.emit("seien:resize-avatar", percent),
+      })),
+    },
+    {
+      label: "Reset bubble position",
+      enabled: settings.bubble !== undefined,
+      click: () => app.emit("seien:reset-bubble"),
+    },
     { label: "Settings…", click: () => app.emit("seien:open-settings") },
     { label: "Open log folder", click: () => app.emit("seien:open-logs") },
     { type: "separator" },
@@ -266,7 +303,7 @@ if (!app.requestSingleInstanceLock()) {
     const secretsFile = join(app.getPath("userData"), "secrets.json");
     const logDirectory = join(app.getPath("userData"), "activity");
     const mainWindow = createWindow(settingsFile);
-    const { win, settings } = mainWindow;
+    const { win, settings, resizeAvatar } = mainWindow;
     let keys: KeyStore = loadSecrets(secretsFile, safeStorage);
     let bubble: Bubble | undefined;
     let coach: CoachController | undefined;
@@ -279,10 +316,19 @@ if (!app.requestSingleInstanceLock()) {
 
     const bubbleFor = (): Bubble => {
       if (!bubble || bubble.isDestroyed()) {
-        bubble = createBubble(win, {
-          answer: (viewId, action) => void coach?.answer(viewId, action),
-          talk: (viewId, text) => void coach?.talk(viewId, text),
-        });
+        bubble = createBubble(
+          win,
+          {
+            answer: (viewId, action) => void coach?.answer(viewId, action),
+            talk: (viewId, text) => void coach?.talk(viewId, text),
+            moved(spot) {
+              settings.bubble = spot;
+              persistSettings(settingsFile, settings);
+              updateMenu();
+            },
+          },
+          () => settings.bubble,
+        );
       }
 
       return bubble;
@@ -374,7 +420,35 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     win.on("closed", () => coach?.stop());
-    const menu = createMenu(win, settingsFile, settings);
+    let menu = createMenu(win, settingsFile, settings);
+
+    /** Menus do not change once they are built, so what they show needs a new one. */
+    function updateMenu(): void {
+      menu = createMenu(win, settingsFile, settings);
+      tray?.setContextMenu(menu);
+    }
+
+    function changeAvatarSize(percent: number): void {
+      resizeAvatar(percent);
+      updateMenu();
+    }
+
+    appEvents.on("seien:resize-avatar", (percent: unknown) => {
+      if (isAvatarPercent(percent)) {
+        changeAvatarSize(percent);
+      }
+    });
+    ipcMain.on("seien:resize-by", (event, steps: unknown) => {
+      if (event.sender === win.webContents && Number.isInteger(steps)) {
+        changeAvatarSize((settings.avatarPercent ?? 100) + (steps as number) * percentStep);
+      }
+    });
+    appEvents.on("seien:reset-bubble", () => {
+      delete settings.bubble;
+      persistSettings(settingsFile, settings);
+      updateMenu();
+      bubble?.follow();
+    });
     appEvents.on("seien:open-menu", () => menu.popup({ window: win }));
     createTray(menu);
     coach.start();

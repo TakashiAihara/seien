@@ -34,6 +34,10 @@ const api: SeienApi = {
     ipcRenderer.send("seien:drag-end", released);
   },
 
+  resizeBy: (steps) => {
+    ipcRenderer.send("seien:resize-by", steps);
+  },
+
   openMenu: () => {
     ipcRenderer.send("seien:open-menu");
   },

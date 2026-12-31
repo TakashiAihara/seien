@@ -6,6 +6,9 @@ A desktop avatar that asks you to do your tasks and cheers you on
 
 - Start seien, then choose `Choose avatar (.vrm)…` from the tray menu.
 - Drag the avatar to move it; the window is click-through outside the avatar.
+- Resize the avatar from `Avatar size` in the menu, or by turning the wheel on it while you hold Ctrl.
+- Drag the speech bubble to where you want it next to the avatar; `Reset bubble position` in the menu
+  puts it back above the head.
 - Click the avatar to talk to it; press Enter to send and Escape to close. This needs an Anthropic API
   key but no kaneo. It remembers what you said until you quit, and knows the titles, priorities and
   due dates of your open tasks when kaneo is connected.

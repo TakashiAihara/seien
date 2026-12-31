@@ -42,3 +42,51 @@ export function placeBubble(
     tail: "right",
   };
 }
+
+/**
+ * Where the user put the bubble: the middle of one of its edges, seen from the avatar window's top
+ * left corner in shares of that window's size. So the bubble keeps its place when the avatar moves or
+ * changes its size, and grows away from the avatar when it has more to say.
+ */
+export type BubbleSpot = { x: number; y: number; edge: "top" | "bottom" };
+
+export function isBubbleSpot(value: unknown): value is BubbleSpot {
+  const spot = value as Partial<BubbleSpot> | null | undefined;
+
+  return (
+    typeof spot === "object" &&
+    spot !== null &&
+    Number.isFinite(spot.x) &&
+    Number.isFinite(spot.y) &&
+    (spot.edge === "top" || spot.edge === "bottom")
+  );
+}
+
+/** The spot of a bubble that the user let go of here. */
+export function spotOf(avatar: Rect, bubble: Rect): BubbleSpot {
+  const aboveHead = bubble.y + bubble.height / 2 < avatar.y + avatar.height * headTop;
+
+  return {
+    x: (bubble.x + bubble.width / 2 - avatar.x) / avatar.width,
+    y: (bubble.y + (aboveHead ? bubble.height : 0) - avatar.y) / avatar.height,
+    edge: aboveHead ? "bottom" : "top",
+  };
+}
+
+/** Places the bubble where the user put it, or as near as the screen allows. */
+export function placeAtSpot(
+  avatar: Rect,
+  bubble: { width: number; height: number },
+  workArea: Rect,
+  spot: BubbleSpot,
+): { x: number; y: number; tail: Tail } {
+  const x = avatar.x + avatar.width * spot.x - bubble.width / 2;
+  const y = avatar.y + avatar.height * spot.y - (spot.edge === "bottom" ? bubble.height : 0);
+  const side = spot.x < 0.5 ? "right" : "left";
+
+  return {
+    x: clamp(Math.round(x), workArea.x, workArea.x + workArea.width - bubble.width),
+    y: clamp(Math.round(y), workArea.y, workArea.y + workArea.height - bubble.height),
+    tail: spot.edge === "bottom" ? "bottom" : side,
+  };
+}

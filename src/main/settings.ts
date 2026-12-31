@@ -1,6 +1,9 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
+import { isAvatarPercent } from "./avatar-size";
+import { type BubbleSpot, isBubbleSpot } from "./bubble-placement";
+
 /** Where seien finds tasks and which models it asks. Keys live in the secrets file, never here. */
 export type CoachSettings = {
   kaneo?: { url: string; projectId: string };
@@ -22,6 +25,10 @@ export type CoachSettings = {
 export type Settings = {
   window?: { x: number; y: number };
   avatarPath?: string;
+  /** How big the avatar is, in percent; 100 when absent. */
+  avatarPercent?: number;
+  /** Where the user dragged the speech bubble; placed automatically when absent. */
+  bubble?: BubbleSpot;
   coach?: CoachSettings;
 };
 
@@ -118,7 +125,7 @@ export function loadSettings(file: string): Settings {
     return {};
   }
 
-  const source = parsed as { window?: unknown; avatarPath?: unknown; coach?: unknown };
+  const source = parsed as Record<keyof Settings, unknown>;
   const settings: Settings = {};
 
   if (typeof source.window === "object" && source.window !== null) {
@@ -136,6 +143,15 @@ export function loadSettings(file: string): Settings {
 
   if (typeof source.avatarPath === "string" && source.avatarPath.length > 0) {
     settings.avatarPath = source.avatarPath;
+  }
+
+  if (isAvatarPercent(source.avatarPercent)) {
+    settings.avatarPercent = source.avatarPercent;
+  }
+
+  if (isBubbleSpot(source.bubble)) {
+    const { x, y, edge } = source.bubble;
+    settings.bubble = { x, y, edge };
   }
 
   const coach = loadCoach(source.coach);

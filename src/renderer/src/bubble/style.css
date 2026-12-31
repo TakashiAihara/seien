@@ -47,6 +47,7 @@ body {
   max-height: 372px;
   padding: 14px 18px;
   color: var(--ink);
+  cursor: grab;
   font:
     15px/1.65 "Hiragino Maru Gothic ProN",
     "UD Digi Kyokasho NP",
@@ -88,6 +89,10 @@ body {
   --paper: #fcfcff;
   --shade: #e2e7f4;
   --accent: #52618b;
+}
+
+#bubble:active {
+  cursor: grabbing;
 }
 
 #bubble[hidden] {
@@ -203,6 +208,7 @@ body {
   font: inherit;
   font-size: 14px;
   color: var(--ink);
+  cursor: text;
   background: none;
   border: none;
   outline: none;
