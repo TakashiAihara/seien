@@ -12,7 +12,6 @@ import {
   laterChoices,
   type Locale,
   pickTask,
-  snoozeMinutes,
   wordsFor,
 } from "./coach";
 import { createConversation } from "./conversation";
@@ -28,6 +27,7 @@ import {
 import { soundsUnsafe } from "./care";
 import { type Deeds, defaultDiaryAt, type Diary, diaryDay, isPast, nextDayStart } from "./diary";
 import { createDiaryTalk } from "./diary-talk";
+import { asksPerDay, goesWell, laterMinutes, type Pace, paceOf } from "./pace";
 import { inCall, inQuietHours, pausedUntil } from "./quiet";
 import type { Foreground } from "./foreground";
 import { type History, summarize } from "./history";
@@ -84,7 +84,7 @@ const moreMinutes = 15;
 /** How soon after start the first ask comes. */
 const firstAskDelayMs = 15_000;
 const checkEveryMs = 60_000;
-/** Right after an ask, the decision model is not even consulted about the next one. */
+/** Right after an ask, nothing else comes up by itself. */
 const quietAfterAskMs = 5 * 60_000;
 /** Someone who touched the keyboard or the mouse within this time is in the middle of something. */
 const workingWithinSeconds = 2 * 60;
@@ -948,12 +948,13 @@ export function createCoachController(options: {
       }
     }, choiceEndsAfterMs);
     deferred = { question: asked, times, timer };
-    say(episode, words.later, [
+    const line = words.later(laterMinutes(options.settings.coach?.strength) / 60);
+    say(episode, line, [
       ...times.map(({ action, at }) => ({ action, label: words.laterChoice[action](clock(at)) })),
       ...closeOnly(),
     ]);
 
-    return { event: "later", task, line: words.later };
+    return { event: "later", task, line };
   }
 
   /** Ends the choice of a time, and tells kaneo until when the task is put off. */
@@ -1030,7 +1031,10 @@ export function createCoachController(options: {
 
         await tasks.complete(task);
       } else {
-        snooze(task, new Date(Date.now() + snoozeMinutes * 60_000));
+        snooze(
+          task,
+          new Date(Date.now() + laterMinutes(options.settings.coach?.strength) * 60_000),
+        );
       }
     } catch (error) {
       console.warn("Failed to record the answer", error);
@@ -1528,6 +1532,31 @@ export function createCoachController(options: {
     return reason !== undefined;
   }
 
+  function pace(now: Date): Pace {
+    const coach = options.settings.coach;
+    const finished = options.tasks.all().flatMap(({ doneAt }) => (doneAt ? [doneAt] : []));
+
+    return paceOf({
+      strength: coach?.strength,
+      minutes: coach?.intervalMinutes ?? defaultIntervalMinutes,
+      goesWell: goesWell(options.history.entries(), finished, now),
+    });
+  }
+
+  /** Whether seien asked by itself as often as it may today. */
+  function askedEnough(now: Date): boolean {
+    const { asked, strength } = options.settings.coach ?? {};
+
+    return asked?.day === diaryDay(now) && asked.times >= asksPerDay(strength);
+  }
+
+  function countAsk(now: Date): void {
+    const coach = (options.settings.coach ??= {});
+    const day = diaryDay(now);
+    coach.asked = { day, times: coach.asked?.day === day ? coach.asked.times + 1 : 1 };
+    saveQuietly();
+  }
+
   /** Whether it is time to offer to write the diary: once a day, after the time the user set. */
   function diaryDue(now: Date): boolean {
     const coach = options.settings.coach;
@@ -1558,12 +1587,15 @@ export function createCoachController(options: {
     }
 
     const model = judgeOf();
-    const minutes = options.settings.coach?.intervalMinutes ?? defaultIntervalMinutes;
+    const { minutes, soonest, insists } = pace(new Date());
     const sinceLastAsk = Date.now() - Math.max(lastAskAt, quietAt);
     const due = sinceLastAsk >= minutes * 60_000;
 
     const promised = promiseDue(Date.now());
-    const mayAsk = promised || (model ? sinceLastAsk >= quietAfterAskMs : due);
+    const mayAsk =
+      promised ||
+      (!askedEnough(new Date()) &&
+        (model ? sinceLastAsk >= Math.min(soonest, minutes) * 60_000 : due));
     const mayCheer = cheerDue(present, minutes);
 
     if (togetherUntil !== undefined && question) {
@@ -1608,6 +1640,7 @@ export function createCoachController(options: {
     }
 
     const started = generation;
+    const openBefore = question;
     const askedAt = lastAskAt;
     judging = true;
 
@@ -1618,8 +1651,8 @@ export function createCoachController(options: {
         return;
       }
 
-      // However the model judges, a user who is there hears from seien after twice the usual time.
-      const overdue = sinceLastAsk >= 2 * minutes * 60_000 && present.presentMinutes >= 10;
+      // However the model judges, a user who is there hears from seien after a while.
+      const overdue = sinceLastAsk >= insists * 60_000 && present.presentMinutes >= 10;
       const verdict = !mayAsk
         ? "wait"
         : promised
@@ -1635,6 +1668,11 @@ export function createCoachController(options: {
 
       if (verdict === "ask" || (verdict === "unknown" && due)) {
         await askNow(promised ? "promised" : verdict === "ask" ? "judged" : "timer");
+
+        // A time the user chose themselves is not seien's own doing.
+        if (!promised && question && question !== openBefore) {
+          countAsk(new Date());
+        }
       }
 
       // Also after an ask that found no task.
@@ -1945,6 +1983,7 @@ export function createCoachController(options: {
 
         if (action === "start") {
           learnFrom(answered, "start");
+          options.history.add("start");
           options.deeds.add("start", answered.task.title);
         }
 
@@ -2124,10 +2163,18 @@ export function createCoachController(options: {
       firstTimer = setTimeout(async () => {
         // The user may have asked from the tray or connected kaneo in the meantime.
         const mayAsk = () =>
-          lastAskAt === 0 && !hushed() && !options.bubbleVisible() && !options.presence().away;
+          lastAskAt === 0 &&
+          !hushed() &&
+          !askedEnough(new Date()) &&
+          !options.bubbleVisible() &&
+          !options.presence().away;
 
         if (mayAsk() && !covered(await options.foreground()) && mayAsk()) {
           await askNow("timer");
+
+          if (question) {
+            countAsk(new Date());
+          }
         }
       }, firstAskDelayMs);
       timer = setInterval(() => void tick(), checkEveryMs);

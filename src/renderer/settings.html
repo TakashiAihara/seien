@@ -101,9 +101,22 @@
       <fieldset>
         <legend>Asking</legend>
         <label
-          >Ask every (minutes)
+          >Usually ask every (minutes)
           <input name="intervalMinutes" type="number" min="1" max="1440" step="1"
         /></label>
+        <label
+          >How much to ask
+          <select name="strength">
+            <option value="gentle">Gently: half as often, at most 4 times a day</option>
+            <option value="normal">Normally</option>
+            <option value="persistent">Persistently: twice as often</option>
+          </select>
+        </label>
+        <p class="note">
+          This changes how often seien asks and how soon it comes back after Later (4 hours, 2 hours
+          or 1 hour), never how it speaks to you. When you are getting things done, it asks half as
+          often by itself, unless you chose Persistently.
+        </p>
         <label
           >After Start, work along quietly for (minutes)
           <input name="togetherMinutes" type="number" min="1" max="240" step="1"

@@ -527,6 +527,7 @@ if (!app.requestSingleInstanceLock()) {
           deciderUrl: coachSettings.decider?.url ?? defaultDeciderUrl,
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,
+          strength: coachSettings.strength ?? "normal",
           togetherMinutes: coachSettings.togetherMinutes ?? defaultTogetherMinutes,
           looksForUpdates: settings.looksForUpdates !== false,
           judges: coachSettings.judges !== false,
@@ -591,6 +592,7 @@ if (!app.requestSingleInstanceLock()) {
           startSmall: _startSmall,
           quietUntil: _quietUntil,
           pausedUntil: _pausedUntil,
+          asked: _asked,
           ...connections
         } = after.coach;
         log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });

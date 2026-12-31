@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 
 import type { ConnectionForm, ConnectionUpdate, SaveResult } from "../shared/settings-api";
+import { isStrength } from "./pace";
 import { loadPage, rendererPreload } from "./pages";
 import { validateUpdate } from "./settings-validate";
 
@@ -33,6 +34,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.deciderUrl === "string" &&
     typeof v.deciderModel === "string" &&
     typeof v.intervalMinutes === "number" &&
+    isStrength(v.strength) &&
     typeof v.togetherMinutes === "number" &&
     typeof v.looksForUpdates === "boolean" &&
     typeof v.judges === "boolean" &&

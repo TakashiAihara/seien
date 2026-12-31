@@ -1,3 +1,4 @@
+import type { ConnectionUpdate } from "../../../shared/settings-api";
 import {
   type ConnectionForm,
   type KeyState,
@@ -12,6 +13,7 @@ const instructions = form.elements.namedItem("instructions") as HTMLTextAreaElem
 
 const llmApi = form.elements.namedItem("llmApi") as HTMLSelectElement;
 const looksAt = form.elements.namedItem("looksAt") as HTMLTextAreaElement;
+const strength = form.elements.namedItem("strength") as HTMLSelectElement;
 const notCalls = form.elements.namedItem("notCalls") as HTMLTextAreaElement;
 const seenCalls = document.getElementById("seenCalls") as HTMLParagraphElement;
 const seenApps = document.getElementById("seenApps") as HTMLParagraphElement;
@@ -58,6 +60,7 @@ function render(current: ConnectionForm): void {
   field("deciderUrl").value = current.deciderUrl;
   field("deciderModel").value = current.deciderModel;
   field("intervalMinutes").value = String(current.intervalMinutes);
+  strength.value = current.strength;
   field("quietFrom").value = current.quietFrom;
   field("quietTo").value = current.quietTo;
   field("togetherMinutes").value = String(current.togetherMinutes);
@@ -124,6 +127,7 @@ form.addEventListener("submit", (event) => {
       deciderUrl: field("deciderUrl").value,
       deciderModel: field("deciderModel").value,
       intervalMinutes: Number(field("intervalMinutes").value),
+      strength: strength.value as ConnectionUpdate["strength"],
       quietFrom: field("quietFrom").value,
       quietTo: field("quietTo").value,
       togetherMinutes: Number(field("togetherMinutes").value),

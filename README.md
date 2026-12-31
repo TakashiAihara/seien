@@ -30,7 +30,10 @@ A desktop avatar that asks you to do your tasks and cheers you on
   - `Later` (あとで) puts the task off and lets you choose until when: in an hour, today, or in the
     morning. At that time seien asks for it first, once you are there. Without a choice it is two hours.
     kaneo gets a comment with the time.
-- It asks again on the interval you set (60 minutes by default), or now with `Ask for a task now`.
+- It asks again on the interval you set (60 minutes by default), or now with `Ask for a task now`. Choose in
+  the settings whether it asks gently (half as often, at most 4 times a day), normally or persistently (twice
+  as often). That changes how often, never how it speaks to you. While you are getting things done, it steps
+  back by itself.
   With a decision model, the model looks at the moment once a minute and may ask sooner, or wait for
   up to twice that long. It is told the task, how long you have been at the computer, and when you
   answered before. Switch this off in the settings.

@@ -1,6 +1,6 @@
 import { readJsonFile, writeJsonFile } from "./json-file";
 
-const kinds = ["asked", "done", "later"] as const;
+const kinds = ["asked", "done", "later", "start"] as const;
 export type HistoryKind = (typeof kinds)[number];
 export type HistoryEntry = { at: string; kind: HistoryKind };
 
@@ -71,7 +71,7 @@ export function summarize(entries: readonly HistoryEntry[], now: Date): HistoryS
   const minutesAgo = (entry: HistoryEntry) =>
     Math.max(0, Math.round((now.getTime() - Date.parse(entry.at)) / 60_000));
   const lastAsk = entries.findLast((entry) => entry.kind === "asked");
-  const answers = entries.filter((entry) => entry.kind !== "asked");
+  const answers = entries.filter(({ kind }) => kind === "done" || kind === "later");
   const minuteOfDay = (date: Date) => date.getHours() * 60 + date.getMinutes();
   const near = answers.filter((entry) => {
     const apart = Math.abs(minuteOfDay(new Date(entry.at)) - minuteOfDay(now));

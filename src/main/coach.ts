@@ -29,9 +29,6 @@ const priorityRank: Record<CoachTask["priority"], number> = {
   none: 4,
 };
 
-/** How long a task the user put off stays out of the asks. */
-export const snoozeMinutes = 120;
-
 export function localeOf(appLocale: string): Locale {
   return appLocale.toLowerCase().startsWith("ja") ? "ja" : "en";
 }
@@ -129,7 +126,8 @@ const words = {
   ja: {
     ask: (title: string) => `「${title}」、いまやってみませんか？あなたならできます！`,
     done: "やりましたね！本当にすごいです。この調子でいきましょう！",
-    later: "わかりました。いつ声をかけましょう？選ばなければ 2 時間後にしますね。",
+    later: (hours: number) =>
+      `わかりました。いつ声をかけましょう？選ばなければ ${hours} 時間後にしますね。`,
     promised: (at: string) => `では、${at} にまた声をかけますね。`,
     laterChoice: {
       "in-an-hour": () => "1 時間後",
@@ -267,7 +265,8 @@ const words = {
   en: {
     ask: (title: string) => `How about "${title}" right now? You've got this!`,
     done: "You did it! That's great. Keep it going!",
-    later: "Got it. When should I ask again? If you don't pick, I'll ask in 2 hours.",
+    later: (hours: number) =>
+      `Got it. When should I ask again? If you don't pick, I'll ask in ${hours === 1 ? "an hour" : `${hours} hours`}.`,
     promised: (at: string) => `OK, I'll ask again on ${at}.`,
     laterChoice: {
       "in-an-hour": () => "In an hour",

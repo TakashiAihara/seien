@@ -19,6 +19,8 @@ export type ConnectionForm = {
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
+  /** How much seien asks. */
+  strength: "gentle" | "normal" | "persistent";
   /** Whether seien looks for a new version once a day. */
   looksForUpdates: boolean;
   /** How long the avatar works along before it asks how it is going. */
@@ -70,6 +72,8 @@ export type ConnectionUpdate = {
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
+  /** How much seien asks. */
+  strength: "gentle" | "normal" | "persistent";
   /** Whether seien looks for a new version once a day. */
   looksForUpdates: boolean;
   /** How long the avatar works along before it asks how it is going. */

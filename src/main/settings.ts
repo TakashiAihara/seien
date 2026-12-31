@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { isAvatarPercent } from "./avatar-size";
+import { isStrength, type Strength } from "./pace";
 import type { QuietHours } from "./quiet";
 import { isClock } from "./diary";
 import { type BubbleSpot, isBubbleSpot } from "./bubble-placement";
@@ -22,6 +23,10 @@ export type CoachSettings = {
   decidesItself?: boolean;
   decider?: { url: string; model: string };
   intervalMinutes?: number;
+  /** How much seien asks; "normal" when absent. */
+  strength?: Strength;
+  /** How often it asked by itself on the last day it did. */
+  asked?: { day: string; times: number };
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes?: number;
   /** False when only the clock should decide when to ask; the decision model does by default. */
@@ -138,6 +143,16 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (Array.isArray(source.looksAt)) {
     coach.looksAt = source.looksAt.filter(nonEmptyString);
+  }
+
+  if (isStrength(source.strength) && source.strength !== "normal") {
+    coach.strength = source.strength;
+  }
+
+  const asked = source.asked as Partial<NonNullable<CoachSettings["asked"]>> | null | undefined;
+
+  if (nonEmptyString(asked?.day) && Number.isInteger(asked.times)) {
+    coach.asked = { day: asked.day, times: asked.times! };
   }
 
   if (source.quietInCalls === false) {

@@ -2158,3 +2158,75 @@ describe("quiet", () => {
     it.coach.stop();
   });
 });
+
+describe("how much seien asks", () => {
+  /** A day from ten o'clock, in which the user closes every bubble. */
+  function day(strength?: "gentle" | "persistent") {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 31, 10, 0));
+    const it = setup(() => {}, {});
+    it.settings.coach = { diary: false, ...(strength ? { strength } : {}) };
+    it.own.change([newTask("Tax return"), newTask("Dishes"), newTask("Shopping")]);
+    const press = (action: BubbleAction) => it.coach.answer(it.views.at(-1)!.id, action);
+
+    return {
+      ...it,
+      press,
+      asks: () => it.history.filter(({ kind }) => kind === "asked").length,
+      async pass(hours: number) {
+        for (let quarter = 0; quarter < hours * 4; quarter += 1) {
+          await pass(15);
+
+          if (it.isVisible()) {
+            await press("close");
+          }
+        }
+      },
+    };
+  }
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("gently is seldom, and at most four times a day", async () => {
+    const it = day("gentle");
+    it.coach.start();
+    await it.pass(18);
+    expect(it.asks()).toBe(4);
+    // The next day begins at five.
+    await it.pass(4);
+    expect(it.asks()).toBeGreaterThan(4);
+    await it.coach.askNow("tray");
+    await it.press("later");
+    expect(it.views.at(-1)!.text).toContain("4 hours");
+    it.coach.stop();
+  });
+
+  test("persistently is twice as often, and comes back sooner", async () => {
+    const it = day("persistent");
+    it.coach.start();
+    await it.pass(4);
+    expect(it.asks()).toBeGreaterThanOrEqual(6);
+    await it.coach.askNow("tray");
+    await it.press("later");
+    expect(it.views.at(-1)!.text).toContain("in an hour");
+    it.coach.stop();
+  });
+
+  test("steps back while the user gets things done", async () => {
+    const it = day();
+    it.coach.start();
+    await pass(1);
+    await it.press("done");
+    await it.press("close");
+    await pass(61);
+    await it.press("done");
+    await it.press("close");
+    await pass(100);
+    expect(it.isVisible()).toBe(false);
+    await pass(25);
+    expect(it.views.at(-1)!.text).toContain("Shopping");
+    it.coach.stop();
+  });
+});

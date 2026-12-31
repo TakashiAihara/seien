@@ -110,6 +110,13 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
 
   coach.decider = { url: deciderUrl, model: update.deciderModel.trim() || defaultDeciderModel };
   coach.intervalMinutes = update.intervalMinutes;
+
+  if (update.strength === "normal") {
+    delete coach.strength;
+  } else {
+    coach.strength = update.strength;
+  }
+
   coach.togetherMinutes = update.togetherMinutes;
 
   if (update.quietFrom && update.quietTo) {
