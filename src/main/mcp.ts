@@ -13,6 +13,8 @@ export type McpTool = {
   inputSchema: Record<string, unknown>;
   /** Whether the server says that it only reads. */
   readOnly: boolean;
+  /** Whether the server says that it does more than read. Many servers say neither. */
+  writes: boolean;
 };
 
 export type ToolResult = { text: string; failed: boolean };
@@ -153,6 +155,8 @@ export function createToolbox(options: { version: string; log: ActivityLog }): T
           description: (tool.description ?? tool.title ?? "").slice(0, maxDescriptionLength),
           inputSchema: tool.inputSchema as Record<string, unknown>,
           readOnly: tool.annotations?.readOnlyHint === true,
+          writes:
+            tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true,
         });
       }
 

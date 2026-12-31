@@ -50,6 +50,10 @@ A desktop avatar that asks you to do your tasks and cheers you on
   - The avatar asks in its bubble before it uses a tool, once or from then on. Tools that, by their
     server's word, only read run without a question. Change this for each tool in the same window.
   - What a tool returns goes to the model that writes what the avatar says, not to the decision model.
+  - To be asked for tasks that live in one of these programs, say in the same window where they are, in
+    your own words. The model collects them about once an hour, using only tools that read, and marks a
+    task as finished there when you press `Done`. This needs a model that can use tools, and costs a
+    few of its calls each time.
   - The servers and their keys are saved in `extensions.json` in the app's data folder, encrypted where
     the system allows it. A program you add runs with your rights, so add only ones you trust.
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
@@ -77,7 +81,7 @@ A desktop avatar that asks you to do your tasks and cheers you on
   it holds task titles and descriptions, so look through it before you share it. The oldest days are
   deleted once it takes more than 200 MB.
 - seien never does a task by itself: it keeps and reads tasks, asks you, and records your answer. It
-  uses a tool only while you talk to it.
+  uses a tool only while you talk to it, to collect your tasks, or to mark one as finished.
 
 See [which model is used when](docs/models.md) (in Japanese) for a diagram.
 

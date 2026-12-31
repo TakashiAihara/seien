@@ -774,10 +774,13 @@ test("uses the tools of an MCP server, after asking in the bubble", async ({}, t
       env: { NOTES_KEY: "notes-test-key" },
     };
     await field.fill(JSON.stringify({ mcpServers: { notes } }));
+    await page.getByLabel("Where your tasks are").fill(" my notes ");
     await page.getByRole("button", { name: "Save and connect" }).click();
     await expect(page.locator("#status")).toHaveText("Saved.");
     await expect(page.locator("section .state")).toHaveText("3 tools");
     await expect(page.getByLabel("read_notes")).toBeChecked();
+    await expect(page.getByLabel("Where your tasks are")).toHaveValue("my notes");
+    await expect(page.locator("#tasks")).toContainText("Not read yet.");
     await expect(page.getByLabel("add_note")).not.toBeChecked();
     await expect(field).toHaveValue(/"NOTES_KEY": "\(saved\)"/);
     await page.screenshot({ path: testInfo.outputPath("extensions.png"), fullPage: true });

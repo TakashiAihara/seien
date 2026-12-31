@@ -95,17 +95,18 @@ test("knows the values that must stay out of the log", () => {
 test("keeps servers and permissions encrypted, and drops permissions of another server", () => {
   const path = file();
   const store = createExtensionStore(path, cipher);
-  store.setServers({ notes });
+  store.setServers({ notes }, "my notes");
   store.setFree("notes", "add_note", true);
   expect(readFileSync(path, "utf8")).not.toContain("notes-test-key");
 
   const again = createExtensionStore(path, cipher);
   expect(again.servers()).toEqual({ notes });
   expect(again.permissions()).toEqual({ notes: { add_note: true } });
+  expect(again.taskPlace()).toBe("my notes");
 
-  again.setServers({ notes: { ...notes, env: { NOTES_KEY: "new-key-value" } } });
+  again.setServers({ notes: { ...notes, env: { NOTES_KEY: "new-key-value" } } }, "");
   expect(again.permissions()).toEqual({ notes: { add_note: true } });
-  again.setServers({ notes: { ...notes, args: ["other.mjs"] } });
+  again.setServers({ notes: { ...notes, args: ["other.mjs"] } }, "");
   expect(again.permissions()).toEqual({});
 });
 

@@ -1,7 +1,14 @@
-import type { ServerRow, ToolRow } from "../../../shared/extensions-api";
+import {
+  type ExtensionsState,
+  maxPlaceLength,
+  type ServerRow,
+  type ToolRow,
+} from "../../../shared/extensions-api";
 
 const form = document.getElementById("form") as HTMLFormElement;
 const field = form.elements.namedItem("servers") as HTMLTextAreaElement;
+const place = form.elements.namedItem("taskPlace") as HTMLTextAreaElement;
+const taskStatus = document.getElementById("tasks") as HTMLParagraphElement;
 const status = document.getElementById("status") as HTMLParagraphElement;
 const list = document.getElementById("servers") as HTMLDivElement;
 const none = document.getElementById("none") as HTMLParagraphElement;
@@ -69,31 +76,37 @@ function serverRow(row: ServerRow): HTMLElement {
   return section;
 }
 
-function render(rows: ServerRow[]): void {
+function render({ rows, tasks }: ExtensionsState): void {
+  taskStatus.textContent = tasks;
   list.replaceChildren(...rows.map(serverRow));
   none.hidden = rows.length > 0;
 }
 
 async function load(): Promise<void> {
-  const { servers, rows, encrypted, unreadable } = await window.seienExtensions.load();
+  const { servers, taskPlace, encrypted, unreadable, ...state } =
+    await window.seienExtensions.load();
   field.value = servers;
+  place.value = taskPlace;
   (document.getElementById("plain") as HTMLElement).hidden = encrypted;
   (document.getElementById("unreadable") as HTMLElement).hidden = !unreadable;
-  render(rows);
+  render(state);
 }
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  void window.seienExtensions.save(field.value).then(async (result) => {
-    status.textContent = result.ok ? "Saved." : result.error;
-    status.dataset.state = result.ok ? "ok" : "error";
+  void window.seienExtensions
+    .save({ servers: field.value, taskPlace: place.value })
+    .then(async (result) => {
+      status.textContent = result.ok ? "Saved." : result.error;
+      status.dataset.state = result.ok ? "ok" : "error";
 
-    if (result.ok) {
-      await load();
-    }
-  });
+      if (result.ok) {
+        await load();
+      }
+    });
 });
 
 field.placeholder = example;
+place.maxLength = maxPlaceLength;
 window.seienExtensions.onChange(render);
 void load();

@@ -17,6 +17,7 @@ import type { Permissions } from "../../src/main/extension-store";
 import type { McpTool } from "../../src/main/mcp";
 import { createTaskList } from "../../src/main/task-list";
 import type { CoachTask, TaskSource } from "../../src/main/tasks";
+import { createToolTasks } from "../../src/main/tool-tasks";
 import type { BubbleView } from "../../src/shared/bubble-api";
 
 function task(id: string): CoachTask {
@@ -102,6 +103,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     change: (change: MemoryChange) => void (facts = changeFacts(facts, change)),
   };
   const own = createTaskList(join(mkdtempSync(join(tmpdir(), "seien-tasks-")), "tasks.json"));
+  const place = { is: "" };
   const tools: McpTool[] = [];
   const permissions: Permissions = {};
   const history: HistoryEntry[] = [];
@@ -124,7 +126,9 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
         return { text: "tool says hi", failed: false };
       },
     },
+    toolTasks: createToolTasks({ place: () => place.is }),
     permissions: {
+      taskPlace: () => place.is,
       permissions: () => permissions,
       setFree: (server, tool, free) => void ((permissions[server] ??= {})[tool] = free),
     },
@@ -160,6 +164,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     settings,
     own,
     tools,
+    place,
     permissions,
     memory,
     history,
@@ -708,6 +713,7 @@ describe("talking", () => {
     description: name,
     inputSchema: { type: "object" },
     readOnly,
+    writes: false,
   });
 
   test("uses a tool that only reads at once, and keeps its answer from the decision model", async () => {
@@ -771,6 +777,75 @@ describe("talking", () => {
 
     await talk(undefined);
     expect(calls).toHaveLength(3);
+  });
+
+  test("reads tasks with the tools that only read, and finishes one after asking", async () => {
+    const { coach, own, place, tools, calls, views, history } = setup(undefined, { llm: "c" });
+    place.is = "my notes";
+    tools.push(noteTool("read", true), noteTool("finish", false));
+    const isReading = () => sent.at(-1)!.system.includes("You collect the user's open tasks");
+    const isFinishing = () => sent.at(-1)!.system.includes('pressed "Done"');
+    const fresh = () => typeof sent.at(-1)!.messages.at(-1)!.content === "string";
+    answer = () => {
+      if (isReading()) {
+        return fresh()
+          ? claudeCalls(["notes__read", {}], ["notes__finish", {}])
+          : claudeCalls([
+              "report_tasks",
+              { tasks: [{ ref: "n1", title: "water the plants", priority: "high" }] },
+            ]);
+      }
+
+      if (isFinishing()) {
+        return fresh()
+          ? claudeCalls(["notes__finish", { id: "n1" }])
+          : claudeCalls(["report_result", { finished: true }]);
+      }
+
+      return claudeSays("Plants!");
+    };
+    await coach.askNow("tray");
+
+    expect(views[0]!.note).toBe("Collecting your tasks…");
+    expect(views.at(-1)!.text).toBe("Plants!");
+    // The tool that writes is not even offered while nobody watches.
+    expect(calls).toEqual(["read {}"]);
+    expect(sent[0]!.tools!.map((tool) => tool.name)).toEqual(["notes__read", "report_tasks"]);
+    expect(sent[0]!.system).toContain("my notes");
+
+    const finishing = coach.answer(views.at(-1)!.id, "done");
+
+    while (!views.at(-1)!.buttons.some(({ action }) => action === "allow")) {
+      await Bun.sleep(1);
+    }
+
+    await coach.answer(views.at(-1)!.id, "allow");
+    await finishing;
+    expect(calls).toEqual(["read {}", 'finish {"id":"n1"}']);
+    expect(history.map(({ kind }) => kind)).toEqual(["asked", "done"]);
+    expect(own.open()).toEqual([]);
+
+    // What was read still counts, without the finished task.
+    const before = sent.length;
+    await coach.askNow("timer");
+    expect(sent).toHaveLength(before);
+    expect(views.at(-1)!.text).toContain("What are you going to do today?");
+  });
+
+  test("says so when the task could not be finished where it came from", async () => {
+    const { coach, place, tools, views } = setup(undefined, { llm: "c" });
+    place.is = "my notes";
+    tools.push(noteTool("read", true));
+    answer = () =>
+      sent.at(-1)!.system.includes("You collect")
+        ? claudeCalls(["report_tasks", { tasks: [{ ref: "n1", title: "x" }] }])
+        : sent.at(-1)!.system.includes('pressed "Done"')
+          ? claudeCalls(["report_result", { finished: false, why_not: "no such tool" }])
+          : claudeSays("Do x!");
+    await coach.askNow("tray");
+    await coach.answer(views.at(-1)!.id, "done");
+
+    expect(views.at(-1)!.text).toBe("I couldn't record that. Please try again later.");
   });
 
   test("uses no tool after the user closed the question", async () => {

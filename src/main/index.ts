@@ -14,6 +14,7 @@ import {
   type BrowserWindowConstructorOptions,
 } from "electron";
 
+import { maxPlaceLength } from "../shared/extensions-api";
 import type { ConnectionForm, ConnectionUpdate } from "../shared/settings-api";
 import { createActivityLog, createDailyFiles } from "./activity-log";
 import {
@@ -52,6 +53,7 @@ import { createToolbox, type ServerState } from "./mcp";
 import { coverServers, parseServers, secretValues } from "./mcp-config";
 import { createTaskList } from "./task-list";
 import { createTasksWindowOpener } from "./tasks-window";
+import { createToolTasks } from "./tool-tasks";
 import { loadSettings, saveSettings, type Settings } from "./settings";
 
 // A Tray is garbage collected unless a reference outlives the creating function.
@@ -335,6 +337,7 @@ if (!app.requestSingleInstanceLock()) {
       join(app.getPath("userData"), "extensions.json"),
       safeStorage,
     );
+    const toolTasks = createToolTasks({ place: extensions.taskPlace });
     const history = createHistory(join(app.getPath("userData"), "history.json"));
     const foreground = createForegroundReader();
     /** Names for the settings to offer. They are not written down. */
@@ -391,6 +394,7 @@ if (!app.requestSingleInstanceLock()) {
       tasks,
       toolbox,
       permissions: extensions,
+      toolTasks,
       history,
       presence,
       foreground: noticeApp,
@@ -509,18 +513,30 @@ if (!app.requestSingleInstanceLock()) {
         free: extensions.permissions()[name]?.[tool.name] ?? tool.readOnly,
       })),
     });
+    const extensionsState = () => ({
+      rows: toolbox.states().map(rowOf),
+      tasks: toolTasks.status(),
+    });
     const openExtensions = createExtensionsWindowOpener({
       form: () => ({
+        ...extensionsState(),
+        taskPlace: extensions.taskPlace(),
         servers:
           Object.keys(extensions.servers()).length > 0 ? coverServers(extensions.servers()) : "",
-        rows: toolbox.states().map(rowOf),
         encrypted: safeStorage.isEncryptionAvailable(),
         unreadable: extensions.unreadable(),
       }),
-      rows: () => toolbox.states().map(rowOf),
-      save(text) {
-        extensions.setServers(parseServers(text, extensions.servers()));
-        log.record("extensions-saved", { servers: Object.keys(extensions.servers()) });
+      state: extensionsState,
+      save(text, place) {
+        const taskPlace = place.trim().slice(0, maxPlaceLength);
+        const moved = taskPlace !== extensions.taskPlace();
+        extensions.setServers(parseServers(text, extensions.servers()), taskPlace);
+        log.record("extensions-saved", { servers: Object.keys(extensions.servers()), taskPlace });
+
+        if (moved) {
+          toolTasks.forget();
+        }
+
         toolbox.use(extensions.servers());
       },
       setFree(server, tool, free) {
@@ -531,6 +547,7 @@ if (!app.requestSingleInstanceLock()) {
       onChange(listener) {
         toolbox.onChange(listener);
         extensions.onChange(listener);
+        toolTasks.onChange(listener);
       },
     });
     toolbox.use(extensions.servers());

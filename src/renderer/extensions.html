@@ -31,9 +31,21 @@
           Servers are saved, but the system cannot decrypt them right now. Saving here replaces
           them.
         </p>
-        <button type="submit">Save and connect</button>
-        <p id="status" role="status"></p>
       </fieldset>
+      <fieldset>
+        <legend>Tasks from these tools (optional)</legend>
+        <p class="note">
+          Say where your tasks are, such as "the To Do column of my project Home in kaneo". seien
+          then also asks you for those tasks. The model reads them with the tools that are ticked
+          below, about once an hour, and marks them as finished when you press Done.
+        </p>
+        <label>
+          <textarea name="taskPlace" rows="2" aria-label="Where your tasks are"></textarea>
+        </label>
+        <p class="note" id="tasks"></p>
+      </fieldset>
+      <button type="submit">Save and connect</button>
+      <p id="status" role="status"></p>
     </form>
     <h2>Tools</h2>
     <p class="note">

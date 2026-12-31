@@ -7,15 +7,17 @@ import type { Cipher } from "./secrets";
 /** Which tools the user freed from asking first, or not, by server and tool. */
 export type Permissions = Record<string, Record<string, boolean>>;
 
-type Extensions = { servers: McpServers; permissions: Permissions };
+type Extensions = { servers: McpServers; permissions: Permissions; taskPlace: string };
 
 /** The servers and what they may do. They hold keys, so the whole file is encrypted. */
 export type ExtensionStore = {
   servers(): McpServers;
   permissions(): Permissions;
+  /** In the user's words: where the model finds their tasks with the tools. Empty for nowhere. */
+  taskPlace(): string;
   /** Whether the file holds something the system cannot decrypt right now. */
   unreadable(): boolean;
-  setServers(servers: McpServers): void;
+  setServers(servers: McpServers, taskPlace: string): void;
   setFree(server: string, tool: string, free: boolean): void;
   onChange(listener: () => void): void;
 };
@@ -35,7 +37,7 @@ function readPermissions(value: unknown): Permissions {
 }
 
 export function createExtensionStore(file: string, cipher: Cipher): ExtensionStore {
-  let current: Extensions = { servers: {}, permissions: {} };
+  let current: Extensions = { servers: {}, permissions: {}, taskPlace: "" };
   let unreadable = false;
   const listeners: (() => void)[] = [];
 
@@ -47,8 +49,12 @@ export function createExtensionStore(file: string, cipher: Cipher): ExtensionSto
 
     if (typeof value === "string") {
       const plain = encrypted === true ? cipher.decryptString(Buffer.from(value, "base64")) : value;
-      const { servers, permissions } = JSON.parse(plain) as Record<string, unknown>;
-      current = { servers: readServers(servers), permissions: readPermissions(permissions) };
+      const { servers, permissions, taskPlace } = JSON.parse(plain) as Record<string, unknown>;
+      current = {
+        servers: readServers(servers),
+        permissions: readPermissions(permissions),
+        taskPlace: typeof taskPlace === "string" ? taskPlace : "",
+      };
     }
   } catch (error) {
     // Left as it is: a keyring that is only locked right now must not cost the user their servers.
@@ -74,23 +80,24 @@ export function createExtensionStore(file: string, cipher: Cipher): ExtensionSto
   return {
     servers: () => current.servers,
     permissions: () => current.permissions,
+    taskPlace: () => current.taskPlace,
     unreadable: () => unreadable,
     onChange: (listener) => void listeners.push(listener),
 
-    setServers(servers) {
+    setServers(servers, taskPlace) {
       // What the user allowed one server does not hold for another that takes its name.
       const permissions = Object.fromEntries(
         Object.entries(current.permissions).filter(
           ([name]) => !(name in servers) || samePlace(current.servers[name], servers[name]),
         ),
       );
-      save({ servers, permissions });
+      save({ servers, permissions, taskPlace });
     },
 
     setFree(server, tool, free) {
-      const { servers, permissions } = current;
+      const { permissions } = current;
       save({
-        servers,
+        ...current,
         permissions: { ...permissions, [server]: { ...permissions[server], [tool]: free } },
       });
     },

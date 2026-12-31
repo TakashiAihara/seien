@@ -1,13 +1,13 @@
 import { BrowserWindow, ipcMain } from "electron";
 
-import type { ExtensionsForm, ExtensionsResult, ServerRow } from "../shared/extensions-api";
+import type { ExtensionsForm, ExtensionsResult, ExtensionsState } from "../shared/extensions-api";
 import { loadPage, rendererPreload } from "./pages";
 
 export type Extensions = {
   form(): ExtensionsForm;
-  rows(): ServerRow[];
+  state(): ExtensionsState;
   /** Applies what the user typed; throws with a message for them when it is not usable. */
-  save(servers: string): void;
+  save(servers: string, taskPlace: string): void;
   setFree(server: string, tool: string, free: boolean): void;
   retry(server: string): void;
   onChange(listener: () => void): void;
@@ -28,9 +28,11 @@ export function createExtensionsWindowOpener(extensions: Extensions): () => Brow
   }
 
   handle("seien:extensions-load", () => extensions.form());
-  handle("seien:extensions-save", (servers): ExtensionsResult => {
+  handle("seien:extensions-save", (update): ExtensionsResult => {
+    const { servers, taskPlace } = (update ?? {}) as Record<string, unknown>;
+
     try {
-      extensions.save(String(servers));
+      extensions.save(String(servers), String(taskPlace));
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -44,7 +46,7 @@ export function createExtensionsWindowOpener(extensions: Extensions): () => Brow
 
   extensions.onChange(() => {
     if (current && !current.isDestroyed()) {
-      current.webContents.send("seien:extensions-changed", extensions.rows());
+      current.webContents.send("seien:extensions-changed", extensions.state());
     }
   });
 

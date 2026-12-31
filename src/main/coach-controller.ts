@@ -50,8 +50,9 @@ import type { Secrets } from "./secrets";
 import type { CoachSettings, Settings } from "./settings";
 import { isOwnId, type TaskList, toTitle } from "./task-list";
 import type { ExtensionStore } from "./extension-store";
-import type { McpTool, Toolbox } from "./mcp";
+import type { McpTool, Toolbox, ToolResult } from "./mcp";
 import { type CoachTask, combineSources, type TaskSource } from "./tasks";
+import { isToolId, type Reading, type ToolTasks } from "./tool-tasks";
 
 export const defaultIntervalMinutes = 60;
 export const defaultTogetherMinutes = 25;
@@ -159,7 +160,9 @@ export function createCoachController(options: {
   tasks: TaskList;
   /** The tools of other programs, and which of them need no question first. */
   toolbox: Pick<Toolbox, "tools" | "call">;
-  permissions: Pick<ExtensionStore, "permissions" | "setFree">;
+  permissions: Pick<ExtensionStore, "permissions" | "setFree" | "taskPlace">;
+  /** The tasks that are read with those tools. */
+  toolTasks: ToolTasks;
   history: History;
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
@@ -230,8 +233,8 @@ export function createCoachController(options: {
   /** The name the log gives to the exchanges with that model. */
   const logName = (model: Llm) => (model.url === undefined ? "claude" : "own model");
 
-  /** Everywhere the tasks come from: seien's own list, and the tools the user connected. */
-  function source(episode: Episode): TaskSource {
+  /** Everywhere the tasks come from: seien's own list, and the programs the user connected. */
+  function source(episode: Episode, reading: Reading): TaskSource {
     const sources: TaskSource[] = [options.tasks];
     const kaneo = options.settings.coach?.kaneo;
     const key = options.secrets().kaneo;
@@ -244,6 +247,24 @@ export function createCoachController(options: {
           apiKey: key,
           // The board holds every task of the project; the ones that matter are recorded with the pick.
           fetch: episode.fetch("kaneo", { omitReads: true }),
+        }),
+      );
+    }
+
+    const model = llm();
+
+    if (model && options.permissions.taskPlace() !== "") {
+      sources.push(
+        options.toolTasks.source({
+          reading,
+          model: { ...model, fetch: episode.fetch(logName(model)) },
+          readers: async () => quietHandsFor(episode, await options.toolbox.tools()),
+          async writers() {
+            const started = generation;
+            const tools = await options.toolbox.tools();
+
+            return handsFor(episode, tools, () => started !== generation);
+          },
         }),
       );
     }
@@ -505,7 +526,15 @@ export function createCoachController(options: {
   ): Promise<Reaction | undefined> {
     lastAskAt = Date.now();
     withdraw();
-    const tasks = source(episode);
+    const reading = manual ? "for the user" : "when old";
+    const tasks = source(episode, reading);
+
+    if (manual && llm() && options.permissions.taskPlace() !== "") {
+      if (options.toolTasks.mustRead(reading)) {
+        think(words.readingTasks);
+      }
+    }
+
     let open: CoachTask[];
 
     try {
@@ -793,6 +822,10 @@ export function createCoachController(options: {
 
     try {
       if (action === "done") {
+        if (isToolId(task.id)) {
+          think(words.finishingTask);
+        }
+
         await tasks.complete(task);
       } else {
         snooze(task, new Date(Date.now() + snoozeMinutes * 60_000));
@@ -933,11 +966,68 @@ export function createCoachController(options: {
     }
   }
 
+  /** Shows that the avatar is busy. Closing the bubble then stops it. */
+  function think(note?: string): void {
+    show({
+      text: words.thinking,
+      thinking: true,
+      buttons: closeOnly(),
+      ...(note === undefined ? {} : { note }),
+    });
+    talking = true;
+  }
+
+  const isFree = ({ server, name, readOnly }: McpTool) =>
+    options.permissions.permissions()[server]?.[name] ?? readOnly;
+
+  /** Uses a tool, and records how that went. A tool that fails is news for the model. */
+  async function useTool(
+    episode: Episode,
+    tool: McpTool,
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<ToolResult> {
+    const started = Date.now();
+    const about = { server: tool.server, tool: tool.name, input };
+
+    try {
+      const result = await options.toolbox.call(tool, input, signal);
+      episode.record("tool-used", { ...about, ms: Date.now() - started, ...result });
+
+      return result;
+    } catch (error) {
+      episode.record("tool-used", { ...about, ms: Date.now() - started, error });
+      const why = error instanceof Error ? error.message : String(error);
+
+      return { text: `The tool failed: ${why}`, failed: true };
+    }
+  }
+
+  /**
+   * Tools for work the user does not watch: only those that may run without asking, and none that
+   * says it changes something, even if the user freed it for talks.
+   */
+  function quietHandsFor(episode: Episode, all: McpTool[]): OtherTools {
+    const tools = all.filter((tool) => isFree(tool) && !tool.writes);
+
+    return {
+      tools,
+
+      async use(id, input) {
+        const tool = tools.find((candidate) => candidate.id === id);
+
+        return tool
+          ? useTool(episode, tool, input)
+          : { text: "There is no such tool.", failed: true };
+      },
+    };
+  }
+
   /** Whether the avatar may use the tool now. Asks the user in the bubble; no answer means no. */
   async function permit(episode: Episode, tool: McpTool, input: unknown): Promise<boolean> {
     const { server, name } = tool;
 
-    if (options.permissions.permissions()[server]?.[name] ?? tool.readOnly) {
+    if (isFree(tool)) {
       return true;
     }
 
@@ -978,7 +1068,7 @@ export function createCoachController(options: {
     episode: Episode,
     tools: McpTool[],
     stale: () => boolean,
-    used: () => void,
+    used: () => void = () => {},
   ): OtherTools {
     const stopWhenStale = () => {
       if (stale()) {
@@ -999,38 +1089,20 @@ export function createCoachController(options: {
 
         const allowed = await permit(episode, tool, input);
         stopWhenStale();
-        show({
-          text: words.thinking,
-          thinking: true,
-          note: words.using(tool.server),
-          buttons: closeOnly(),
-        });
-        talking = true;
+        think(words.using(tool.server));
 
         if (!allowed) {
           return { text: "The user said no. The tool was not used.", failed: true };
         }
 
         used();
-        const started = Date.now();
-        const about = { server: tool.server, tool: tool.name, input };
         const aborter = new AbortController();
         running = aborter;
+        const result = await useTool(episode, tool, input, aborter.signal);
+        running = undefined;
+        stopWhenStale();
 
-        try {
-          const result = await options.toolbox.call(tool, input, aborter.signal);
-          episode.record("tool-used", { ...about, ms: Date.now() - started, ...result });
-
-          return result;
-        } catch (error) {
-          episode.record("tool-used", { ...about, ms: Date.now() - started, error });
-          const why = error instanceof Error ? error.message : String(error);
-
-          return { text: `The tool failed: ${why}`, failed: true };
-        } finally {
-          running = undefined;
-          stopWhenStale();
-        }
+        return result;
       },
     };
   }
@@ -1042,13 +1114,12 @@ export function createCoachController(options: {
     said: string | undefined,
     stale: () => boolean,
   ): Promise<Reaction | undefined> {
-    show({ text: words.thinking, thinking: true, buttons: closeOnly() });
-    talking = true;
+    think();
     lastTalkAt = Date.now();
     let tasks: Parameters<typeof talkContext>[0]["tasks"];
 
     try {
-      tasks = await source(episode).openTasks();
+      tasks = await source(episode, "never").openTasks();
     } catch (error) {
       console.warn("Failed to read tasks", error);
       episode.record("failed", { what: "read the tasks", error });
@@ -1376,7 +1447,7 @@ export function createCoachController(options: {
     intervalMinutes: number,
   ): Promise<"ask" | "wait" | "unknown"> {
     const episode = options.log.episode();
-    const tasks = source(episode);
+    const tasks = source(episode, "when old");
     const now = new Date();
 
     try {
