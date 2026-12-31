@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { BrowserWindow } from "electron";
 import { createActivityLog } from "../../src/main/activity-log";
 import type { Bubble } from "../../src/main/bubble";
-import { createCoachController } from "../../src/main/coach-controller";
+import { createCoachController, type Quiet } from "../../src/main/coach-controller";
 import { createDeeds, createDiary } from "../../src/main/diary";
 import type { Foreground } from "../../src/main/foreground";
 import type { HistoryEntry, HistoryKind } from "../../src/main/history";
@@ -22,7 +22,7 @@ import { createTaskList } from "../../src/main/task-list";
 import type { CoachTask, TaskSource } from "../../src/main/tasks";
 import type { UsableSkill } from "../../src/main/plugin-host";
 import { createToolTasks } from "../../src/main/tool-tasks";
-import type { BubbleView } from "../../src/shared/bubble-api";
+import type { BubbleAction, BubbleView } from "../../src/shared/bubble-api";
 
 function task(id: string): CoachTask {
   return { id, title: id, description: null, priority: "none", dueDate: null, order: 0 };
@@ -70,6 +70,17 @@ const newTask = (title: string, dueDate: string | null = null) => ({
   kind: "add" as const,
   task: { title, dueDate, priority: "none" as const },
 });
+
+/** Lets the minutes pass on the fake clock, and what they set off finish. */
+async function pass(minutes: number): Promise<void> {
+  for (let minute = 0; minute < minutes; minute += 1) {
+    jest.advanceTimersByTime(60_000);
+
+    for (let turn = 0; turn < 50; turn += 1) {
+      await Promise.resolve();
+    }
+  }
+}
 
 function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const calls: string[] = [];
@@ -119,6 +130,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
   const seen: Look[] = [];
   const front: Foreground = { app: "Editor", fullScreen: false };
+  const quiet: Quiet[] = [];
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
     bubble: () => bubble,
@@ -159,6 +171,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     presence: () => presence,
     foreground: async () => front,
     look: async () => seen.at(-1),
+    onQuiet: (state) => void quiet.push(state),
     log: createActivityLog({
       sink: (line) => logged.push(JSON.parse(line)),
       secrets: () => ["k-secret"],
@@ -177,6 +190,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     coach,
     calls,
     views,
+    quiet,
     performed,
     logged,
     episodes,
@@ -1131,17 +1145,6 @@ describe("the moment to ask", () => {
     (globalThis.fetch as unknown as { mockRestore(): void }).mockRestore();
   });
 
-  /** Lets time pass minute by minute, with the work each minute sets off. */
-  async function pass(minutes: number): Promise<void> {
-    for (let i = 0; i < minutes; i += 1) {
-      jest.advanceTimersByTime(minute);
-
-      for (let turn = 0; turn < 50; turn += 1) {
-        await Promise.resolve();
-      }
-    }
-  }
-
   /** Started, with the first question already asked and put off. */
   async function started(keys: Secrets = { kaneo: "k", decider: "d" }) {
     const it = setup(() => {}, keys);
@@ -1857,17 +1860,6 @@ describe("the diary", () => {
     it.coach.stop();
   });
 
-  /** Lets the clock run minute by minute, with the promises of each minute. */
-  async function pass(minutes: number): Promise<void> {
-    for (let minute = 0; minute < minutes; minute += 1) {
-      jest.advanceTimersByTime(60_000);
-
-      for (let turn = 0; turn < 20; turn += 1) {
-        await Promise.resolve();
-      }
-    }
-  }
-
   test("is offered once in the evening, while the user is there", async () => {
     const it = atHome([]);
     it.settings.coach = { plannedOn: "2026-12-31", intervalMinutes: 600 };
@@ -2005,7 +1997,8 @@ describe("the diary", () => {
       await pass(120);
       expect(it.isVisible()).toBe(false);
       expect(it.settings.coach!.quietUntil).toBe(new Date(2027, 0, 1, 5).toISOString());
-      await pass(6 * 60);
+      // The next morning begins at five, and the first ask comes its usual time after that.
+      await pass(8 * 60);
       expect(it.isVisible()).toBe(true);
       it.coach.stop();
     });
@@ -2056,5 +2049,97 @@ describe("the diary", () => {
       expect(it.material.talks).toEqual([]);
       it.coach.stop();
     });
+  });
+});
+
+describe("quiet", () => {
+  /** A day at the computer from this hour on, with one task on seien's own list. */
+  function dayFrom(hour: number) {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 31, hour, 0));
+    const it = setup(() => {}, {});
+    it.settings.coach = { diary: false };
+    it.own.change([newTask("Tax return")]);
+
+    return { ...it, press: (action: BubbleAction) => it.coach.answer(it.views.at(-1)!.id, action) };
+  }
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("lasts through the hours the user set, past midnight", async () => {
+    const it = dayFrom(22);
+    it.settings.coach!.quietHours = { from: "21:30", to: "07:00" };
+    it.coach.start();
+    await pass(8 * 60);
+    expect(it.isVisible()).toBe(false);
+    expect(it.quiet.at(-1)).toEqual({ asleep: true });
+    // It does not pounce on the user the moment the hours end.
+    await pass(100);
+    expect(it.isVisible()).toBe(false);
+    expect(it.quiet.at(-1)).toEqual({ asleep: false });
+    await pass(25);
+    expect(it.isVisible()).toBe(true);
+    it.coach.stop();
+  });
+
+  test("takes the question away for an hour, and still lets the user ask", async () => {
+    const it = dayFrom(10);
+    it.coach.start();
+    await pass(1);
+    expect(it.views.at(-1)!.text).toContain("Tax return");
+    await it.coach.pause("hour");
+    expect(it.views.at(-1)!.text).toMatch(/^OK, I'll be quiet until 11:01/);
+    expect(it.settings.coach!.pausedUntil).toBeDefined();
+    expect(it.quiet.at(-1)!.paused).toEqual(new Date(it.settings.coach!.pausedUntil!));
+    await it.press("close");
+    await pass(50);
+    expect(it.isVisible()).toBe(false);
+    await it.coach.askNow("tray");
+    expect(it.views.at(-1)!.text).toContain("Tax return");
+    it.coach.stop();
+  });
+
+  test("lets a promise that came due wait until the day off is over", async () => {
+    const it = dayFrom(10);
+    const id = it.own.open()[0]!.id;
+    const at = new Date(2026, 11, 31, 11).toISOString();
+    it.settings.coach!.snoozes = { [id]: at };
+    it.settings.coach!.promises = { [id]: at };
+    await it.coach.pause("day");
+    await it.press("close");
+    it.coach.start();
+    await pass(18 * 60);
+    expect(it.isVisible()).toBe(false);
+    await pass(65);
+    expect(it.views.at(-1)!.text).toContain("Tax return");
+    it.coach.stop();
+  });
+
+  test("ends when the user says so", async () => {
+    const it = dayFrom(10);
+    await it.coach.pause("day");
+    await it.press("close");
+    await it.coach.resume();
+    expect(it.views.at(-1)!.text).toBe("I'm back! Nice to see you.");
+    expect(it.settings.coach!.pausedUntil).toBeUndefined();
+    await it.press("close");
+    it.coach.start();
+    await pass(1);
+    expect(it.views.at(-1)!.text).toContain("Tax return");
+    it.coach.stop();
+  });
+
+  test("still asks how it goes when the user started something within the hours", async () => {
+    const it = dayFrom(22);
+    it.settings.coach!.quietHours = { from: "21:30", to: "07:00" };
+    it.coach.start();
+    await it.coach.askNow("tray");
+    await it.press("start");
+    await it.press("close");
+    await pass(26);
+    expect(it.views.at(-1)!.text).toBe('Good work! How is "Tax return" going?');
+    it.coach.stop();
   });
 });

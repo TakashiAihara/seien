@@ -18,6 +18,7 @@ export type CoachEvent =
   | "together"
   | "check-in"
   | "diary"
+  | "rest"
   | "care";
 
 const priorityRank: Record<CoachTask["priority"], number> = {
@@ -120,6 +121,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   "check-in": { emotion: "relaxed", gesture: "wave" },
   "step-done": { emotion: "happy", gesture: "cheer" },
   diary: { emotion: "relaxed", gesture: "nod" },
+  rest: { emotion: "relaxed", gesture: "nod" },
   care: { emotion: "relaxed", gesture: "none" },
 };
 
@@ -201,6 +203,12 @@ const words = {
       none: (version: string) => `いまの ${version} が最新です。`,
       failed:
         "更新できませんでした。いまの版のまま使えます。くわしい理由は、トレイの「Open log folder」のログにあります。",
+    },
+    rest: {
+      hour: (time: string) =>
+        `わかりました。${time} まで静かにしていますね。用があれば、クリックしてください。`,
+      day: "わかりました。今日はゆっくり休んでくださいね。用があれば、クリックしてください。",
+      over: "はい、戻りました！またよろしくお願いします。",
     },
     care: {
       alone:
@@ -332,6 +340,11 @@ const words = {
       none: (version: string) => `${version} is the latest version.`,
       failed:
         "The update didn't work, so this version stays. The log has the reason: Open log folder in the tray menu.",
+    },
+    rest: {
+      hour: (time: string) => `OK, I'll be quiet until ${time}. Click me if you need me.`,
+      day: "OK, have a good rest today. Click me if you need me.",
+      over: "I'm back! Nice to see you.",
     },
     care: {
       alone:

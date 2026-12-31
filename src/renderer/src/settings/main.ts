@@ -56,6 +56,8 @@ function render(current: ConnectionForm): void {
   field("deciderUrl").value = current.deciderUrl;
   field("deciderModel").value = current.deciderModel;
   field("intervalMinutes").value = String(current.intervalMinutes);
+  field("quietFrom").value = current.quietFrom;
+  field("quietTo").value = current.quietTo;
   field("togetherMinutes").value = String(current.togetherMinutes);
   field("looksForUpdates").checked = current.looksForUpdates;
   field("judges").checked = current.judges;
@@ -114,6 +116,8 @@ form.addEventListener("submit", (event) => {
       deciderUrl: field("deciderUrl").value,
       deciderModel: field("deciderModel").value,
       intervalMinutes: Number(field("intervalMinutes").value),
+      quietFrom: field("quietFrom").value,
+      quietTo: field("quietTo").value,
       togetherMinutes: Number(field("togetherMinutes").value),
       looksForUpdates: field("looksForUpdates").checked,
       judges: field("judges").checked,

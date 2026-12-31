@@ -33,6 +33,8 @@ const keep: ConnectionUpdate = {
   looksAt: [],
   cheers: true,
   diary: true,
+  quietFrom: "",
+  quietTo: "",
   diaryAt: "21:00",
   diaryFolder: "",
   learnsFromDiary: true,

@@ -270,7 +270,14 @@ async function chooseAvatar(
 /** Only the copy that the installer put on Windows can replace itself. */
 const canUpdate = () => app.isPackaged && process.platform === "win32";
 
-function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings): Menu {
+function createMenu(
+  win: BrowserWindow,
+  settingsFile: string,
+  settings: Settings,
+  paused: Date | undefined,
+): Menu {
+  const until = paused?.toLocaleTimeString(app.getLocale(), { hour: "numeric", minute: "2-digit" });
+
   return Menu.buildFromTemplate([
     { label: "Talk", click: () => app.emit("seien:talk") },
     { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
@@ -278,6 +285,13 @@ function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings
     { label: "Diary…", click: () => app.emit("seien:write-diary") },
     { label: "Memory…", click: () => app.emit("seien:open-memory") },
     { label: "Extensions…", click: () => app.emit("seien:open-extensions") },
+    { type: "separator" },
+    ...(until === undefined
+      ? [
+          { label: "Be quiet for 1 hour", click: () => app.emit("seien:pause", "hour") },
+          { label: "Take today off", click: () => app.emit("seien:pause", "day") },
+        ]
+      : [{ label: `Come back (quiet until ${until})`, click: () => app.emit("seien:resume") }]),
     { type: "separator" },
     {
       label: "Choose avatar (.vrm)…",
@@ -345,6 +359,9 @@ if (!app.requestSingleInstanceLock()) {
     let keys: KeyStore = loadSecrets(secretsFile, safeStorage);
     let bubble: Bubble | undefined;
     let coach: CoachController | undefined;
+    let menu: Menu;
+    /** The end of the quiet that the menu shows. */
+    let pausedNow: Date | undefined;
     const memoryDirectory = join(app.getPath("userData"), "memory");
     const journal = createJournal(join(memoryDirectory, "journal.jsonl"));
     const memory = createMemory(memoryDirectory, {
@@ -469,6 +486,16 @@ if (!app.requestSingleInstanceLock()) {
         picture: pictureOf,
       }),
       log,
+      onQuiet({ paused, asleep }) {
+        if (!win.isDestroyed()) {
+          win.webContents.send("seien:doze", asleep);
+        }
+
+        if (paused?.getTime() !== pausedNow?.getTime()) {
+          pausedNow = paused;
+          updateMenu();
+        }
+      },
       locale: localeOf(app.getLocale()),
     });
 
@@ -504,6 +531,8 @@ if (!app.requestSingleInstanceLock()) {
           looks: coachSettings.looks === true,
           looksAt: coachSettings.looksAt ?? [],
           cheers: coachSettings.cheers !== false,
+          quietFrom: coachSettings.quietHours?.from ?? "",
+          quietTo: coachSettings.quietHours?.to ?? "",
           diary: coachSettings.diary !== false,
           diaryAt: coachSettings.diaryAt ?? defaultDiaryAt,
           diaryFolder: coachSettings.diaryFolder ?? "",
@@ -555,6 +584,7 @@ if (!app.requestSingleInstanceLock()) {
           diaryOn: _diaryOn,
           startSmall: _startSmall,
           quietUntil: _quietUntil,
+          pausedUntil: _pausedUntil,
           ...connections
         } = after.coach;
         log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });
@@ -698,6 +728,11 @@ if (!app.requestSingleInstanceLock()) {
     const appEvents: NodeJS.EventEmitter = app;
     appEvents.on("seien:ask-now", () => void coach?.askNow("tray"));
     appEvents.on("seien:talk", () => coach?.openTalk());
+    appEvents.on(
+      "seien:pause",
+      (how: unknown) => void coach?.pause(how === "day" ? "day" : "hour"),
+    );
+    appEvents.on("seien:resume", () => void coach?.resume());
     appEvents.on("seien:open-settings", () => openSettings());
     appEvents.on("seien:open-tasks", () => openTasks());
     appEvents.on("seien:open-memory", () => openMemory());
@@ -718,11 +753,11 @@ if (!app.requestSingleInstanceLock()) {
       clearInterval(noticing);
       foreground.stop();
     });
-    let menu = createMenu(win, settingsFile, settings);
+    menu = createMenu(win, settingsFile, settings, pausedNow);
 
     /** Menus do not change once they are built, so what they show needs a new one. */
     function updateMenu(): void {
-      menu = createMenu(win, settingsFile, settings);
+      menu = createMenu(win, settingsFile, settings, pausedNow);
       tray?.setContextMenu(menu);
     }
 

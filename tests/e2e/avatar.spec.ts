@@ -377,6 +377,7 @@ test("exposes only its own functions to the page and ignores malformed requests"
       "dragStart",
       "loadAvatar",
       "onAvatarChanged",
+      "onDoze",
       "onPerform",
       "openMenu",
       "resizeBy",

@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 import { type ConnectionUpdate, maxInstructionsLength } from "../shared/settings-api";
 import { isClock } from "./diary";
 import { endpointProblem } from "./endpoint";
+import { inHours } from "./quiet";
 import { defaultLlmModel, defaultLlmUrl, serverAddress } from "./llm";
 
 function describe(what: string, url: string): string | undefined {
@@ -87,6 +88,18 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
 
   if (!isClock(update.diaryAt)) {
     return "Enter the time for the diary, such as 21:00.";
+  }
+
+  const { quietFrom: from, quietTo: to } = update;
+
+  if (from !== "" || to !== "") {
+    if (!isClock(from) || !isClock(to) || from === to) {
+      return "Enter when the quiet hours begin and end, or leave both empty.";
+    }
+
+    if (update.diary && inHours({ from, to }, update.diaryAt)) {
+      return "The time for the diary is within the quiet hours, so seien would never offer it.";
+    }
   }
 
   const folder = update.diaryFolder.trim();

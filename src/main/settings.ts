@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { isAvatarPercent } from "./avatar-size";
+import type { QuietHours } from "./quiet";
 import { isClock } from "./diary";
 import { type BubbleSpot, isBubbleSpot } from "./bubble-placement";
 import { writeJsonFile } from "./json-file";
@@ -42,6 +43,10 @@ export type CoachSettings = {
   diaryFolder?: string;
   /** False when what the user says for the diary should not be remembered; it is by default. */
   learnsFromDiary?: boolean;
+  /** Hours in which seien does not speak up by itself; none when absent. */
+  quietHours?: QuietHours;
+  /** Until then (ISO 8601) the user wants seien to be quiet. */
+  pausedUntil?: string;
   /** Until then (ISO 8601) seien does not ask for tasks by itself, because the user needs rest. */
   quietUntil?: string;
   /** The last day whose diary it offered to write. */
@@ -163,8 +168,18 @@ function loadCoach(value: unknown): CoachSettings | undefined {
     coach.learnsFromDiary = false;
   }
 
-  if (nonEmptyString(source.quietUntil) && !Number.isNaN(Date.parse(source.quietUntil))) {
-    coach.quietUntil = source.quietUntil;
+  for (const name of ["pausedUntil", "quietUntil"] as const) {
+    const until = source[name];
+
+    if (nonEmptyString(until) && !Number.isNaN(Date.parse(until))) {
+      coach[name] = until;
+    }
+  }
+
+  const hours = source.quietHours as Partial<QuietHours> | null | undefined;
+
+  if (isClock(hours?.from) && isClock(hours?.to) && hours.from !== hours.to) {
+    coach.quietHours = { from: hours.from, to: hours.to };
   }
 
   if (nonEmptyString(source.diaryOn)) {

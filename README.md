@@ -34,6 +34,10 @@ A desktop avatar that asks you to do your tasks and cheers you on
   With a decision model, the model looks at the moment once a minute and may ask sooner, or wait for
   up to twice that long. It is told the task, how long you have been at the computer, and when you
   answered before. Switch this off in the settings.
+- `Be quiet for 1 hour` and `Take today off` in the menu send it to sleep: it closes its eyes and says
+  nothing by itself, but you can still click it and talk. `Come back` wakes it. A day ends at 5 in the
+  morning. Quiet hours for every day are in the settings. What comes due meanwhile waits, and seien does not
+  hand it to you all at once afterwards.
 - On Windows it also stays quiet while something fills the screen, such as a game or a presentation.
   If you allow it in the settings, the decision model is told the name of the app you are using.
 - It stays quiet while you are away: no key or mouse for 5 minutes, or a locked screen. It never

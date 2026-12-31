@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   addOffsets,
+  dozeOffsets,
+  dozeStep,
   emotionSeconds,
   emotionWeight,
   envelope,
@@ -78,6 +80,14 @@ test("idle motion and a gesture add up", () => {
   const idle = idleOffsets(1, vrm1).turns.chest!;
   const bow = gestureOffsets("bow", 1, vrm1).turns.chest!;
   expect(sum.turns.chest![0]).toBeCloseTo(idle[0] + bow[0]);
+});
+
+test("dozes off and wakes over two seconds, with the head sinking forward", () => {
+  expect(dozeStep(0, true, 1)).toBe(0.5);
+  expect(dozeStep(0.9, true, 1)).toBe(1);
+  expect(dozeStep(0.2, false, 1)).toBe(0);
+  expect(dozeOffsets(0, vrm1).turns.head![0]).toBe(0);
+  expect(dozeOffsets(1, vrm1).turns.head![0]).toBeGreaterThan(0.2);
 });
 
 test("an expression shows, holds and fades", () => {

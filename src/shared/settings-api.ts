@@ -23,6 +23,9 @@ export type ConnectionForm = {
   looksForUpdates: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;
+  /** Hours without a word from seien, such as "22:00" and "07:00"; both empty for none. */
+  quietFrom: string;
+  quietTo: string;
   /** Whether the decision model chooses the moment to ask, and not only the clock. */
   judges: boolean;
   /** Whether that model is told the name of the app in front. */
@@ -66,6 +69,9 @@ export type ConnectionUpdate = {
   looksForUpdates: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;
+  /** Hours without a word from seien, such as "22:00" and "07:00"; both empty for none. */
+  quietFrom: string;
+  quietTo: string;
   /** Whether the decision model chooses the moment to ask, and not only the clock. */
   judges: boolean;
   /** Whether that model is told the name of the app in front. */

@@ -66,6 +66,8 @@ window.seien.onPerform((performance) => {
   avatar.perform(performance);
 });
 
+window.seien.onDoze(avatar.doze);
+
 window.seien.onAvatarChanged(() => {
   void refreshAvatar();
 });

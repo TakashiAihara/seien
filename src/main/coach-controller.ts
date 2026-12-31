@@ -28,6 +28,7 @@ import {
 import { soundsUnsafe } from "./care";
 import { type Deeds, defaultDiaryAt, type Diary, diaryDay, isPast, nextDayStart } from "./diary";
 import { createDiaryTalk } from "./diary-talk";
+import { inQuietHours, pausedUntil } from "./quiet";
 import type { Foreground } from "./foreground";
 import { type History, summarize } from "./history";
 import { createKaneoSource } from "./kaneo";
@@ -147,12 +148,19 @@ export type CoachController = {
   ): Promise<boolean>;
   /** Writes the day's diary with the user. */
   startDiary(): Promise<void>;
+  /** Leaves the user in peace for an hour or until the next day. */
+  pause(how: "hour" | "day"): Promise<void>;
+  /** Ends that, and speaks up again. */
+  resume(): Promise<void>;
   /** Drops the open question and any ask under way, because tasks now come from another place. */
   reset(): void;
   /** Starts the periodic asks. */
   start(): void;
   stop(): void;
 };
+
+/** `paused` is the end of the quiet the user asked for; `asleep` also counts the quiet hours. */
+export type Quiet = { paused?: Date; asleep: boolean };
 
 /** The open question, with the place its task came from: the answer goes back there. */
 type Question = {
@@ -210,6 +218,8 @@ export function createCoachController(options: {
   /** Looks at the window in front, if the user allows that; it may fail. */
   look: () => Promise<Look | undefined>;
   log: ActivityLog;
+  /** Told every minute, and when it changes, whether seien leaves the user in peace. */
+  onQuiet?: (state: Quiet) => void;
   locale: Locale;
   createSource?: typeof createKaneoSource;
 }): CoachController {
@@ -245,6 +255,8 @@ export function createCoachController(options: {
   let reactions = 0;
   let lastAskAt = 0;
   let lastCheerAt = 0;
+  /** When it was last quiet because the user wants that. The time to the next ask counts from here. */
+  let quietAt = 0;
   /** The day a line by seien itself last came with the days from the diary. */
   let thoughtOfDaysOn: string | undefined;
   /** The user is working on the open question's task, and the avatar keeps quiet until then. */
@@ -358,6 +370,21 @@ export function createCoachController(options: {
 
   /** Whether seien leaves the user alone until the next day, after they told it of danger. */
   const resting = () => Date.parse(options.settings.coach?.quietUntil ?? "") > Date.now();
+
+  const paused = () => pausedUntil(options.settings.coach, new Date());
+
+  /** Whether the user wants no word from seien right now, unless they turn to it. */
+  const hushed = () =>
+    paused() !== undefined || inQuietHours(options.settings.coach?.quietHours, new Date());
+
+  function tellQuiet(): void {
+    const until = paused();
+    options.onQuiet?.({
+      ...(until ? { paused: until } : {}),
+      // It does not sleep while they talk, or after they told it that they are not well.
+      asleep: hushed() && !resting() && !options.bubbleVisible(),
+    });
+  }
 
   /** The model that writes what the avatar says, or undefined when none is set up. */
   const llm = () => writerOf(options.settings.coach, options.secrets());
@@ -1519,14 +1546,16 @@ export function createCoachController(options: {
     diary.expire(new Date());
     // Read every time, because it also learns from it when the user came back.
     const present = options.presence();
+    tellQuiet();
 
-    if (resting()) {
+    if (paused()) {
+      quietAt = Date.now();
       return;
     }
 
     const model = judgeOf();
     const minutes = options.settings.coach?.intervalMinutes ?? defaultIntervalMinutes;
-    const sinceLastAsk = Date.now() - lastAskAt;
+    const sinceLastAsk = Date.now() - Math.max(lastAskAt, quietAt);
     const due = sinceLastAsk >= minutes * 60_000;
 
     const promised = promiseDue(Date.now());
@@ -1547,6 +1576,12 @@ export function createCoachController(options: {
         await checkIn(question);
       }
 
+      return;
+    }
+
+    // Work that the user started within the quiet hours still gets its one question above.
+    if (hushed()) {
+      quietAt = Date.now();
       return;
     }
 
@@ -1633,7 +1668,7 @@ export function createCoachController(options: {
   /** Whether it is time for a word of encouragement: halfway between two asks, while they work. */
   function cheerDue(present: Presence, intervalMinutes: number): boolean {
     const coach = options.settings.coach;
-    const since = Date.now() - Math.max(lastAskAt, lastCheerAt);
+    const since = Date.now() - Math.max(lastAskAt, lastCheerAt, quietAt);
 
     return (
       coach?.looks === true &&
@@ -1824,7 +1859,7 @@ export function createCoachController(options: {
     async announce(text, { button, manual = false }) {
       if (!manual) {
         const quiet =
-          resting() || togetherUntil !== undefined || judging || !free(options.presence());
+          hushed() || togetherUntil !== undefined || judging || !free(options.presence());
 
         if (quiet || covered(await options.foreground()) || !free(options.presence())) {
           return false;
@@ -2030,6 +2065,41 @@ export function createCoachController(options: {
       );
     },
 
+    async pause(how) {
+      const episode = options.log.episode();
+      const now = new Date();
+      const until = how === "hour" ? new Date(now.getTime() + 60 * 60_000) : nextDayStart(now);
+      episode.record("paused", { how, until: until.toISOString() });
+
+      if (busy) {
+        abandon("the user wanted quiet");
+      }
+
+      diary.end("the user wanted quiet");
+      withdraw();
+      (options.settings.coach ??= {}).pausedUntil = until.toISOString();
+      saveQuietly();
+      const line = how === "hour" ? words.rest.hour(clock(until)) : words.rest.day;
+      say(episode, line, [], 8_000);
+      tellQuiet();
+      await react(episode, { event: "rest", task: undefined, line });
+    },
+
+    async resume() {
+      const episode = options.log.episode();
+      episode.record("resumed");
+      delete options.settings.coach?.pausedUntil;
+      delete options.settings.coach?.quietUntil;
+      quietAt = 0;
+      saveQuietly();
+      tellQuiet();
+
+      if (!busy && !diary.active() && !question) {
+        say(episode, words.rest.over, [], 8_000);
+        await react(episode, { event: "rest", task: undefined, line: words.rest.over });
+      }
+    },
+
     reset() {
       diary.end("the kaneo connection changed");
       abandon("the kaneo connection changed");
@@ -2046,9 +2116,10 @@ export function createCoachController(options: {
     },
 
     start() {
+      tellQuiet();
       firstTimer = setTimeout(() => {
         // The user may have asked from the tray or connected kaneo in the meantime.
-        if (lastAskAt === 0 && !resting() && !options.bubbleVisible() && !options.presence().away) {
+        if (lastAskAt === 0 && !hushed() && !options.bubbleVisible() && !options.presence().away) {
           void askNow("timer");
         }
       }, firstAskDelayMs);

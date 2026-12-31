@@ -7,6 +7,8 @@ export type SeienApi = {
   onAvatarChanged(listener: () => void): void;
   /** Called when the avatar should change its expression and play a motion. */
   onPerform(listener: (performance: Performance) => void): void;
+  /** Called with whether the avatar should doze, because the user wants quiet. */
+  onDoze(listener: (dozing: boolean) => void): void;
   /** Whether the pointer is over a pixel of the avatar. */
   setHit(hit: boolean): void;
   /** A drag of the window has started. */

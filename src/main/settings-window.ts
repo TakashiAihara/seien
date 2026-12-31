@@ -41,6 +41,8 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     isTexts(v.looksAt) &&
     typeof v.cheers === "boolean" &&
     typeof v.diary === "boolean" &&
+    typeof v.quietFrom === "string" &&
+    typeof v.quietTo === "string" &&
     typeof v.diaryAt === "string" &&
     typeof v.diaryFolder === "string" &&
     typeof v.learnsFromDiary === "boolean" &&

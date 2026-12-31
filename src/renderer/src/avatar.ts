@@ -5,6 +5,9 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { type Emotion, emotions, type Gesture, type Performance } from "../../shared/performance";
 import {
   addOffsets,
+  dozeOffsets,
+  dozeStep,
+  emotionSeconds,
   emotionWeight,
   type Facing,
   facingOf,
@@ -22,6 +25,8 @@ type AvatarRenderer = {
   show(avatar: VRM): void;
   clear(): void;
   perform(performance: Performance): void;
+  /** Closes the avatar's eyes until it is told to wake; it opens them to perform. */
+  doze(dozing: boolean): void;
 };
 
 /** Room above the avatar's head, as a share of its height, so that raised arms stay in view. */
@@ -59,6 +64,9 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
   let facing: Facing = facingOf("1");
   let gesture: { name: Gesture; start: number } | undefined;
   let emotion: { name: Emotion; start: number } | undefined;
+  let dozing = false;
+  /** From awake (0) to asleep (1). */
+  let dozed = 0;
   const turn = new THREE.Quaternion();
   const euler = new THREE.Euler();
   let hit = false;
@@ -113,7 +121,7 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
       return;
     }
 
-    let offsets = idleOffsets(seconds, facing);
+    let offsets = addOffsets(idleOffsets(seconds, facing), dozeOffsets(dozed, facing));
 
     if (gesture) {
       offsets = addOffsets(offsets, gestureOffsets(gesture.name, seconds - gesture.start, facing));
@@ -334,9 +342,11 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
 
     if (currentVrm) {
       const expressionManager = currentVrm.expressionManager;
+      const performing = emotion !== undefined && seconds - emotion.start < emotionSeconds;
+      dozed = dozeStep(dozed, dozing && !performing, Math.min(delta, 0.1));
 
       if (expressionManager?.getExpression("blink")) {
-        expressionManager.setValue("blink", blinkWeight(seconds));
+        expressionManager.setValue("blink", Math.max(blinkWeight(seconds), dozed));
       }
 
       pose(currentVrm, seconds);
@@ -394,6 +404,10 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
         performance.gesture === "none" ? undefined : { name: performance.gesture, start: now };
       emotion = { name: performance.emotion, start: now };
       needsReCheck = true;
+    },
+
+    doze(value) {
+      dozing = value;
     },
 
     clear() {

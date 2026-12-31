@@ -18,6 +18,10 @@ const api: SeienApi = {
     });
   },
 
+  onDoze: (listener) => {
+    ipcRenderer.on("seien:doze", (_event, dozing: unknown) => listener(dozing === true));
+  },
+
   setHit: (hit) => {
     ipcRenderer.send("seien:set-hit", hit);
   },

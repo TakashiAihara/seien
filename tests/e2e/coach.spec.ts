@@ -306,6 +306,41 @@ test("puts a task off when the user answers later, and asks for the next one", a
   }
 });
 
+test("is quiet for the day when the user takes it off, and comes back when told", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const settingsFile = join(userData, "settings.json");
+  const pausedUntil = () =>
+    (JSON.parse(readFileSync(settingsFile, "utf8")) as { coach?: { pausedUntil?: string } }).coach
+      ?.pausedUntil;
+  const { app } = await start(userData);
+
+  try {
+    await app.evaluate(({ app }) => app.emit("seien:pause", "day"));
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toContainText("今日はゆっくり休んでくださいね。");
+    await expect.poll(() => new Date(pausedUntil() ?? 0).getHours()).toBe(5);
+
+    const settings = await openSettings(app);
+    await settings.locator('input[name="quietFrom"]').fill("20:00");
+    await settings.locator('input[name="quietTo"]').fill("07:00");
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toContainText("within the quiet hours");
+    await settings.locator('input[name="quietFrom"]').fill("23:00");
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+    expect(pausedUntil()).toBeDefined();
+
+    await app.evaluate(({ app }) => app.emit("seien:resume"));
+    await expect(bubble.locator("#text")).toHaveText(
+      "はい、戻りました！またよろしくお願いします。",
+    );
+    expect(pausedUntil()).toBeUndefined();
+  } finally {
+    await quit(app);
+  }
+});
+
 test("says it could not read the tasks when kaneo fails", async ({}, testInfo) => {
   const kaneo = await fakeKaneo({ apiKey: kaneoKey, tasks, failing: true });
   fakes = [kaneo];

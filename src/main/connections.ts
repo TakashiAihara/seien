@@ -112,6 +112,12 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
   coach.intervalMinutes = update.intervalMinutes;
   coach.togetherMinutes = update.togetherMinutes;
 
+  if (update.quietFrom && update.quietTo) {
+    coach.quietHours = { from: update.quietFrom, to: update.quietTo };
+  } else {
+    delete coach.quietHours;
+  }
+
   if (update.looks) {
     coach.looks = true;
   } else {
