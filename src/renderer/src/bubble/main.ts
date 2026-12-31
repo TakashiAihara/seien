@@ -2,6 +2,7 @@ import { type BubbleView, maxTalkLength } from "../../../shared/bubble-api";
 
 const bubble = document.getElementById("bubble") as HTMLDivElement;
 const text = document.getElementById("text") as HTMLParagraphElement;
+const note = document.getElementById("note") as HTMLParagraphElement;
 const buttons = document.getElementById("buttons") as HTMLDivElement;
 const talk = document.getElementById("talk") as HTMLFormElement;
 const say = document.getElementById("say") as HTMLInputElement;
@@ -81,6 +82,8 @@ function show(view: BubbleView): void {
   }
 
   text.scrollTop = 0;
+  note.hidden = view.note === undefined;
+  note.textContent = view.note ?? "";
   talk.hidden = view.input === undefined;
   say.value = view.input?.value ?? "";
   say.placeholder = view.input?.placeholder ?? "";

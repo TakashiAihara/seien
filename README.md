@@ -27,6 +27,10 @@ A desktop avatar that asks you to do your tasks and cheers you on
 - It stays quiet while you are away: no key or mouse for 5 minutes, or a locked screen. It never
   learns what you type. When it asked and how you answered stays in `history.json` in the settings
   folder for 60 days, without the task; clear it in the settings.
+- On Windows you can let the avatar look at the window you are using, in the apps you name. It then
+  cheers you on about what you are doing, finds a better way into the task it asks for, and answers when
+  you ask about your screen. The bubble says when it looked. The picture goes to the model that writes
+  what the avatar says; it is never saved, not even in the log. This is off until you switch it on.
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
 - Instead of Claude, a model on your own computer or network can write what the avatar says: any server
   with the Anthropic Messages API (`/v1/messages`), such as [Ollama](https://ollama.com), or any

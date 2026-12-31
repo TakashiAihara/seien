@@ -40,6 +40,9 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.intervalMinutes === "number" &&
     typeof v.judges === "boolean" &&
     typeof v.sharesApp === "boolean" &&
+    typeof v.looks === "boolean" &&
+    isTexts(v.looksAt) &&
+    typeof v.cheers === "boolean" &&
     typeof v.forgetHistory === "boolean" &&
     typeof keys === "object" &&
     keys !== null &&

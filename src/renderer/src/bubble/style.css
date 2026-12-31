@@ -134,6 +134,18 @@ body {
   overflow-wrap: anywhere;
 }
 
+#note {
+  flex-shrink: 0;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--ink) 75%, transparent);
+}
+
+#note[hidden] {
+  display: none;
+}
+
 /* Keeps the words clear of the close button. */
 #bubble:has(> #close:not([hidden])) #text {
   padding-right: 18px;

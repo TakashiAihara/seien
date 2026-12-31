@@ -24,6 +24,11 @@ export type CoachSettings = {
   judges?: boolean;
   /** Whether the decision model is told which app the user is in; not unless they say so. */
   sharesApp?: boolean;
+  /** Whether seien may take pictures of the user's window, and in which apps. */
+  looks?: boolean;
+  looksAt?: string[];
+  /** False when it should not speak up just to cheer the user on. */
+  cheers?: boolean;
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
   snoozes?: Record<string, string>;
 };
@@ -93,6 +98,18 @@ function loadCoach(value: unknown): CoachSettings | undefined {
     nonEmptyString(decider.model)
   ) {
     coach.decider = { url: decider.url, model: decider.model };
+  }
+
+  if (source.looks === true) {
+    coach.looks = true;
+  }
+
+  if (Array.isArray(source.looksAt)) {
+    coach.looksAt = source.looksAt.filter(nonEmptyString);
+  }
+
+  if (source.cheers === false) {
+    coach.cheers = false;
   }
 
   if (source.sharesApp === true) {

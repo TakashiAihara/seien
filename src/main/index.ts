@@ -35,7 +35,9 @@ import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel, defaultLlmUrl } from "./llm";
 import { createForegroundReader } from "./foreground";
+import { pictureOf } from "./screen";
 import { createHistory } from "./history";
+import { createLook } from "./look";
 import { createMemory } from "./memory";
 import { awayAfterSeconds, createPresence } from "./presence";
 import { loadPage, rendererPreload } from "./pages";
@@ -314,6 +316,18 @@ if (!app.requestSingleInstanceLock()) {
     const memory = createMemory(join(app.getPath("userData"), "memory.json"));
     const history = createHistory(join(app.getPath("userData"), "history.json"));
     const foreground = createForegroundReader();
+    /** Names for the settings to offer. They are not written down. */
+    const seenApps = new Set<string>();
+    const noticeApp = async () => {
+      const front = await foreground.read();
+
+      if (front?.app && seenApps.size < 30) {
+        seenApps.add(front.app);
+      }
+
+      return front;
+    };
+    const noticing = setInterval(() => void noticeApp(), 60_000);
     const presence = createPresence(() => ({
       idleSeconds: powerMonitor.getSystemIdleTime(),
       locked: powerMonitor.getSystemIdleState(awayAfterSeconds) === "locked",
@@ -354,7 +368,12 @@ if (!app.requestSingleInstanceLock()) {
       memory,
       history,
       presence,
-      foreground: foreground.read,
+      foreground: noticeApp,
+      look: createLook({
+        apps: () => (settings.coach?.looks ? settings.coach.looksAt : undefined),
+        foreground: noticeApp,
+        picture: pictureOf,
+      }),
       log,
       locale: localeOf(app.getLocale()),
     });
@@ -378,6 +397,10 @@ if (!app.requestSingleInstanceLock()) {
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,
           judges: coachSettings.judges !== false,
           sharesApp: coachSettings.sharesApp === true,
+          looks: coachSettings.looks === true,
+          looksAt: coachSettings.looksAt ?? [],
+          cheers: coachSettings.cheers !== false,
+          seenApps: [...seenApps],
           saved: {
             kaneo: keyState(keys, "kaneo"),
             llm: keyState(keys, "llm"),
@@ -442,6 +465,7 @@ if (!app.requestSingleInstanceLock()) {
 
     win.on("closed", () => {
       coach?.stop();
+      clearInterval(noticing);
       foreground.stop();
     });
     let menu = createMenu(win, settingsFile, settings);

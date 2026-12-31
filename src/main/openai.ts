@@ -28,8 +28,9 @@ export function openaiAddress(url: string): string {
 }
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
+type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 type Message =
-  | { role: "system" | "user"; content: string }
+  | { role: "system" | "user"; content: string | Part[] }
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
@@ -44,6 +45,14 @@ function toChat({ role, content }: Anthropic.Beta.BetaMessageParam): Message[] {
   let text = "";
   const calls: ToolCall[] = [];
   const results: Message[] = [];
+  const pictures: Part[] = [];
+
+  const picture = (block: Anthropic.Beta.BetaImageBlockParam) => {
+    if (block.source.type === "base64") {
+      const url = `data:${block.source.media_type};base64,${block.source.data}`;
+      pictures.push({ type: "image_url", image_url: { url } });
+    }
+  };
 
   for (const block of content ?? []) {
     if (block.type === "text") {
@@ -52,8 +61,20 @@ function toChat({ role, content }: Anthropic.Beta.BetaMessageParam): Message[] {
       const { id, name, input } = block;
       calls.push({ id, type: "function", function: { name, arguments: JSON.stringify(input) } });
     } else if (block.type === "tool_result") {
-      const result = typeof block.content === "string" ? block.content : "";
+      let result = typeof block.content === "string" ? block.content : "";
+
+      // The answer to a tool can only be text there, so its picture follows as the user's.
+      for (const part of Array.isArray(block.content) ? block.content : []) {
+        if (part.type === "text") {
+          result += part.text;
+        } else if (part.type === "image") {
+          picture(part);
+        }
+      }
+
       results.push({ role: "tool", tool_call_id: block.tool_use_id, content: result });
+    } else if (block.type === "image") {
+      picture(block);
     }
   }
 
@@ -65,6 +86,12 @@ function toChat({ role, content }: Anthropic.Beta.BetaMessageParam): Message[] {
         ...(calls.length > 0 ? { tool_calls: calls } : {}),
       },
     ];
+  }
+
+  if (pictures.length > 0) {
+    const words: Part[] = text ? [{ type: "text", text }] : [];
+
+    return [...results, { role: "user", content: [...pictures, ...words] }];
   }
 
   return [...results, ...(text ? [{ role: "user" as const, content: text }] : [])];

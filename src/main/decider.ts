@@ -24,6 +24,7 @@ const eventMeaning: Record<CoachEvent, string> = {
   later: "The user said they will do the task later.",
   nothing: "There is no task to ask for right now.",
   error: "Something went wrong, and the avatar is telling the user so.",
+  cheer: "The avatar noticed what the user is working on and is cheering them on.",
   talk: "The avatar is answering the user in a conversation.",
 };
 
@@ -190,6 +191,8 @@ export type Moment = {
     minutesAtTheComputer: number;
     /** Only when the user agreed to share it. */
     appInFront?: string;
+    /** In a few words, from a picture of their window, when they agreed to that. */
+    doing?: string;
   };
   history: HistorySummary;
 };

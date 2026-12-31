@@ -10,6 +10,8 @@ export type BubbleView = {
   text: string;
   /** The avatar is still thinking about what to say. */
   thinking?: boolean;
+  /** In small letters under the line: what the avatar looked at to say this. */
+  note?: string;
   buttons: { action: BubbleAction; label: string }[];
   /** A field to talk to the avatar with, when it is listening. */
   input?: { placeholder: string; send: string; value?: string };

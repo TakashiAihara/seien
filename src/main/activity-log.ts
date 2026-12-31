@@ -109,6 +109,11 @@ export function createActivityLog(options: {
   }
 
   function redact(text: string): string {
+    // A picture of the user's screen, as the two kinds of API take it.
+    if (/^(data:image\/jpeg;base64,)?\/9j\/[A-Za-z0-9+/=]{100,}$/.test(text)) {
+      return `[a picture of ${Math.round((text.length * 3) / 4 / 1024)} KB, not kept]`;
+    }
+
     let clean = withoutUserInfo(text);
 
     // The longest first, in case one key contains another.

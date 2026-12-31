@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -471,6 +472,61 @@ test("talks through a server with the OpenAI-compatible API", async ({}, testInf
     expect(sent[0]!.body.messages.map((message) => message.role)).toEqual(["system", "user"]);
   } finally {
     await quit(app);
+    own.close();
+  }
+});
+
+test("looks at the window behind it when the user asks", async ({}, testInfo) => {
+  test.skip(process.platform !== "win32", "Only Windows tells which window is in front");
+  test.setTimeout(90_000);
+  const pictures: string[] = [];
+  const own = createServer((request, response) => {
+    let text = "";
+    request.on("data", (chunk) => (text += chunk));
+    request.on("end", () => {
+      const picture = /data:image\/jpeg;base64,([A-Za-z0-9+/=]+)/.exec(text)?.[1];
+      const asksMotion = !text.includes("look_at_screen");
+
+      if (picture) {
+        pictures.push(picture);
+      }
+
+      const message = asksMotion
+        ? { content: '{"emotion":"happy","gesture":"nod"}' }
+        : text.includes('"role":"tool"')
+          ? { content: picture ? "見えました" : "見えません" }
+          : { tool_calls: [{ id: "c", function: { name: "look_at_screen", arguments: "{}" } }] };
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ choices: [{ message }] }));
+    });
+  });
+  await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, {
+    llmApi: "openai",
+    llmUrl: `http://127.0.0.1:${(own.address() as AddressInfo).port}/v1`,
+    llmModel: "m",
+    decidesItself: true,
+    looks: true,
+    looksAt: ["Notepad", "notepad"],
+  });
+  const notepad = spawn("notepad.exe", [], { stdio: "ignore" });
+  const { app } = await start(userData);
+
+  try {
+    await app.evaluate(({ app }) => app.emit("seien:talk"));
+    const bubble = await pageAt(app, "bubble");
+
+    await expect(async () => {
+      await bubble.getByPlaceholder("話しかける").fill("何が見える？");
+      await bubble.getByRole("button", { name: "送る" }).click();
+      await expect(bubble.locator("#text")).toHaveText("見えました", { timeout: 25_000 });
+    }).toPass({ timeout: 80_000 });
+    await expect(bubble.locator("#note")).toHaveText("Notepad の画面を見ました");
+    expect(Buffer.from(pictures[0]!, "base64").length).toBeGreaterThan(1_000);
+  } finally {
+    await quit(app);
+    notepad.kill();
     own.close();
   }
 });

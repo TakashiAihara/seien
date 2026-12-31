@@ -63,6 +63,10 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
     return `Each thing to remember can have at most ${maxFactLength} characters.`;
   }
 
+  if (update.looks && update.looksAt.every((app) => app.trim() === "")) {
+    return "Enter the apps seien may look at, one per line.";
+  }
+
   const problem = describe("decision model", update.deciderUrl.trim());
 
   if (problem !== undefined) {

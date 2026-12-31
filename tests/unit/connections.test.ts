@@ -28,6 +28,9 @@ const keep: ConnectionUpdate = {
   intervalMinutes: 30,
   judges: true,
   sharesApp: false,
+  looks: false,
+  looksAt: [],
+  cheers: true,
   forgetHistory: false,
   keys: { kaneo: "", llm: "", decider: "" },
 };

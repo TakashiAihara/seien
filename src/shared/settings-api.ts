@@ -26,6 +26,13 @@ export type ConnectionForm = {
   judges: boolean;
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
+  /** Whether seien may look at the window in front, and the apps where it may. */
+  looks: boolean;
+  looksAt: string[];
+  /** Whether it speaks up to cheer the user on about what it sees. */
+  cheers: boolean;
+  /** Apps that were in front since seien started, to pick from. */
+  seenApps: string[];
   /** What the avatar remembers, oldest first. */
   facts: readonly string[];
   /** Which keys are already saved, and which of those the system cannot decrypt right now. */
@@ -54,6 +61,11 @@ export type ConnectionUpdate = {
   judges: boolean;
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
+  /** Whether seien may look at the window in front, and the apps where it may. */
+  looks: boolean;
+  looksAt: string[];
+  /** Whether it speaks up to cheer the user on about what it sees. */
+  cheers: boolean;
   /** What the user changed in the memory. The avatar may have learned more since the page loaded. */
   memory: { add: string[]; remove: string[] };
   /** Forget when the user was asked and how they answered. */

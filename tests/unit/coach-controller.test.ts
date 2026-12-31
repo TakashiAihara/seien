@@ -6,6 +6,7 @@ import { createCoachController } from "../../src/main/coach-controller";
 import type { Foreground } from "../../src/main/foreground";
 import type { HistoryEntry, HistoryKind } from "../../src/main/history";
 import { changeFacts, type Memory, type MemoryChange } from "../../src/main/memory";
+import type { Look } from "../../src/main/look";
 import type { Presence } from "../../src/main/presence";
 import type { Secrets } from "../../src/main/secrets";
 import type { Settings } from "../../src/main/settings";
@@ -91,6 +92,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   };
   const history: HistoryEntry[] = [];
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
+  const seen: Look[] = [];
   const front: Foreground = { app: "Editor", fullScreen: false };
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
@@ -107,6 +109,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     },
     presence: () => presence,
     foreground: async () => front,
+    look: async () => seen.at(-1),
     log: createActivityLog({
       sink: (line) => logged.push(JSON.parse(line)),
       secrets: () => ["k-secret"],
@@ -133,6 +136,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     history,
     presence,
     front,
+    seen,
     a,
     b,
     isVisible: () => visible,
@@ -816,6 +820,90 @@ describe("the moment to ask", () => {
     expect(sent[0]).toBe("https://own/v1/chat/completions");
     expect(views).toHaveLength(2);
     coach.stop();
+  });
+
+  describe("with a look at the screen", () => {
+    const picture = { mediaType: "image/jpeg" as const, data: "/9j/x" };
+    let words: string[];
+    let bodies: string[];
+
+    /** Started with a model of the user's own that says these words in order. */
+    async function looking(keys: Secrets = { kaneo: "k" }) {
+      words = [];
+      bodies = [];
+      const it = await started(keys);
+      Object.assign(it.settings.coach!, {
+        looks: true,
+        llmUrl: "https://own/v1",
+        llmApi: "openai",
+      });
+      it.seen.push({ app: "Editor", picture });
+      it.presence.presentMinutes = 30;
+      spyOn(globalThis, "fetch").mockImplementation((async (url: string, init: RequestInit) => {
+        if (!url.startsWith("https://own")) {
+          const { state, questions } = JSON.parse(String(init.body));
+          return "moment" in questions
+            ? (asked.push({ state }),
+              Response.json({ answers: { moment: answers.shift() ?? { choice: "wait" } } }))
+            : Response.json({
+                answers: { emotion: { choice: "happy" }, gesture: { choice: "cheer" } },
+              });
+        }
+        bodies.push(String(init.body));
+        return Response.json({ choices: [{ message: { content: words.shift() ?? "NONE" } }] });
+      }) as unknown as typeof fetch);
+
+      return it;
+    }
+
+    test("cheers the user on halfway between two asks, and says what it looked at", async () => {
+      const { views, coach } = await looking();
+      words = ["Nice pace!"];
+      await pass(28);
+      expect(views).toHaveLength(1);
+      await pass(4);
+      expect(views).toHaveLength(2);
+      expect(views[1]).toMatchObject({ text: "Nice pace!", note: "Looked at Editor" });
+      expect(bodies[0]).toContain("image/jpeg");
+      coach.stop();
+    });
+
+    test("does not cheer while the user is not working, nor when told not to", async () => {
+      const { views, coach, presence, settings } = await looking();
+      words = ["Nice pace!"];
+      presence.idleSeconds = 200;
+      await pass(35);
+      presence.idleSeconds = 3;
+      settings.coach!.cheers = false;
+      await pass(15);
+      expect(views).toHaveLength(1);
+      expect(bodies).toHaveLength(0);
+      coach.stop();
+    });
+
+    test("waits its turn again after it found nothing to say", async () => {
+      const { views, coach } = await looking();
+      await pass(50);
+      expect(views).toHaveLength(1);
+      expect(bodies).toHaveLength(1);
+      coach.stop();
+    });
+
+    test("tells the decision model what the user is doing only when it was unsure", async () => {
+      const { coach } = await looking({ kaneo: "k", decider: "d" });
+      words = ["Reading, no typing."];
+      answers = [
+        { choice: "wait", confidence: 0.9 },
+        { choice: "wait", confidence: 0.4 },
+        { choice: "wait", confidence: 0.9 },
+      ];
+      await pass(7);
+      expect(asked.length).toBeGreaterThanOrEqual(3);
+      expect(asked[1]!.state).not.toContain("doing");
+      expect(JSON.parse(asked[2]!.state).user.doing).toBe("Reading, no typing.");
+      expect(bodies).toHaveLength(1);
+      coach.stop();
+    });
   });
 
   test("remembers when it asked and what the answer was, but not for which task", async () => {

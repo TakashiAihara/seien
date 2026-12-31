@@ -29,13 +29,16 @@ import { createKaneoSource } from "./kaneo";
 import {
   defaultLlmModel,
   failureOf,
+  describeLook,
   type Llm,
   pickMoment,
   pickPerformance,
   talkContext,
   writeAsk,
+  writeCheer,
   writeReply,
 } from "./llm";
+import type { Look } from "./look";
 import type { Memory, MemoryChange } from "./memory";
 import type { Presence } from "./presence";
 import type { Secrets } from "./secrets";
@@ -48,6 +51,10 @@ const firstAskDelayMs = 15_000;
 const checkEveryMs = 60_000;
 /** Right after an ask, the decision model is not even consulted about the next one. */
 const quietAfterAskMs = 5 * 60_000;
+/** Someone who touched the keyboard or the mouse within this time is in the middle of something. */
+const workingWithinSeconds = 2 * 60;
+/** Below this, the decision model is unsure enough to be told what the user is doing. */
+const sureFrom = 0.6;
 /** After this long without a word, a conversation no longer holds back the periodic asks. */
 const talkEndsAfterMs = 10 * 60_000;
 
@@ -103,6 +110,8 @@ export function createCoachController(options: {
   history: History;
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
+  /** Looks at the window in front, if the user allows that; it may fail. */
+  look: () => Promise<Look | undefined>;
   log: ActivityLog;
   locale: Locale;
   createSource?: typeof createKaneoSource;
@@ -126,6 +135,7 @@ export function createCoachController(options: {
   let abandonedBecause = "";
   let reactions = 0;
   let lastAskAt = 0;
+  let lastCheerAt = 0;
   let timer: NodeJS.Timeout | undefined;
   let firstTimer: NodeJS.Timeout | undefined;
 
@@ -198,6 +208,28 @@ export function createCoachController(options: {
     });
 
     return task;
+  }
+
+  /** Looks at the window in front, and notes in the log that it did. Nothing depends on it. */
+  async function look(episode: Episode, why: string): Promise<Look | undefined> {
+    if (!options.settings.coach?.looks) {
+      return undefined;
+    }
+
+    try {
+      const seen = await options.look();
+
+      if (seen) {
+        episode.record("looked", { at: seen.app, why });
+      }
+
+      return seen;
+    } catch (error) {
+      console.warn("Could not look at the window in front", error);
+      episode.record("failed", { what: "look at the window in front", error });
+
+      return undefined;
+    }
   }
 
   async function react(episode: Episode, { event, task, line }: Reaction): Promise<void> {
@@ -273,11 +305,14 @@ export function createCoachController(options: {
     text: string,
     buttons: BubbleView["buttons"],
     hideAfterMs?: number,
+    saw?: string,
   ): void {
-    show({ text, buttons }, hideAfterMs === undefined ? {} : { hideAfterMs });
+    show({ text, buttons, ...noteOf(saw) }, hideAfterMs === undefined ? {} : { hideAfterMs });
     episode.record("said", { text, buttons: buttons.map((button) => button.label) });
   }
 
+  /** Tells the user that the avatar looked at this app. */
+  const noteOf = (saw: string | undefined) => (saw === undefined ? {} : { note: words.saw(saw) });
   const closeOnly = (): BubbleView["buttons"] => [{ action: "close", label: words.closeButton }];
   const answerButtons = (): BubbleView["buttons"] => [
     { action: "done", label: words.doneButton },
@@ -288,7 +323,7 @@ export function createCoachController(options: {
   function sayAndListen(
     episode: Episode,
     text: string,
-    how: { focus?: boolean; value?: string } = {},
+    how: { focus?: boolean; value?: string; saw?: string | undefined } = {},
   ): void {
     const buttons = [...(question ? answerButtons() : []), ...closeOnly()];
     const input = {
@@ -296,7 +331,7 @@ export function createCoachController(options: {
       send: words.sendButton,
       ...(how.value === undefined ? {} : { value: how.value }),
     };
-    show({ text, buttons, input }, { focus: how.focus === true });
+    show({ text, buttons, input, ...noteOf(how.saw) }, { focus: how.focus === true });
     talking = true;
     lastTalkAt = Date.now();
     episode.record("said", { text, buttons: buttons.map((button) => button.label) });
@@ -410,8 +445,15 @@ export function createCoachController(options: {
     const fixedLine = words.ask(task.title);
     let line = fixedLine;
     const model = llm();
+    let seen: Look | undefined;
 
     if (model) {
+      seen = await look(episode, "to ask for the task");
+
+      if (stale()) {
+        return undefined;
+      }
+
       try {
         line = await writeAsk({
           ...model,
@@ -419,10 +461,12 @@ export function createCoachController(options: {
           facts: facts() ?? [],
           locale: options.locale,
           now,
+          look: seen,
           fetch: episode.fetch(logName(model)),
         });
       } catch (error) {
         console.warn("The model did not write the line; using the default one", error);
+        seen = undefined;
         episode.record("default-line", { reason: "the model failed", error });
       }
 
@@ -434,7 +478,7 @@ export function createCoachController(options: {
     }
 
     question = { task, line, source: tasks, episode };
-    say(episode, line, answerButtons());
+    say(episode, line, answerButtons(), undefined, seen?.app);
     options.history.add("asked");
 
     // Claude saw the task's description and may repeat it, so its line stays out of the request to
@@ -571,6 +615,9 @@ export function createCoachController(options: {
         text,
         context: talkContext({ tasks, asking: question?.task, now: new Date(), facts: known }),
         facts: known,
+        look: options.settings.coach?.looks
+          ? () => look(episode, "because the user asked about it")
+          : undefined,
         fetch: episode.fetch(logName(model)),
       });
     } catch (error) {
@@ -596,11 +643,12 @@ export function createCoachController(options: {
       return undefined;
     }
 
-    const { line, memory } = answered;
+    const { line, memory, saw } = answered;
     conversation.add(text, line);
-    sayAndListen(episode, keep(episode, memory) ? line : `${line}\n${words.memoryFailed}`);
+    sayAndListen(episode, keep(episode, memory) ? line : `${line}\n${words.memoryFailed}`, { saw });
 
-    return { event: "talk", task: undefined, line };
+    // What was on the user's screen stays between them and the model that saw it.
+    return { event: "talk", task: undefined, line: saw === undefined ? line : words.saw(saw) };
   }
 
   /** Whether seien may speak up at all: the user is there, and the bubble is not in use. */
@@ -633,7 +681,10 @@ export function createCoachController(options: {
     const sinceLastAsk = Date.now() - lastAskAt;
     const due = sinceLastAsk >= minutes * 60_000;
 
-    if (judging || !free(present) || (model ? sinceLastAsk < quietAfterAskMs : !due)) {
+    const mayAsk = model ? sinceLastAsk >= quietAfterAskMs : due;
+    const mayCheer = cheerDue(present, minutes);
+
+    if (judging || !free(present) || !(mayAsk || mayCheer)) {
       return;
     }
 
@@ -650,7 +701,11 @@ export function createCoachController(options: {
 
       // However the model judges, a user who is there hears from seien after twice the usual time.
       const overdue = sinceLastAsk >= 2 * minutes * 60_000 && present.presentMinutes >= 10;
-      const verdict = model && !overdue ? await judge(model, present, front, minutes) : "unknown";
+      const verdict = !mayAsk
+        ? "wait"
+        : model && !overdue
+          ? await judge(model, present, front, minutes)
+          : "unknown";
 
       // Meanwhile the user may have started something or left.
       if (generation !== started || lastAskAt !== askedAt || !free(options.presence())) {
@@ -660,9 +715,74 @@ export function createCoachController(options: {
       if (verdict === "ask" || (verdict === "unknown" && due)) {
         await askNow(verdict === "ask" ? "judged" : "timer");
       }
+
+      // Also after an ask that found no task.
+      if (mayCheer && !busy && !options.bubbleVisible()) {
+        await cheer();
+      }
     } finally {
       judging = false;
     }
+  }
+
+  /** Whether it is time for a word of encouragement: halfway between two asks, while they work. */
+  function cheerDue(present: Presence, intervalMinutes: number): boolean {
+    const coach = options.settings.coach;
+    const since = Date.now() - Math.max(lastAskAt, lastCheerAt);
+
+    return (
+      coach?.looks === true &&
+      coach.cheers !== false &&
+      llm() !== undefined &&
+      present.idleSeconds < workingWithinSeconds &&
+      present.presentMinutes >= 5 &&
+      since >= Math.max(20, intervalMinutes / 2) * 60_000
+    );
+  }
+
+  /** Looks at what the user is doing and cheers them on, or stays quiet when nothing fits. */
+  async function cheer(): Promise<void> {
+    const model = llm();
+    // Whatever comes of it, the next one waits its turn.
+    lastCheerAt = Date.now();
+
+    if (!model) {
+      return;
+    }
+
+    const episode = options.log.episode();
+    const seen = await look(episode, "to cheer the user on");
+
+    if (!seen || busy || options.bubbleVisible()) {
+      return;
+    }
+
+    await exclusively(episode, async (stale) => {
+      try {
+        const { locale } = options;
+        const fetch = episode.fetch(logName(model));
+        const line = await writeCheer({
+          ...model,
+          look: seen,
+          locale,
+          facts: facts() ?? [],
+          fetch,
+        });
+
+        if (line === undefined || stale()) {
+          return undefined;
+        }
+
+        say(episode, line, closeOnly(), 12_000, seen.app);
+      } catch (error) {
+        console.warn("The model wrote no encouragement", error);
+        episode.record("failed", { what: "cheer the user on", error });
+        return undefined;
+      }
+
+      // The model saw the user's screen, so its line stays out of the request to the decision model.
+      return { event: "cheer", task: undefined, line: words.saw(seen.app) };
+    });
   }
 
   /** Whoever judges the moment, or undefined when only the clock should. */
@@ -685,10 +805,40 @@ export function createCoachController(options: {
 
     const model = decider();
 
-    return model
-      ? (episode, moment) =>
-          judgeMoment({ ...model, fetch: episode.fetch("decision model") }, moment)
-      : undefined;
+    if (!model) {
+      return undefined;
+    }
+
+    return async (episode, moment) => {
+      const asked = { ...model, fetch: episode.fetch("decision model") };
+      const verdict = await judgeMoment(asked, moment);
+      const writer = llm();
+
+      if (verdict.confidence === null || verdict.confidence >= sureFrom || !writer) {
+        return verdict;
+      }
+
+      const seen = await look(episode, "because the decision model was unsure");
+
+      if (!seen) {
+        return verdict;
+      }
+
+      try {
+        const doing = await describeLook({
+          ...writer,
+          look: seen,
+          fetch: episode.fetch(logName(writer)),
+        });
+
+        return await judgeMoment(asked, { ...moment, user: { ...moment.user, doing } });
+      } catch (error) {
+        console.warn("Could not tell what the user is doing", error);
+        episode.record("failed", { what: "tell what the user is doing", error });
+
+        return verdict;
+      }
+    };
   }
 
   /** Whether now is the moment to ask; "unknown" when that could not be found out. */

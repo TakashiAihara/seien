@@ -110,6 +110,26 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
   coach.decider = { url: deciderUrl, model: update.deciderModel.trim() || defaultDeciderModel };
   coach.intervalMinutes = update.intervalMinutes;
 
+  if (update.looks) {
+    coach.looks = true;
+  } else {
+    delete coach.looks;
+  }
+
+  const looksAt = [...new Set(update.looksAt.map((app) => app.trim()).filter(Boolean))];
+
+  if (looksAt.length > 0) {
+    coach.looksAt = looksAt;
+  } else {
+    delete coach.looksAt;
+  }
+
+  if (update.cheers) {
+    delete coach.cheers;
+  } else {
+    coach.cheers = false;
+  }
+
   if (update.sharesApp) {
     coach.sharesApp = true;
   } else {

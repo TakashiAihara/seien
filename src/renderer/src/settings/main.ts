@@ -11,6 +11,8 @@ const storage = document.getElementById("storage") as HTMLParagraphElement;
 const instructions = form.elements.namedItem("instructions") as HTMLTextAreaElement;
 
 const llmApi = form.elements.namedItem("llmApi") as HTMLSelectElement;
+const looksAt = form.elements.namedItem("looksAt") as HTMLTextAreaElement;
+const seenApps = document.getElementById("seenApps") as HTMLParagraphElement;
 const facts = form.elements.namedItem("facts") as HTMLTextAreaElement;
 let shownFacts: readonly string[] = [];
 
@@ -33,12 +35,15 @@ function field(name: string): HTMLInputElement {
   return element;
 }
 
-/** What the user changed in the list of facts since it was shown. */
-function memoryUpdate(): { add: string[]; remove: string[] } {
-  const lines = facts.value
+const linesOf = (area: HTMLTextAreaElement) =>
+  area.value
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
+
+/** What the user changed in the list of facts since it was shown. */
+function memoryUpdate(): { add: string[]; remove: string[] } {
+  const lines = linesOf(facts);
 
   return {
     add: lines.filter((line) => !shownFacts.includes(line)),
@@ -67,6 +72,11 @@ function render(current: ConnectionForm): void {
   field("intervalMinutes").value = String(current.intervalMinutes);
   field("judges").checked = current.judges;
   field("sharesApp").checked = current.sharesApp;
+  field("looks").checked = current.looks;
+  looksAt.value = current.looksAt.join("\n");
+  field("cheers").checked = current.cheers;
+  seenApps.textContent =
+    current.seenApps.length > 0 ? `Used since seien started: ${current.seenApps.join(", ")}` : "";
   field("forgetHistory").checked = false;
 
   for (const name of ["kaneoKey", "llmKey", "deciderKey"]) {
@@ -115,6 +125,9 @@ form.addEventListener("submit", (event) => {
       intervalMinutes: Number(field("intervalMinutes").value),
       judges: field("judges").checked,
       sharesApp: field("sharesApp").checked,
+      looks: field("looks").checked,
+      looksAt: linesOf(looksAt),
+      cheers: field("cheers").checked,
       forgetHistory: field("forgetHistory").checked,
       keys: {
         kaneo: keyUpdate("kaneo"),

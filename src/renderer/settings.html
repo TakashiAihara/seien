@@ -120,6 +120,30 @@
         >
       </fieldset>
 
+      <fieldset>
+        <legend>Looking at my screen (Windows only)</legend>
+        <label class="check"
+          ><input name="looks" type="checkbox" /> Let the avatar look at the window I am
+          using</label
+        >
+        <label
+          >Only in these apps, one per line <textarea name="looksAt" rows="3"></textarea>
+        </label>
+        <p id="seenApps" class="note"></p>
+        <label class="check"
+          ><input name="cheers" type="checkbox" /> Cheer me on about what I am doing now and
+          then</label
+        >
+        <p class="note">
+          A picture of that one window goes to the model that writes what the avatar says: when it
+          asks for a task, cheers you on, or you ask it about your screen. When the decision model
+          is unsure about the moment, it gets one sentence about what you are doing. The picture may
+          hold anything the window shows, so leave out apps with passwords or other people's
+          messages. It is never saved, not even in the log. The bubble tells you when the avatar
+          looked.
+        </p>
+      </fieldset>
+
       <p id="storage" class="note"></p>
       <p id="status" role="status"></p>
       <button type="submit">Save</button>

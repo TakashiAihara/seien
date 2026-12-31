@@ -17,6 +17,9 @@ const valid: ConnectionUpdate = {
   intervalMinutes: 60,
   judges: true,
   sharesApp: false,
+  looks: false,
+  looksAt: [],
+  cheers: true,
   forgetHistory: false,
   keys: { kaneo: "", llm: null, decider: "" },
 };

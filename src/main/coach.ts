@@ -4,7 +4,7 @@ import type { CoachTask } from "./tasks";
 export type Locale = "ja" | "en";
 
 /** The moments the avatar reacts to. */
-export type CoachEvent = "ask" | "done" | "later" | "nothing" | "error" | "talk";
+export type CoachEvent = "ask" | "done" | "later" | "nothing" | "error" | "talk" | "cheer";
 
 const priorityRank: Record<CoachTask["priority"], number> = {
   urgent: 0,
@@ -63,6 +63,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   nothing: { emotion: "relaxed", gesture: "bow" },
   error: { emotion: "sad", gesture: "none" },
   talk: { emotion: "happy", gesture: "nod" },
+  cheer: { emotion: "happy", gesture: "cheer" },
 };
 
 const words = {
@@ -80,6 +81,7 @@ const words = {
     closeButton: "閉じる",
     greeting: "はい、どうしました？",
     thinking: "…",
+    saw: (app: string) => `${app} の画面を見ました`,
     talkField: "話しかける",
     sendButton: "送る",
     talkNeedsKey:
@@ -118,6 +120,7 @@ const words = {
     closeButton: "Close",
     greeting: "Hi! What's up?",
     thinking: "…",
+    saw: (app: string) => `Looked at ${app}`,
     talkField: "Say something",
     sendButton: "Send",
     talkNeedsKey:
