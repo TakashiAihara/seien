@@ -46,7 +46,7 @@ Section
   ${EndIf}
 
   !insertmacro RequireSize "v8_context_snapshot.bin" ${SNAPSHOT_SIZE}
-  !insertmacro RequireSize "libGLESv2.dll" ${GLES_SIZE}
+  !insertmacro RequireSize "icudtl.dat" ${ICU_SIZE}
   !insertmacro RequireSize "resources.pak" ${PAK_SIZE}
 
   DetailPrint "seien を終了しています"
