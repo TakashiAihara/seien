@@ -59,11 +59,20 @@
     <section id="growing" hidden>
       <h2>What changed</h2>
       <p class="note">
-        Undo puts back what was there before. Forget also removes a note from this list. The log
-        folder keeps its own full record of every talk.
+        Undo puts back what was there before. Forget also removes a note from this list. What you
+        said stays in the earlier talks below until you delete them, and in the log folder.
       </p>
       <p id="journalStatus" role="status"></p>
       <div id="journal"></div>
+    </section>
+
+    <section id="past" hidden>
+      <h2>Earlier talks</h2>
+      <p class="row">
+        <span id="talks" class="note"></span>
+        <button id="clearTalks" type="button" class="small">Delete all</button>
+      </p>
+      <p id="talksStatus" role="status"></p>
     </section>
 
     <p class="note">

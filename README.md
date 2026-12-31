@@ -86,6 +86,9 @@ A desktop avatar that asks you to do your tasks and cheers you on
     the form of a skill. It does so from what you say or from at least three small steps you did, and
     reads them when you ask for a smaller step and while you talk. It leaves the ones you change alone.
     One that was not used for 90 days rests: it stays in the folder, but the model no longer hears of it.
+  - What you and the avatar said is kept for a year in `memory/talks`, apart from answers about your
+    screen. When you refer to something from an earlier talk, the model looks for it there by words and
+    days. `Memory…` deletes all of it at once.
 - With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
   model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's

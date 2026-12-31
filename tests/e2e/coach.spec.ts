@@ -591,6 +591,13 @@ test("keeps its memory in files that grow by themselves and that the user can ed
     await memory.locator('form[data-about="user"] button').click();
     await expect(memory.locator('form[data-about="user"] .result')).toHaveText("Saved.");
 
+    // What was said can be looked up later, until the user deletes it.
+    await expect(memory.locator("#talks")).toContainText("1 thing you said");
+    await memory.getByRole("button", { name: "Delete all" }).click();
+    await memory.getByRole("button", { name: "Really delete them?" }).click();
+    await expect(memory.locator("#past")).toBeHidden();
+    expect(readdirSync(join(userData, "memory", "talks"))).toEqual([]);
+
     // A way that seien wrote down before is there to read, change and delete.
     const way =
       '---\nname: "経費精算"\ndescription: "領収書の作業"\n---\n\n封筒を出すことから頼む。\n';

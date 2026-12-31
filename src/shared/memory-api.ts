@@ -53,6 +53,8 @@ export type MemoryForm = {
   /** The newest first. */
   journal: JournalRow[];
   ways: WayRow[];
+  /** What is kept of earlier talks. */
+  talks: { count: number; since?: string };
 };
 
 export type MemorySaveResult =
@@ -73,6 +75,8 @@ export type MemoryApi = {
   forget(about: Notebook, note: string): Promise<MemoryResult>;
   /** Takes a change back. */
   undo(id: string): Promise<MemoryResult>;
+  /** Deletes all that is kept of earlier talks. */
+  clearTalks(): Promise<MemoryResult>;
   saveWay(file: string, text: string): Promise<MemoryResult>;
   removeWay(file: string): Promise<MemoryResult>;
   /** Lets the model hear of a resting one again. */

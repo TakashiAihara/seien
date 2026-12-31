@@ -16,6 +16,7 @@ import type { Secrets } from "../../src/main/secrets";
 import type { Settings } from "../../src/main/settings";
 import type { Permissions } from "../../src/main/extension-store";
 import type { McpTool } from "../../src/main/mcp";
+import { createTalks } from "../../src/main/talks";
 import { createTaskList } from "../../src/main/task-list";
 import type { CoachTask, TaskSource } from "../../src/main/tasks";
 import type { UsableSkill } from "../../src/main/plugin-host";
@@ -100,6 +101,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     webContents: { send: (_channel: string, value: unknown) => performed.push(value) },
   };
   const memory = createMemory(mkdtempSync(join(tmpdir(), "seien-memory-")));
+  const talks = createTalks(mkdtempSync(join(tmpdir(), "seien-talks-")));
   const material = { talks: [] as TalkEntry[], reactions: [] as ReactionEntry[] };
   const own = createTaskList(join(mkdtempSync(join(tmpdir(), "seien-tasks-")), "tasks.json"));
   const place = { is: "" };
@@ -123,6 +125,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
       heard: (entry) => void material.talks.push(entry),
       reacted: (entry) => void material.reactions.push(entry),
     },
+    talks,
     tasks: own,
     toolbox: {
       tools: async () => tools,
@@ -177,6 +180,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     permissions,
     memory,
     material,
+    talks,
     history,
     presence,
     front,
@@ -565,6 +569,40 @@ describe("talking", () => {
     settings.coach!.remembers = false;
     await coach.talk(views.at(-1)!.id, "secret");
     expect(material.talks).toHaveLength(1);
+  });
+
+  test("finds what was said in an earlier talk, and leaves out what it saw on the screen", async () => {
+    const { coach, views, talks, seen, settings, episodes } = setup(undefined, { llm: "c" });
+    coach.openTalk();
+    await coach.talk(views.at(-1)!.id, "My sister moves to Kobe");
+    expect(sent[0]!.tools!.map((tool) => tool.name)).not.toContain("search_talks");
+
+    answer = () =>
+      sent.length === 2
+        ? claudeCalls(["search_talks", { words: ["kobe"] }], ["search_talks", { words: [] }])
+        : claudeSays("To Kobe!");
+    await coach.talk(views.at(-1)!.id, "Where does she move?");
+    const results = sent[2]!.messages.at(-1) as { content: { content: string }[] };
+    expect(JSON.parse(results.content[0]!.content)).toMatchObject([
+      { user: "My sister moves to Kobe", you: "answer 1" },
+    ]);
+    expect(results.content[1]).toMatchObject({ is_error: true });
+    expect(episodes()[2]).toContain("talks-searched");
+
+    settings.coach!.looks = true;
+    seen.push({ app: "Editor", picture: { mediaType: "image/jpeg", data: "aGk=" } });
+    answer = () =>
+      sent.length === 4 ? claudeCalls(["look_at_screen", {}]) : claudeSays("A letter.");
+    await coach.talk(views.at(-1)!.id, "What am I writing?");
+    expect(talks.search({ words: ["writing"] }).at(-1)).toEqual({
+      at: expect.any(String),
+      user: "What am I writing?",
+    });
+
+    settings.coach!.remembers = false;
+    await coach.talk(views.at(-1)!.id, "And now?");
+    expect(talks.summary().count).toBe(3);
+    expect(sent.at(-1)!.tools!.map((tool) => tool.name)).not.toContain("search_talks");
   });
 
   test("lets the model read how such work got done before, and only while it may remember", async () => {

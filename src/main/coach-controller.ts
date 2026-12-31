@@ -53,6 +53,7 @@ import type { CoachSettings, Settings } from "./settings";
 import { isOwnId, type TaskList, toTitle } from "./task-list";
 import type { ExtensionStore } from "./extension-store";
 import type { McpTool, Toolbox, ToolResult } from "./mcp";
+import type { Talks } from "./talks";
 import { type CoachTask, combineSources, type TaskSource } from "./tasks";
 import type { UsableSkill } from "./plugin-host";
 import { isToolId, type Reading, type ToolTasks } from "./tool-tasks";
@@ -180,6 +181,8 @@ export function createCoachController(options: {
   memory: Memory;
   /** What the memory grows from. */
   material: Pick<MaterialStore, "heard" | "reacted">;
+  /** What was said in earlier talks. */
+  talks: Pick<Talks, "add" | "search" | "summary">;
   /** The tasks seien keeps itself. */
   tasks: TaskList;
   /** The tools of other programs, and which of them need no question first. */
@@ -1236,6 +1239,15 @@ export function createCoachController(options: {
         notes: remembers() ? options.memory.texts() : undefined,
         ownTasks: options.tasks.open().map(({ id }) => id),
         skills: skillsFor(episode),
+        talks:
+          remembers() && options.talks.summary().count > 0
+            ? (query) => {
+                const found = options.talks.search(query);
+                episode.record("talks-searched", { ...query, found: found.length });
+
+                return found;
+              }
+            : undefined,
         toolbox:
           others.length > 0
             ? handsFor(episode, others, stale, () => (usedTools = true))
@@ -1276,12 +1288,11 @@ export function createCoachController(options: {
     conversation.add(text, line);
 
     if (remembers()) {
+      const at = new Date().toISOString();
       const own = saw === undefined && !usedTools;
-      options.material.heard({
-        at: new Date().toISOString(),
-        user: text,
-        ...(own ? { avatar: line } : {}),
-      });
+      options.material.heard({ at, user: text, ...(own ? { avatar: line } : {}) });
+      // What was on the screen is not kept.
+      options.talks.add({ at, user: text, ...(saw === undefined ? { avatar: line } : {}) });
     }
 
     const kept = [

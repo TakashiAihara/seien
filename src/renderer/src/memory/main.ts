@@ -18,6 +18,10 @@ const journal = document.getElementById("journal") as HTMLDivElement;
 const waySection = document.getElementById("ways") as HTMLElement;
 const wayList = document.getElementById("wayList") as HTMLDivElement;
 const wayStatus = document.getElementById("wayStatus") as HTMLParagraphElement;
+const past = document.getElementById("past") as HTMLElement;
+const talks = document.getElementById("talks") as HTMLSpanElement;
+const clearTalks = document.getElementById("clearTalks") as HTMLButtonElement;
+const talksStatus = document.getElementById("talksStatus") as HTMLParagraphElement;
 const journalStatus = document.getElementById("journalStatus") as HTMLParagraphElement;
 
 function editorOf(about: Notebook) {
@@ -245,7 +249,30 @@ function renderWays(): void {
   );
 }
 
+function renderTalks({ count, since }: MemoryForm["talks"]): void {
+  past.hidden = count === 0;
+  clearTalks.textContent = "Delete all";
+  const start =
+    since === undefined
+      ? ""
+      : ` since ${new Date(since).toLocaleDateString([], { dateStyle: "medium" })}`;
+  talks.textContent = `seien can look up ${count} thing${count === 1 ? "" : "s"} you said${start}. After a year they are deleted.`;
+}
+
+clearTalks.addEventListener("click", () => {
+  // The first press only asks.
+  if (clearTalks.textContent === "Delete all") {
+    clearTalks.textContent = "Really delete them?";
+    return;
+  }
+
+  void act(window.seienMemory.clearTalks(), talksStatus).then(async () => {
+    render(await window.seienMemory.load());
+  });
+});
+
 function render(form: MemoryForm): void {
+  renderTalks(form.talks);
   off.hidden = form.remembers;
   growth.textContent = form.status;
   review.disabled = !form.remembers || form.reviewing;

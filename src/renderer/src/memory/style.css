@@ -6,6 +6,7 @@
   margin: 4px 0 12px;
 }
 
+#talks,
 #growth {
   flex: 1;
 }
@@ -86,12 +87,14 @@ summary {
 }
 
 #wayStatus,
+#talksStatus,
 #journalStatus {
   margin: 0;
   color: #b00020;
 }
 
 #wayStatus:empty,
+#talksStatus:empty,
 #journalStatus:empty {
   display: none;
 }

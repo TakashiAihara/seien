@@ -14,6 +14,7 @@ export type MemoryPage = {
   amend(about: Notebook, note: string, text: string): void;
   forget(about: Notebook, note: string): void;
   undo(id: string): void;
+  clearTalks(): void;
   saveWay(file: string, text: string): void;
   removeWay(file: string): void;
   wakeWay(file: string): void;
@@ -65,6 +66,7 @@ export function createMemoryWindowOpener(page: MemoryPage): () => BrowserWindow 
     resultOf(() => page.forget(notebookOf(about), String(note))),
   );
   handle("seien:memory-undo", (id) => resultOf(() => page.undo(String(id))));
+  handle("seien:memory-clear-talks", () => resultOf(() => page.clearTalks()));
   handle("seien:memory-way-save", (file, text) =>
     resultOf(() => page.saveWay(String(file), String(text))),
   );

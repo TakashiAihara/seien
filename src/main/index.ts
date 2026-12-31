@@ -63,6 +63,7 @@ import { createTaskList } from "./task-list";
 import { createTasksWindowOpener } from "./tasks-window";
 import { createToolTasks } from "./tool-tasks";
 import { loadSettings, saveSettings, type Settings } from "./settings";
+import { createTalks } from "./talks";
 import { createWays } from "./ways";
 
 // A Tray is garbage collected unless a reference outlives the creating function.
@@ -357,6 +358,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     const remembers = () => settings.coach?.remembers !== false;
     const material = createMaterial(join(app.getPath("userData"), "memory-material.json"));
+    const talks = createTalks(join(memoryDirectory, "talks"));
     const ways = createWays({
       directory: join(memoryDirectory, "ways"),
       recordsFile: join(memoryDirectory, "ways.json"),
@@ -433,6 +435,7 @@ if (!app.requestSingleInstanceLock()) {
       persist: () => saveSettings(settingsFile, settings),
       memory,
       material,
+      talks,
       tasks,
       toolbox,
       permissions: extensions,
@@ -554,6 +557,7 @@ if (!app.requestSingleInstanceLock()) {
         texts: memory.texts(),
         status: growth.status(),
         reviewing: growth.reviewing(),
+        talks: talks.summary(),
         journal: journalRows(memory.journal(), memory.texts(), ways.text),
         ways: ways.all().map(({ body: _body, ...way }) => ({
           ...way,
@@ -571,6 +575,12 @@ if (!app.requestSingleInstanceLock()) {
         } else {
           memory.undo(id);
         }
+      },
+      clearTalks() {
+        talks.clear();
+        // What the memory was going to grow from is the same talks.
+        material.forgetTalks();
+        log.record("talks-cleared");
       },
       saveWay: ways.save,
       removeWay: ways.remove,

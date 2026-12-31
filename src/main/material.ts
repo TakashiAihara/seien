@@ -85,6 +85,8 @@ export type MaterialStore = {
   /** A review of `seen` ended. After a failure everything stays for the next one. */
   reviewed(seen: Material, ok: boolean, now: Date): void;
   clear(): void;
+  /** Lets go of what the user said, and keeps how they answered. */
+  forgetTalks(): void;
 };
 
 export function createMaterial(file: string): MaterialStore {
@@ -152,5 +154,6 @@ export function createMaterial(file: string): MaterialStore {
     },
 
     clear: () => save(empty),
+    forgetTalks: () => save({ ...state, talks: [] }),
   };
 }
