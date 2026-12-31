@@ -72,10 +72,10 @@ test("reads again once an hour, or sooner when the user asks", async () => {
 test("keeps what it knew when reading fails, and does not try again every minute", async () => {
   const { all, open, pass, answer, requests } = setup();
   answer("down");
-  expect(open("when old")).rejects.toThrow();
+  await expect(open("when old")).rejects.toThrow();
   await Bun.sleep(1);
   pass(1);
-  expect(open("when old")).rejects.toThrow();
+  await expect(open("when old")).rejects.toThrow();
   await Bun.sleep(1);
   expect(requests()).toBe(1);
   expect(all.status()).toContain("Could not read the tasks");
