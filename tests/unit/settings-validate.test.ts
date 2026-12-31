@@ -5,6 +5,7 @@ import type { ConnectionUpdate } from "../../src/shared/settings-api";
 const valid: ConnectionUpdate = {
   kaneoUrl: "https://kaneo.example.com",
   kaneoProjectId: "p1",
+  llmApi: "anthropic",
   llmUrl: "https://api.anthropic.com",
   llmModel: "claude-opus-5-5",
   instructions: "",

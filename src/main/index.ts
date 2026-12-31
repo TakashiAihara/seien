@@ -366,6 +366,7 @@ if (!app.requestSingleInstanceLock()) {
         return {
           kaneoUrl: coachSettings.kaneo?.url ?? "",
           kaneoProjectId: coachSettings.kaneo?.projectId ?? "",
+          llmApi: coachSettings.llmApi ?? "anthropic",
           llmUrl: coachSettings.llmUrl ?? defaultLlmUrl,
           llmModel: coachSettings.llmModel ?? defaultLlmModel,
           instructions: coachSettings.instructions ?? "",

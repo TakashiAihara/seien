@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ElectronApplication, type Page, expect, test } from "@playwright/test";
@@ -424,6 +426,52 @@ test("talks through a server of the user's own, without any key", async ({}, tes
     expect(own.requests.map((r) => (r.body as { model: string }).model)).toEqual(["qwen", "qwen"]);
   } finally {
     await quit(app);
+  }
+});
+
+test("talks through a server with the OpenAI-compatible API", async ({}, testInfo) => {
+  const sent: { url: string | undefined; body: { model: string; messages: { role: string }[] } }[] =
+    [];
+  const own = createServer((request, response) => {
+    let text = "";
+    request.on("data", (chunk) => (text += chunk));
+    request.on("end", () => {
+      sent.push({ url: request.url, body: JSON.parse(text) });
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ choices: [{ message: { content: "やっほー！" } }] }));
+    });
+  });
+  await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+  const address = `http://127.0.0.1:${(own.address() as AddressInfo).port}`;
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const { app } = await start(userData);
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('select[name="llmApi"]').selectOption("openai");
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText(
+      "Enter the address of the server with the OpenAI-compatible API.",
+    );
+    await settings.locator('input[name="llmUrl"]').fill(address);
+    await settings.locator('input[name="llmModel"]').fill("qwen");
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+    await expect(settings.locator('input[name="llmUrl"]')).toHaveValue(`${address}/v1`);
+    await expect(settings.locator('select[name="llmApi"]')).toHaveValue("openai");
+
+    await app.evaluate(({ app }) => app.emit("seien:talk"));
+    const bubble = await pageAt(app, "bubble");
+    await bubble.getByPlaceholder("話しかける").fill("こんにちは");
+    await bubble.getByRole("button", { name: "送る" }).click();
+    await expect(bubble.locator("#text")).toHaveText("やっほー！");
+    expect(sent[0]!.url).toBe("/v1/chat/completions");
+    expect(sent[0]!.body.model).toBe("qwen");
+    expect(sent[0]!.body.messages.map((message) => message.role)).toEqual(["system", "user"]);
+  } finally {
+    await quit(app);
+    own.close();
   }
 });
 

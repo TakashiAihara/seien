@@ -29,7 +29,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
   folder for 60 days, without the task; clear it in the settings.
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
 - Instead of Claude, a model on your own computer or network can write what the avatar says: any server
-  with the Anthropic Messages API (`/v1/messages`), such as [Ollama](https://ollama.com). Enter its
+  with the Anthropic Messages API (`/v1/messages`), such as [Ollama](https://ollama.com), or any
+  service or server with the OpenAI-compatible API (`/v1/chat/completions`). Enter its
   address and the model's name in the settings; it needs no key. The same model can also pick the
   expressions and motions, so that nothing leaves your network except for kaneo.
 - `Instructions` in the settings tell the model how the avatar should talk and behave: its tone, its name,

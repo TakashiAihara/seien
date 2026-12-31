@@ -10,6 +10,7 @@ const storage = document.getElementById("storage") as HTMLParagraphElement;
 
 const instructions = form.elements.namedItem("instructions") as HTMLTextAreaElement;
 
+const llmApi = form.elements.namedItem("llmApi") as HTMLSelectElement;
 const facts = form.elements.namedItem("facts") as HTMLTextAreaElement;
 let shownFacts: readonly string[] = [];
 
@@ -53,6 +54,7 @@ function keyUpdate(name: "kaneo" | "llm" | "decider"): string | null {
 function render(current: ConnectionForm): void {
   field("kaneoUrl").value = current.kaneoUrl;
   field("kaneoProjectId").value = current.kaneoProjectId;
+  llmApi.value = current.llmApi;
   field("llmUrl").value = current.llmUrl;
   field("llmModel").value = current.llmModel;
   instructions.value = current.instructions;
@@ -101,6 +103,7 @@ form.addEventListener("submit", (event) => {
     .save({
       kaneoUrl: field("kaneoUrl").value,
       kaneoProjectId: field("kaneoProjectId").value,
+      llmApi: llmApi.value === "openai" ? "openai" : "anthropic",
       llmUrl: field("llmUrl").value,
       llmModel: field("llmModel").value,
       instructions: instructions.value,

@@ -16,6 +16,8 @@ import {
 import { createConversation } from "./conversation";
 import {
   type Decider,
+  type Moment,
+  type Verdict,
   decidePerformance,
   defaultDeciderModel,
   defaultDeciderUrl,
@@ -28,6 +30,7 @@ import {
   defaultLlmModel,
   failureOf,
   type Llm,
+  pickMoment,
   pickPerformance,
   talkContext,
   writeAsk,
@@ -138,6 +141,7 @@ export function createCoachController(options: {
 
     return apiKey || coach?.llmUrl
       ? {
+          api: coach?.llmApi,
           url: coach?.llmUrl,
           apiKey,
           model: coach?.llmModel ?? defaultLlmModel,
@@ -624,7 +628,7 @@ export function createCoachController(options: {
   async function tick(): Promise<void> {
     // Read every time, because it also learns from it when the user came back.
     const present = options.presence();
-    const model = options.settings.coach?.judges === false ? undefined : decider();
+    const model = judgeOf();
     const minutes = options.settings.coach?.intervalMinutes ?? defaultIntervalMinutes;
     const sinceLastAsk = Date.now() - lastAskAt;
     const due = sinceLastAsk >= minutes * 60_000;
@@ -661,9 +665,35 @@ export function createCoachController(options: {
     }
   }
 
+  /** Whoever judges the moment, or undefined when only the clock should. */
+  function judgeOf(): ((episode: Episode, moment: Moment) => Promise<Verdict>) | undefined {
+    const coach = options.settings.coach;
+
+    if (coach?.judges === false) {
+      return undefined;
+    }
+
+    if (coach?.decidesItself) {
+      const model = llm();
+
+      // Once a minute would be a lot to ask of Claude, whose answers are paid for one by one.
+      return model?.url === undefined
+        ? undefined
+        : (episode, moment) =>
+            pickMoment({ ...model, moment, fetch: episode.fetch(logName(model)) });
+    }
+
+    const model = decider();
+
+    return model
+      ? (episode, moment) =>
+          judgeMoment({ ...model, fetch: episode.fetch("decision model") }, moment)
+      : undefined;
+  }
+
   /** Whether now is the moment to ask; "unknown" when that could not be found out. */
   async function judge(
-    model: Decider,
+    model: (episode: Episode, moment: Moment) => Promise<Verdict>,
     present: Presence,
     front: Foreground | undefined,
     intervalMinutes: number,
@@ -685,21 +715,18 @@ export function createCoachController(options: {
         return "wait";
       }
 
-      const verdict = await judgeMoment(
-        { ...model, fetch: episode.fetch("decision model") },
-        {
-          localTime: now.toString(),
-          task: { title: task.title, priority: task.priority, dueDate: task.dueDate },
-          openTasks: open.length,
-          usualMinutesBetweenAsks: intervalMinutes,
-          user: {
-            secondsSinceLastInput: Math.round(present.idleSeconds),
-            minutesAtTheComputer: present.presentMinutes,
-            ...(options.settings.coach?.sharesApp && front?.app ? { appInFront: front.app } : {}),
-          },
-          history: summarize(options.history.entries(), now),
+      const verdict = await model(episode, {
+        localTime: now.toString(),
+        task: { title: task.title, priority: task.priority, dueDate: task.dueDate },
+        openTasks: open.length,
+        usualMinutesBetweenAsks: intervalMinutes,
+        user: {
+          secondsSinceLastInput: Math.round(present.idleSeconds),
+          minutesAtTheComputer: present.presentMinutes,
+          ...(options.settings.coach?.sharesApp && front?.app ? { appInFront: front.app } : {}),
         },
-      );
+        history: summarize(options.history.entries(), now),
+      });
       episode.record("judged", verdict);
 
       return verdict.ask ? "ask" : "wait";

@@ -59,15 +59,19 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     removeKey(keys, "decider");
   }
 
-  const llmUrl = serverAddress(update.llmUrl);
+  const llmUrl = serverAddress(update.llmUrl, update.llmApi);
 
   if (!sameOrigin(coach.llmUrl ?? defaultLlmUrl, llmUrl)) {
     removeKey(keys, "llm");
   }
 
-  if (llmUrl === defaultLlmUrl) {
-    delete coach.llmUrl;
-  } else {
+  delete coach.llmUrl;
+  delete coach.llmApi;
+
+  if (update.llmApi === "openai") {
+    coach.llmUrl = llmUrl;
+    coach.llmApi = "openai";
+  } else if (llmUrl !== defaultLlmUrl) {
     coach.llmUrl = llmUrl;
   }
 

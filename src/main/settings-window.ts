@@ -25,6 +25,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
   return (
     typeof v.kaneoUrl === "string" &&
     typeof v.kaneoProjectId === "string" &&
+    (v.llmApi === "anthropic" || v.llmApi === "openai") &&
     typeof v.llmUrl === "string" &&
     typeof v.llmModel === "string" &&
     typeof v.decidesItself === "boolean" &&

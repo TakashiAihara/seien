@@ -3,16 +3,32 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Performance } from "../shared/performance";
 import type { CoachEvent, Locale } from "./coach";
 import type { Said } from "./conversation";
-import { performancePrompt, performanceState, readPerformance } from "./decider";
+import {
+  type Moment,
+  momentPrompt,
+  performancePrompt,
+  performanceState,
+  readMoment,
+  readPerformance,
+  type Verdict,
+} from "./decider";
 import { endpointProblem } from "./endpoint";
 import { type MemoryChange, toFact } from "./memory";
+import { complete, openaiAddress, ServerError } from "./openai";
 import type { CoachTask } from "./tasks";
 
 export const defaultLlmUrl = "https://api.anthropic.com";
 export const defaultLlmModel = "claude-opus-5-5";
 
+/** Anthropic's Messages API, or the chat completions API that OpenAI's service has. */
+export type LlmApi = "anthropic" | "openai";
+
 /** The part of a model server's address that its API paths follow. */
-export function serverAddress(url: string): string {
+export function serverAddress(url: string, api: LlmApi = "anthropic"): string {
+  if (api === "openai") {
+    return openaiAddress(url);
+  }
+
   const trimmed = url.trim().replace(/\/+$/, "");
 
   return trimmed.replace(/\/v1(\/messages)?$/, "") || defaultLlmUrl;
@@ -49,7 +65,23 @@ export function failureOf(error: unknown): LlmFailure {
     return { reason: "unreachable" };
   }
 
-  if (!(error instanceof Anthropic.APIError)) {
+  // What fetch throws at a server without Anthropic's API.
+  if (error instanceof DOMException && error.name === "TimeoutError") {
+    return { reason: "slow" };
+  }
+
+  if (error instanceof TypeError) {
+    return { reason: "unreachable" };
+  }
+
+  if (
+    error instanceof ServerError &&
+    (error.status === 402 || error.code === "insufficient_quota")
+  ) {
+    return { reason: "limit" };
+  }
+
+  if (!(error instanceof Anthropic.APIError || error instanceof ServerError)) {
     return { reason: "other" };
   }
 
@@ -163,6 +195,8 @@ const memoryTools: Anthropic.Beta.BetaTool[] = [
 
 /** The model that writes what the avatar says, and how to reach it. */
 export type Llm = {
+  /** Anthropic's when absent. */
+  api?: LlmApi | undefined;
   /** Absent for Anthropic's own API. */
   url?: string | undefined;
   /** Absent for a server of the user's own that needs none. */
@@ -195,13 +229,34 @@ const maxMemoryRounds = 3;
  * whether the answer still counts.
  */
 export async function writeReply(
-  options: Request & {
-    history: Said[];
-    text: string;
-    context: string;
-    facts: readonly string[] | undefined;
-  },
+  options: ReplyRequest,
 ): Promise<{ line: string; memory: MemoryChange }> {
+  try {
+    return await converse(options);
+  } catch (error) {
+    // Many small models cannot call tools. They still talk, and keep what is remembered already.
+    if (options.url === undefined || options.facts === undefined || !refusesTools(error)) {
+      throw error;
+    }
+
+    return converse({ ...options, facts: undefined });
+  }
+}
+
+type ReplyRequest = Request & {
+  history: Said[];
+  text: string;
+  context: string;
+  facts: readonly string[] | undefined;
+};
+
+/** Such as "llama2 does not support tools", which servers put in different words. */
+const refusesTools = (error: unknown) =>
+  (error instanceof Anthropic.APIError || error instanceof ServerError) &&
+  [400, 404, 422, 500, 501].includes(error.status ?? 0) &&
+  /\btools?\b|tool[_ -]|function call/i.test(error.message);
+
+async function converse(options: ReplyRequest): Promise<{ line: string; memory: MemoryChange }> {
   const { facts } = options;
   const memory = { add: new Set<string>(), remove: new Set<string>() };
   const system = [talkSystem, ...(facts ? [memoryRules] : []), options.context].join("\n\n");
@@ -288,6 +343,18 @@ export async function pickPerformance(
   return readPerformance(wordsOf(response, 1000));
 }
 
+/** Asks the model that writes the lines whether this is the moment to speak up. */
+export async function pickMoment(options: Request & { moment: Moment }): Promise<Verdict> {
+  const { moment, instructions: _instructions, ...request } = options;
+  const response = await send(
+    request,
+    { system: momentPrompt, messages: [{ role: "user", content: JSON.stringify(moment) }] },
+    30_000,
+  );
+
+  return readMoment(wordsOf(response, 1000));
+}
+
 /** Puts the user's own instructions after what holds in any case. */
 export function withInstructions(base: string, instructions: string | undefined): string {
   return instructions
@@ -304,14 +371,33 @@ async function send(
   options: Request,
   prompt: Prompt,
   timeout?: number,
-): Promise<Anthropic.Beta.BetaMessage> {
-  const { url, apiKey, model, fetch: viaLog } = options;
+): Promise<Pick<Anthropic.Beta.BetaMessage, "content" | "stop_reason">> {
+  const { api, url, apiKey, model, fetch: viaLog } = options;
 
   if (url !== undefined && endpointProblem(url) !== undefined) {
     throw new LlmError("The model's address must be https, or http on your own network");
   }
 
   const own = url !== undefined;
+  const system = withInstructions(prompt.system, options.instructions);
+
+  if (own && api === "openai") {
+    const { messages, tools } = forOwnServer(prompt);
+
+    return answered(
+      await complete({
+        url,
+        apiKey,
+        model,
+        system,
+        messages,
+        fetch: viaLog,
+        tools: tools as Anthropic.Beta.BetaTool[] | undefined,
+        timeout: timeout ?? 5 * 60_000,
+      }),
+    );
+  }
+
   const client = new Anthropic({
     // Goes out as a bearer token. The client insists on one; a server that needs none ignores it.
     apiKey: apiKey ?? "none",
@@ -327,7 +413,6 @@ async function send(
         }
       : {}),
   });
-  const system = withInstructions(prompt.system, options.instructions);
   const response = await client.beta.messages.create(
     own
       ? { model, ...forOwnServer(prompt), system }
@@ -344,6 +429,10 @@ async function send(
         },
   );
 
+  return answered(response);
+}
+
+function answered<T extends { stop_reason: string | null }>(response: T): T {
   if (response.stop_reason === "refusal") {
     throw new LlmError("The model declined to write the line");
   }
@@ -364,7 +453,7 @@ function forOwnServer({ tools, tool_choice: choice, messages }: Prompt) {
   };
 }
 
-function wordsOf(response: Anthropic.Beta.BetaMessage, maxLength: number): string {
+function wordsOf(response: Pick<Anthropic.Beta.BetaMessage, "content">, maxLength: number): string {
   const text = response.content
     .filter((block) => block.type === "text")
     .map((block) => block.text)

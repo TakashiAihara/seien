@@ -11,6 +11,7 @@ export type ConnectionForm = {
   kaneoUrl: string;
   kaneoProjectId: string;
   /** The server that writes what the avatar says: Anthropic's API, or one that speaks like it. */
+  llmApi: "anthropic" | "openai";
   llmUrl: string;
   llmModel: string;
   instructions: string;
@@ -38,6 +39,7 @@ export type ConnectionUpdate = {
   kaneoUrl: string;
   kaneoProjectId: string;
   /** The server that writes what the avatar says: Anthropic's API, or one that speaks like it. */
+  llmApi: "anthropic" | "openai";
   llmUrl: string;
   llmModel: string;
   instructions: string;

@@ -9,6 +9,8 @@ export type CoachSettings = {
   kaneo?: { url: string; projectId: string };
   /** The server of the model that writes what the avatar says; Anthropic's API when absent. */
   llmUrl?: string;
+  /** The API of that server; Anthropic's when absent. */
+  llmApi?: "openai";
   llmModel?: string;
   /** How the user wants the avatar to talk and behave, in their own words. */
   instructions?: string;
@@ -60,6 +62,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (nonEmptyString(source.llmUrl)) {
     coach.llmUrl = source.llmUrl;
+
+    if (source.llmApi === "openai") {
+      coach.llmApi = "openai";
+    }
   }
 
   if (nonEmptyString(source.llmModel)) {

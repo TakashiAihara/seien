@@ -795,6 +795,29 @@ describe("the moment to ask", () => {
     coach.stop();
   });
 
+  test("asks the user's own model about the moment when it picks everything, but never Claude", async () => {
+    const keys: Secrets = { kaneo: "k" };
+    const { coach, settings, views } = await started(keys);
+    keys.llm = "l";
+    settings.coach!.decidesItself = true;
+    const sent: string[] = [];
+    (globalThis.fetch as unknown as ReturnType<typeof spyOn>).mockImplementation(
+      async (url: string) => {
+        sent.push(url);
+        return Response.json({ choices: [{ message: { content: '{"moment":"ask"}' } }] });
+      },
+    );
+    await pass(8);
+    expect(sent).toEqual([]);
+
+    settings.coach!.llmUrl = "https://own/v1";
+    settings.coach!.llmApi = "openai";
+    await pass(1);
+    expect(sent[0]).toBe("https://own/v1/chat/completions");
+    expect(views).toHaveLength(2);
+    coach.stop();
+  });
+
   test("remembers when it asked and what the answer was, but not for which task", async () => {
     const { coach, views, history } = await started();
     await coach.askNow("tray");

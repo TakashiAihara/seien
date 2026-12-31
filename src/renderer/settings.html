@@ -26,6 +26,13 @@
 
       <fieldset>
         <legend>What the avatar says</legend>
+        <label
+          >API
+          <select name="llmApi">
+            <option value="anthropic">Anthropic (/v1/messages)</option>
+            <option value="openai">OpenAI-compatible (/v1/chat/completions)</option>
+          </select></label
+        >
         <label>Address <input name="llmUrl" type="url" /></label>
         <label>API key <input name="llmKey" type="password" autocomplete="off" /></label>
         <p class="note" data-saved="llm"></p>
@@ -36,7 +43,8 @@
         <p class="note">
           Claude at https://api.anthropic.com, or a model on your own computer or network: any
           server with the same /v1/messages API, such as Ollama at http://localhost:11434. Your own
-          server may need no key. Without a key for Claude, the avatar uses a fixed line and cannot
+          server may need no key. Or pick OpenAI-compatible and enter the address the service gives,
+          up to and including /v1. Without a key for Claude, the avatar uses a fixed line and cannot
           talk with you. A saved key is forgotten when the address changes.
         </p>
         <label
@@ -69,8 +77,7 @@
       <fieldset>
         <legend>Expressions and motions (decision model)</legend>
         <label class="check"
-          ><input name="decidesItself" type="checkbox" /> Let the model above pick them
-          instead</label
+          ><input name="decidesItself" type="checkbox" /> Let the model above choose instead</label
         >
         <label>Address <input name="deciderUrl" type="url" /></label>
         <label>Model <input name="deciderModel" type="text" /></label>
@@ -81,7 +88,9 @@
         >
         <p class="note">
           Any server with the /v1/systemone API works. Without a key for TypeSafe's address, the
-          avatar uses fixed motions. A saved key is forgotten when the address changes.
+          avatar uses fixed motions. This model also chooses the moment to ask, unless you switch
+          that off below. Claude is never asked about the moment, because that would be 1,440 times
+          a day. A saved key is forgotten when the address changes.
         </p>
       </fieldset>
 

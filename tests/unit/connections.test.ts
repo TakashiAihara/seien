@@ -16,6 +16,7 @@ const current: Connections = {
 const keep: ConnectionUpdate = {
   kaneoUrl: "https://a.example.com",
   kaneoProjectId: "p1",
+  llmApi: "anthropic",
   llmUrl: "https://api.anthropic.com",
   llmModel: "claude-opus-5-5",
   instructions: "",

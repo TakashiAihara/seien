@@ -2,7 +2,7 @@
 
 seien が使うモデルは 2 種類です。どちらも設定で宛先を変えられます。
 
-- **文を書くモデル:** アバターの言葉を書く。既定は Claude。Anthropic の Messages API (`/v1/messages`) を持つサーバなら、自分のものにも替えられる
+- **文を書くモデル:** アバターの言葉を書く。既定は Claude。Anthropic の Messages API (`/v1/messages`) か、OpenAI 互換の API (`/v1/chat/completions`) を持つ宛先にも替えられる
 - **決定モデル:** 決まった選択肢から 1 つ選ぶ。既定は Jev。`/v1/systemone` を持つサーバなら、自分のものにも替えられる
 
 モデルの呼び方を変えるときは、この図も同じ PR で直してください。もとのコードは `src/main/coach-controller.ts` です。
@@ -74,6 +74,7 @@ flowchart TD
   class judge chooser
 ```
 
+- **決定モデル:** 設定で「上のモデルに選ばせる」にしたときは、文を書くモデルが代わりに答える。ただし Claude には聞かず、時計だけで決める。1 日 1,440 回になるため。
 - **席にいない:** キーもマウスも 5 分触っていないか、画面をロックしている。何を打ったかは見ない。
 - **何かが全画面:** ゲーム、動画、発表など。Windows だけでわかる。
 - **吹き出しを使っている:** 出ている間。会話の吹き出しは、最後の言葉から 10 分たつまで。
@@ -99,7 +100,7 @@ flowchart TD
 flowchart LR
   writer(["文を書くモデル"]) --> w1{"設定の Address"}
   w1 -->|"既定"| claude["Claude<br>鍵が要る"]
-  w1 -->|"変えた"| own["自分のサーバ (Ollama など)<br>鍵は無くてもよい"]
+  w1 -->|"変えた"| own["Anthropic 互換か OpenAI 互換の宛先<br>自分のサーバなら鍵は無くてもよい"]
   chooser(["決定モデル"]) --> d1{"設定の Address"}
   d1 -->|"既定"| jev["Jev<br>鍵が要る"]
   d1 -->|"変えた"| compat["/v1/systemone を持つ自分のサーバ<br>鍵は無くてもよい"]

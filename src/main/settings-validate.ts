@@ -39,7 +39,12 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
     }
   }
 
-  const llmUrl = serverAddress(update.llmUrl);
+  const llmUrl = serverAddress(update.llmUrl, update.llmApi);
+
+  if (update.llmApi === "openai" && ["", serverAddress(defaultLlmUrl, "openai")].includes(llmUrl)) {
+    return "Enter the address of the server with the OpenAI-compatible API.";
+  }
+
   const llmProblem = describe("model server's", llmUrl);
 
   if (llmProblem !== undefined) {
