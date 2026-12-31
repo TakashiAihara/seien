@@ -14,9 +14,9 @@ export type Foreground = {
 
 export type Call = { app: string; ended: boolean };
 
-/** Where Windows writes down which programs use the microphone and the camera, and since when. */
+/** Where Windows writes down, for the current user, which programs use the microphone and the camera, and since when. */
 const consentStore =
-  "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore";
+  "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore";
 
 export type ForegroundReader = {
   /** Undefined where this cannot be found out: on another system, or when Windows does not answer. */
@@ -83,14 +83,18 @@ public static System.IntPtr Front(uint own) {
 function Calls {
   $now = [DateTime]::UtcNow
   foreach ($place in 'microphone', 'microphone\\NonPackaged', 'webcam', 'webcam\\NonPackaged') {
-    foreach ($key in @(Get-ChildItem -Path (Join-Path '${store}' $place) -ErrorAction SilentlyContinue)) {
+    $list = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${store}\\' + $place)
+    if ($null -eq $list) { continue }
+    foreach ($id in $list.GetSubKeyNames()) {
       try {
+        $key = $list.OpenSubKey($id)
         $start = $key.GetValue('LastUsedTimeStart')
         $stop = $key.GetValue('LastUsedTimeStop')
+        $key.Close()
         if (-not $start -or $null -eq $stop) { continue }
-        $name = ($key.PSChildName -split '#')[-1] -replace '\\.exe$', ''
+        $name = ($id -split '#')[-1] -replace '\\.exe$', ''
         if ($stop -eq 0) {
-          if ($place -like '*NonPackaged' -and -not (Get-Process -Name $name -ErrorAction SilentlyContinue)) { continue }
+          if ($place -like '*NonPackaged' -and [Diagnostics.Process]::GetProcessesByName($name).Length -eq 0) { continue }
           @{ app = $name; ended = $false }
         } else {
           $end = [DateTime]::FromFileTimeUtc($stop)
@@ -100,6 +104,7 @@ function Calls {
         }
       } catch { }
     }
+    $list.Close()
   }
 }
 while ($null -ne [Console]::In.ReadLine()) {

@@ -105,7 +105,7 @@ test.if(process.platform === "win32")(
     use("microphone\\NonPackaged\\C:#x#short.exe", fileTime(2), fileTime(1));
     use("microphone\\NonPackaged\\C:#x#yesterday.exe", fileTime(1500), fileTime(1440));
     use("webcam\\MSTeams_8wekyb3d8bbwe", fileTime(30), fileTime(2));
-    const reader = createForegroundReader(() => startPowerShell(`HKCU:\\${root}`));
+    const reader = createForegroundReader(() => startPowerShell(root));
 
     try {
       const calls = (await reader.read())!.calls!;
