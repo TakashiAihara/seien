@@ -455,6 +455,10 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
     await expect.poll(() => claude.requests.length).toBe(2);
     expect((claude.requests[1]!.body as { system: string }).system).toContain("関西弁で話して");
     expect((claude.requests[1]!.body as { system: string }).system).toContain('You are "まる"');
+    // The guide comes from the README, which the build puts into the app.
+    expect(JSON.stringify((claude.requests[1]!.body as { tools: unknown }).tools)).toContain(
+      '"enum":["Start and look",',
+    );
     expect((claude.requests[1]!.body as { messages: unknown }).messages).toEqual([
       { role: "user", content: "ただいま" },
       { role: "assistant", content: "おつかれさま！今日はどんな一日でしたか？" },

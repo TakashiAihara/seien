@@ -15,8 +15,10 @@ import {
   type BrowserWindowConstructorOptions,
 } from "electron";
 
+import readme from "../../README.md?raw";
 import { maxPlaceLength } from "../shared/extensions-api";
 import type { ConnectionForm, ConnectionUpdate } from "../shared/settings-api";
+import { guideOf } from "./guide";
 import { createActivityLog, createDailyFiles } from "./activity-log";
 import {
   avatarPercents,
@@ -491,6 +493,8 @@ if (!app.requestSingleInstanceLock()) {
         picture: pictureOf,
       }),
       log,
+      guide: guideOf(readme),
+      version: app.getVersion(),
       onQuiet({ paused, asleep }) {
         if (!win.isDestroyed()) {
           win.webContents.send("seien:doze", asleep);

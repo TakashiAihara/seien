@@ -13,6 +13,7 @@ import {
   type Verdict,
 } from "./decider";
 import { endpointProblem } from "./endpoint";
+import { type Guide, guideRules } from "./guide";
 import { asNamed, whoYouAre } from "./identity";
 import type { Look, Picture } from "./look";
 import { draftOf, type NoteChange, type Notes, toNote } from "./memory";
@@ -574,6 +575,18 @@ const talkSearchTool: Anthropic.Beta.BetaTool = {
   },
 };
 
+const guideTool = (guide: Guide): Anthropic.Beta.BetaTool => ({
+  name: "read_guide",
+  description:
+    "Gives you one topic of the guide to the app seien, and how it is set up on this computer right now.",
+  input_schema: {
+    type: "object",
+    properties: { topic: { type: "string", enum: [...guide.keys()] } },
+    required: ["topic"],
+    additionalProperties: false,
+  },
+});
+
 const lookRules = `You can see the window the user is in, but only by calling look_at_screen. Call it when they ask about what is on their screen or want you to see what they are doing, and not otherwise.`;
 
 const lookTool: Anthropic.Beta.BetaTool = {
@@ -593,11 +606,11 @@ export async function writeReply(options: ReplyRequest): Promise<Reply> {
     return await converse(options);
   } catch (error) {
     // Many small models cannot call tools. They still talk, and keep what is remembered already.
-    const { url, notes, look, ownTasks, toolbox, skills, talks } = options;
+    const { url, notes, look, ownTasks, toolbox, skills, talks, guide } = options;
 
     if (
       url === undefined ||
-      !(notes || look || ownTasks || toolbox || skills || talks) ||
+      !(notes || look || ownTasks || toolbox || skills || talks || guide) ||
       !refusesTools(error)
     ) {
       throw error;
@@ -611,6 +624,7 @@ export async function writeReply(options: ReplyRequest): Promise<Reply> {
       toolbox: undefined,
       skills: undefined,
       talks: undefined,
+      guide: undefined,
     });
   }
 }
@@ -665,6 +679,8 @@ type ReplyRequest = Request & {
   skills?: readonly SkillToRead[] | undefined;
   /** Looks for earlier talks; undefined when there are none. */
   talks?: ((query: TalkQuery) => unknown[]) | undefined;
+  /** How seien is used, and how it is set up here. */
+  guide?: { topics: Guide; setup: () => unknown } | undefined;
   /** The tools of other programs that the user connected. */
   toolbox?: OtherTools | undefined;
   /** Looks at the user's window; undefined when they do not want that. */
@@ -701,7 +717,7 @@ function withoutPictures(
 }
 
 async function converse(options: ReplyRequest): Promise<Reply> {
-  const { notes, look, ownTasks, toolbox, skills, talks } = options;
+  const { notes, look, ownTasks, toolbox, skills, talks, guide } = options;
   const maxRounds =
     toolbox || skills ? maxToolRoundsWithOthers : talks ? maxToolRoundsWithTalks : maxToolRounds;
   const changes: TaskChange[] = [];
@@ -719,6 +735,7 @@ async function converse(options: ReplyRequest): Promise<Reply> {
     ...(ownTasks ? [taskRules] : []),
     ...(talks ? [talkSearchRules] : []),
     ...(look ? [lookRules] : []),
+    guideRules(guide !== undefined),
     ...(toolbox ? [otherToolRules] : []),
     ...(skills ? [skillRules(skills)] : []),
     options.context,
@@ -730,6 +747,7 @@ async function converse(options: ReplyRequest): Promise<Reply> {
     ...(ownTasks ? [...taskTools, todayTool] : []),
     ...(talks ? [talkSearchTool] : []),
     ...(look ? [lookTool] : []),
+    ...(guide ? [guideTool(guide.topics)] : []),
     ...(skills ? [skillTool] : []),
     ...(toolbox?.tools ?? []).map(toolOf),
   ];
@@ -850,6 +868,22 @@ async function converse(options: ReplyRequest): Promise<Reply> {
     };
   }
 
+  /** Reads a topic of the guide, together with how seien is set up here. */
+  function explain(call: Anthropic.Beta.BetaToolUseBlock): Anthropic.Beta.BetaToolResultBlockParam {
+    const { topic } = (call.input ?? {}) as { topic?: unknown };
+    const text = typeof topic === "string" ? guide?.topics.get(topic) : undefined;
+
+    return {
+      type: "tool_result",
+      tool_use_id: call.id,
+      content:
+        text === undefined
+          ? `There is no such topic. These are: ${[...(guide?.topics.keys() ?? [])].join(", ")}`
+          : `${text}\n\nHow it is set up on this computer right now:\n${JSON.stringify(guide?.setup())}`,
+      is_error: text === undefined,
+    };
+  }
+
   /** Uses a tool of another program. */
   async function hand(
     call: Anthropic.Beta.BetaToolUseBlock,
@@ -923,13 +957,15 @@ async function converse(options: ReplyRequest): Promise<Reply> {
               ? help(call)
               : call.name === todayTool.name
                 ? chooseToday(call)
-                : call.name === skillTool.name
-                  ? readOut(skills, call)
-                  : call.name === talkSearchTool.name
-                    ? recall(call)
-                    : kind
-                      ? plan(call, kind)
-                      : note(call),
+                : call.name === "read_guide"
+                  ? explain(call)
+                  : call.name === skillTool.name
+                    ? readOut(skills, call)
+                    : call.name === talkSearchTool.name
+                      ? recall(call)
+                      : kind
+                        ? plan(call, kind)
+                        : note(call),
       );
     }
 

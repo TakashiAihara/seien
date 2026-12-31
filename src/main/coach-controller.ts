@@ -1,3 +1,4 @@
+import { type Guide, setupOf } from "./guide";
 import type { BrowserWindow } from "electron";
 
 import type { BubbleAction, BubbleView } from "../shared/bubble-api";
@@ -225,6 +226,10 @@ export function createCoachController(options: {
   /** Looks at the window in front, if the user allows that; it may fail. */
   look: () => Promise<Look | undefined>;
   log: ActivityLog;
+  /** How seien is used, for when the user asks. */
+  guide: Guide;
+  /** Such as "0.1.0". */
+  version: string;
   /** Told every minute, and when it changes, whether seien leaves the user in peace. */
   onQuiet?: (state: Quiet) => void;
   locale: Locale;
@@ -1509,6 +1514,7 @@ export function createCoachController(options: {
           others.length > 0
             ? handsFor(episode, others, stale, () => (usedTools = true))
             : undefined,
+        guide: { topics: options.guide, setup: () => setup(model, others.length) },
         look: options.settings.coach?.looks
           ? () => look(episode, "because the user asked about it")
           : undefined,
@@ -1613,6 +1619,39 @@ export function createCoachController(options: {
     }
 
     return { event: "care", task: undefined, line: "" };
+  }
+
+  /** How seien is set up, for a user who asks how it works or why it says nothing. */
+  function setup(model: Llm, tools: number): Record<string, unknown> {
+    const now = new Date();
+    const { settings } = options;
+    const until = paused();
+    const quietBecause = [
+      ...(until ? [`it was told to be quiet until ${until.toLocaleString()}`] : []),
+      ...(!until && hushed() ? ["these are the quiet hours"] : []),
+      ...(togetherUntil === undefined ? [] : ["it works along with the user"]),
+      ...(heldBack === undefined ? [] : [`when it last looked, ${heldBack}`]),
+      ...(today()?.over ? ["the user is done for today"] : []),
+      ...(!today()?.over && askedEnough(now) ? ["it asked as often as it may today"] : []),
+    ];
+
+    return {
+      ...setupOf({
+        settings,
+        model: { model: model.model, own: model.url !== undefined },
+        decides: settings.coach?.decidesItself
+          ? "the model that writes"
+          : settings.coach?.decider
+            ? "a decision model"
+            : "nobody, so it uses fixed ones",
+        tools,
+        system: process.platform === "win32" ? "Windows" : process.platform,
+        version: options.version,
+        quietBecause,
+      }),
+      now: now.toString(),
+      lastAskedAt: lastAskAt > 0 ? new Date(lastAskAt).toString() : "not since it started",
+    };
   }
 
   /** Whether seien may speak up at all: the user is there, and the bubble is not in use. */
