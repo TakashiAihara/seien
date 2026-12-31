@@ -116,6 +116,19 @@
           What comes due meanwhile waits, and comes one at a time afterwards.
         </p>
         <label class="check"
+          ><input name="quietInCalls" type="checkbox" /> Stay quiet during calls (Windows
+          only)</label
+        >
+        <label
+          >Programs that do not count as a call, one per line
+          <textarea name="notCalls" rows="2"></textarea>
+        </label>
+        <p id="seenCalls" class="note"></p>
+        <p class="note">
+          A call is when a program uses the microphone or the camera, and the five minutes after.
+          seien reads from Windows which programs do, never what they hear or see.
+        </p>
+        <label class="check"
           ><input name="judges" type="checkbox" /> Let the decision model choose the moment</label
         >
         <p class="note">

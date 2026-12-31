@@ -28,6 +28,9 @@ export type ConnectionForm = {
   quietTo: string;
   /** Whether the decision model chooses the moment to ask, and not only the clock. */
   judges: boolean;
+  /** Whether seien stays quiet while a program uses the microphone or the camera, and which do not count. */
+  quietInCalls: boolean;
+  notCalls: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
   /** Whether seien may look at the window in front, and the apps where it may. */
@@ -43,6 +46,8 @@ export type ConnectionForm = {
   learnsFromDiary: boolean;
   /** Apps that were in front since seien started, to pick from. */
   seenApps: string[];
+  /** Programs that used the microphone or the camera since then. */
+  seenCalls: string[];
   /** Which keys are already saved, and which of those the system cannot decrypt right now. */
   saved: { kaneo: KeyState; llm: KeyState; decider: KeyState };
   /** False when the operating system offers no way to encrypt the saved keys. */
@@ -74,6 +79,9 @@ export type ConnectionUpdate = {
   quietTo: string;
   /** Whether the decision model chooses the moment to ask, and not only the clock. */
   judges: boolean;
+  /** Whether seien stays quiet while a program uses the microphone or the camera, and which do not count. */
+  quietInCalls: boolean;
+  notCalls: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
   /** Whether seien may look at the window in front, and the apps where it may. */

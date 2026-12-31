@@ -43,6 +43,8 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.diary === "boolean" &&
     typeof v.quietFrom === "string" &&
     typeof v.quietTo === "string" &&
+    typeof v.quietInCalls === "boolean" &&
+    isTexts(v.notCalls) &&
     typeof v.diaryAt === "string" &&
     typeof v.diaryFolder === "string" &&
     typeof v.learnsFromDiary === "boolean" &&

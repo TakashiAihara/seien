@@ -405,12 +405,15 @@ if (!app.requestSingleInstanceLock()) {
     const foreground = createForegroundReader();
     /** Names for the settings to offer. They are not written down. */
     const seenApps = new Set<string>();
+    const seenCalls = new Set<string>();
     const noticeApp = async () => {
       const front = await foreground.read();
 
       if (front?.app && seenApps.size < 30) {
         seenApps.add(front.app);
       }
+
+      front?.calls?.forEach(({ app: caller }) => seenCalls.size < 30 && seenCalls.add(caller));
 
       return front;
     };
@@ -537,7 +540,10 @@ if (!app.requestSingleInstanceLock()) {
           diaryAt: coachSettings.diaryAt ?? defaultDiaryAt,
           diaryFolder: coachSettings.diaryFolder ?? "",
           learnsFromDiary: coachSettings.learnsFromDiary !== false,
+          quietInCalls: coachSettings.quietInCalls !== false,
+          notCalls: coachSettings.notCalls ?? [],
           seenApps: [...seenApps],
+          seenCalls: [...seenCalls],
           saved: {
             kaneo: keyState(keys, "kaneo"),
             llm: keyState(keys, "llm"),

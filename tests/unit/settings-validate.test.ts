@@ -24,6 +24,8 @@ const valid: ConnectionUpdate = {
   diary: true,
   quietFrom: "",
   quietTo: "",
+  quietInCalls: true,
+  notCalls: [],
   diaryAt: "21:00",
   diaryFolder: "",
   learnsFromDiary: true,

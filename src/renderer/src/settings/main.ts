@@ -12,6 +12,8 @@ const instructions = form.elements.namedItem("instructions") as HTMLTextAreaElem
 
 const llmApi = form.elements.namedItem("llmApi") as HTMLSelectElement;
 const looksAt = form.elements.namedItem("looksAt") as HTMLTextAreaElement;
+const notCalls = form.elements.namedItem("notCalls") as HTMLTextAreaElement;
+const seenCalls = document.getElementById("seenCalls") as HTMLParagraphElement;
 const seenApps = document.getElementById("seenApps") as HTMLParagraphElement;
 
 instructions.maxLength = maxInstructionsLength;
@@ -71,6 +73,12 @@ function render(current: ConnectionForm): void {
   field("learnsFromDiary").checked = current.learnsFromDiary;
   seenApps.textContent =
     current.seenApps.length > 0 ? `Used since seien started: ${current.seenApps.join(", ")}` : "";
+  field("quietInCalls").checked = current.quietInCalls;
+  notCalls.value = current.notCalls.join("\n");
+  seenCalls.textContent =
+    current.seenCalls.length > 0
+      ? `Used one of them since seien started: ${current.seenCalls.join(", ")}`
+      : "";
   field("forgetHistory").checked = false;
 
   for (const name of ["kaneoKey", "llmKey", "deciderKey"]) {
@@ -124,6 +132,8 @@ form.addEventListener("submit", (event) => {
       sharesApp: field("sharesApp").checked,
       looks: field("looks").checked,
       looksAt: linesOf(looksAt),
+      quietInCalls: field("quietInCalls").checked,
+      notCalls: linesOf(notCalls),
       cheers: field("cheers").checked,
       diary: field("diary").checked,
       diaryAt: field("diaryAt").value,

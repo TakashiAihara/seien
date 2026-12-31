@@ -26,6 +26,10 @@ export type CoachSettings = {
   togetherMinutes?: number;
   /** False when only the clock should decide when to ask; the decision model does by default. */
   judges?: boolean;
+  /** False when seien may speak up during calls. */
+  quietInCalls?: boolean;
+  /** Programs that use the microphone or the camera for something else than calls. */
+  notCalls?: string[];
   /** Whether the decision model is told which app the user is in; not unless they say so. */
   sharesApp?: boolean;
   /** Whether seien may take pictures of the user's window, and in which apps. */
@@ -134,6 +138,14 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (Array.isArray(source.looksAt)) {
     coach.looksAt = source.looksAt.filter(nonEmptyString);
+  }
+
+  if (source.quietInCalls === false) {
+    coach.quietInCalls = false;
+  }
+
+  if (Array.isArray(source.notCalls)) {
+    coach.notCalls = source.notCalls.filter(nonEmptyString);
   }
 
   if (source.cheers === false) {

@@ -132,6 +132,20 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     delete coach.looksAt;
   }
 
+  if (update.quietInCalls) {
+    delete coach.quietInCalls;
+  } else {
+    coach.quietInCalls = false;
+  }
+
+  const notCalls = [...new Set(update.notCalls.map((app) => app.trim()).filter(Boolean))];
+
+  if (notCalls.length > 0) {
+    coach.notCalls = notCalls;
+  } else {
+    delete coach.notCalls;
+  }
+
   if (update.cheers) {
     delete coach.cheers;
   } else {

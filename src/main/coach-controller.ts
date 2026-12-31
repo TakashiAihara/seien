@@ -28,7 +28,7 @@ import {
 import { soundsUnsafe } from "./care";
 import { type Deeds, defaultDiaryAt, type Diary, diaryDay, isPast, nextDayStart } from "./diary";
 import { createDiaryTalk } from "./diary-talk";
-import { inQuietHours, pausedUntil } from "./quiet";
+import { inCall, inQuietHours, pausedUntil } from "./quiet";
 import type { Foreground } from "./foreground";
 import { type History, summarize } from "./history";
 import { createKaneoSource } from "./kaneo";
@@ -247,8 +247,8 @@ export function createCoachController(options: {
   let busy = false;
   /** The decision model is being asked about the moment. The user can still do anything. */
   let judging = false;
-  /** seien kept quiet at the last look because something filled the screen. */
-  let heldBack = false;
+  /** Why seien kept quiet at the last look at the screen, if it did. */
+  let heldBack: string | undefined;
   /** Counts how often work was abandoned, so that work can tell that it no longer applies. */
   let generation = 0;
   let abandonedBecause = "";
@@ -1510,18 +1510,22 @@ export function createCoachController(options: {
     return !inUse && !busy && !present.away;
   }
 
-  /** Whether something fills the screen, which seien must not talk over. */
+  /** Whether something fills the screen or the user is in a call, which seien must not talk over. */
   function covered(front: Foreground | undefined): boolean {
-    const now = front?.fullScreen === true;
+    const reason = front?.fullScreen
+      ? "something fills the screen"
+      : inCall(options.settings.coach, front?.calls)
+        ? "the user is in a call"
+        : undefined;
 
     // Once is enough for the log; this is looked at every minute.
-    if (now && !heldBack) {
-      options.log.record("held-back", { reason: "something fills the screen" });
+    if (reason && reason !== heldBack) {
+      options.log.record("held-back", { reason });
     }
 
-    heldBack = now;
+    heldBack = reason;
 
-    return now;
+    return reason !== undefined;
   }
 
   /** Whether it is time to offer to write the diary: once a day, after the time the user set. */
@@ -2117,10 +2121,13 @@ export function createCoachController(options: {
 
     start() {
       tellQuiet();
-      firstTimer = setTimeout(() => {
+      firstTimer = setTimeout(async () => {
         // The user may have asked from the tray or connected kaneo in the meantime.
-        if (lastAskAt === 0 && !hushed() && !options.bubbleVisible() && !options.presence().away) {
-          void askNow("timer");
+        const mayAsk = () =>
+          lastAskAt === 0 && !hushed() && !options.bubbleVisible() && !options.presence().away;
+
+        if (mayAsk() && !covered(await options.foreground()) && mayAsk()) {
+          await askNow("timer");
         }
       }, firstAskDelayMs);
       timer = setInterval(() => void tick(), checkEveryMs);

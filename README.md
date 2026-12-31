@@ -38,7 +38,9 @@ A desktop avatar that asks you to do your tasks and cheers you on
   nothing by itself, but you can still click it and talk. `Come back` wakes it. A day ends at 5 in the
   morning. Quiet hours for every day are in the settings. What comes due meanwhile waits, and seien does not
   hand it to you all at once afterwards.
-- On Windows it also stays quiet while something fills the screen, such as a game or a presentation.
+- On Windows it also stays quiet while something fills the screen, such as a game or a presentation, and
+  during calls: while a program uses the microphone or the camera, and five minutes longer. It reads that from
+  Windows, never what is said. Name programs that use the microphone for something else in the settings.
   If you allow it in the settings, the decision model is told the name of the app you are using.
 - It stays quiet while you are away: no key or mouse for 5 minutes, or a locked screen. It never
   learns what you type. When it asked and how you answered stays in `history.json` in the settings

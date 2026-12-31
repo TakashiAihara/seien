@@ -2117,6 +2117,21 @@ describe("quiet", () => {
     it.coach.stop();
   });
 
+  test("holds back during calls, but not for programs the user named", async () => {
+    const it = dayFrom(10);
+    it.front.calls = [{ app: "zoom", ended: false }];
+    it.coach.start();
+    await pass(30);
+    expect(it.isVisible()).toBe(false);
+    expect(it.logged.filter(({ type }) => type === "held-back")).toMatchObject([
+      { reason: "the user is in a call" },
+    ]);
+    it.settings.coach!.notCalls = ["Zoom"];
+    await pass(1);
+    expect(it.views.at(-1)!.text).toContain("Tax return");
+    it.coach.stop();
+  });
+
   test("ends when the user says so", async () => {
     const it = dayFrom(10);
     await it.coach.pause("day");

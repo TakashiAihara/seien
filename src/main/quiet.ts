@@ -1,3 +1,4 @@
+import type { Call } from "./foreground";
 import type { CoachSettings } from "./settings";
 
 /** Hours in which seien does not speak up by itself, such as from "22:00" to "07:00". */
@@ -18,6 +19,13 @@ export function inHours({ from, to }: QuietHours, clock: string): boolean {
 
 export const inQuietHours = (hours: QuietHours | undefined, now: Date): boolean =>
   hours !== undefined && inHours(hours, `${now.getHours()}:${now.getMinutes()}`);
+
+/** Whether the user is in a call, or was a moment ago. */
+export const inCall = (coach: CoachSettings | undefined, calls: readonly Call[] = []): boolean => {
+  const others = new Set((coach?.notCalls ?? []).map((app) => app.toLowerCase()));
+
+  return coach?.quietInCalls !== false && calls.some(({ app }) => !others.has(app.toLowerCase()));
+};
 
 /** Until when the user, or a hard moment, asked for quiet; undefined when that is over. */
 export function pausedUntil(coach: CoachSettings | undefined, now: Date): Date | undefined {
