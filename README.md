@@ -43,6 +43,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
   deleted once it takes more than 200 MB.
 - seien never does a task itself: it only reads tasks, asks you, and records your answer.
 
+See [which model is used when](docs/models.md) (in Japanese) for a diagram.
+
 ## Development
 
 - `mise install` installs the tool versions from `.mise.toml`.
