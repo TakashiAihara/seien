@@ -11,7 +11,9 @@ export type JournalRow = {
   /** ISO 8601. */
   at: string;
   by: "talk" | "review" | "user";
-  about: Notebook;
+  about: Notebook | "ways";
+  /** For a way: that it was there before, in other words. */
+  changed?: boolean;
   /** `there` says whether the note is still in the file as it is written here. */
   added: { text: string; there: boolean }[];
   removed: string[];
@@ -19,6 +21,22 @@ export type JournalRow = {
   why?: string;
   /** Whether it can be taken back, which later changes rule out. */
   undoable: boolean;
+};
+
+/** The most characters of the text of one way of getting work done. */
+export const maxWayLength = 1500;
+
+/** A way of getting one kind of work done that seien wrote down. */
+export type WayRow = {
+  file: string;
+  name: string;
+  description: string;
+  /** The whole file. */
+  text: string;
+  /** Not used for 90 days, so the model does not hear of it. */
+  resting: boolean;
+  /** The user wrote or changed it, so seien leaves it as it is. */
+  yours: boolean;
 };
 
 export type MemoryResult = { ok: true } | { ok: false; error: string };
@@ -34,6 +52,7 @@ export type MemoryForm = {
   reviewing: boolean;
   /** The newest first. */
   journal: JournalRow[];
+  ways: WayRow[];
 };
 
 export type MemorySaveResult =
@@ -54,5 +73,9 @@ export type MemoryApi = {
   forget(about: Notebook, note: string): Promise<MemoryResult>;
   /** Takes a change back. */
   undo(id: string): Promise<MemoryResult>;
+  saveWay(file: string, text: string): Promise<MemoryResult>;
+  removeWay(file: string): Promise<MemoryResult>;
+  /** Lets the model hear of a resting one again. */
+  wakeWay(file: string): Promise<MemoryResult>;
   onChange(listener: (form: MemoryForm) => void): void;
 };

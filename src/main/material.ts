@@ -39,7 +39,7 @@ type State = {
   reactions: ReactionEntry[];
   /** How many of the reactions no review has seen. */
   newReactions: number;
-  /** Notes the user took out since the last review, which must not come back from the same talk. */
+  /** Notes, and names of ways, that the user took out since the last review, which must not come back from the same talk. */
   takenOut: string[];
   /** When the last review was tried, and how many in a row failed. */
   reviewedAt?: string;

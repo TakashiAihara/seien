@@ -10,10 +10,15 @@ export type JournalEntry = {
   at: string;
   /** During a talk, when going over the talks later, or by the user. */
   by: "talk" | "review" | "user";
-  about: Notebook;
+  /** A file of notes, or a way of getting work done, whose name is then in `added`. */
+  about: Notebook | "ways";
   added: string[];
   removed: string[];
   why?: string;
+  /** For a way: its file, and its text before (absent for a new one) and after. */
+  file?: string;
+  before?: string;
+  after?: string;
 };
 
 const maxEntries = 500;
@@ -26,6 +31,8 @@ export type Journal = {
   drop(id: string): void;
   /** Leaves no trace of a note, nor of the ones it took the place of. */
   erase(about: Notebook, note: string): void;
+  /** Leaves no trace of a way. */
+  eraseWay(file: string): void;
 };
 
 const isTexts = (value: unknown): value is string[] =>
@@ -38,7 +45,7 @@ function entryIn(line: string): JournalEntry[] {
     return typeof entry?.id === "string" &&
       typeof entry.at === "string" &&
       !Number.isNaN(Date.parse(entry.at)) &&
-      (entry.about === "user" || entry.about === "self") &&
+      (["user", "self", "ways"] as unknown[]).includes(entry.about) &&
       isTexts(entry.added) &&
       isTexts(entry.removed)
       ? [entry as JournalEntry]
@@ -78,6 +85,8 @@ export function createJournal(file: string, now: () => Date = () => new Date()):
         save([...entries, { id: randomUUID(), at: now().toISOString(), ...entry }]);
       }
     },
+
+    eraseWay: (file) => save(entries.filter((entry) => entry.file !== file)),
 
     drop: (id) => save(entries.filter((entry) => entry.id !== id)),
 

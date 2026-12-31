@@ -41,6 +41,7 @@ import { defaultLlmModel, defaultLlmUrl } from "./llm";
 import { createForegroundReader } from "./foreground";
 import { pictureOf } from "./screen";
 import { createHistory } from "./history";
+import { createJournal } from "./journal";
 import { createUpdater } from "./updater";
 import { createLook } from "./look";
 import { createGrowth } from "./growth";
@@ -62,6 +63,7 @@ import { createTaskList } from "./task-list";
 import { createTasksWindowOpener } from "./tasks-window";
 import { createToolTasks } from "./tool-tasks";
 import { loadSettings, saveSettings, type Settings } from "./settings";
+import { createWays } from "./ways";
 
 // A Tray is garbage collected unless a reference outlives the creating function.
 let tray: Tray | undefined;
@@ -339,7 +341,10 @@ if (!app.requestSingleInstanceLock()) {
     let keys: KeyStore = loadSecrets(secretsFile, safeStorage);
     let bubble: Bubble | undefined;
     let coach: CoachController | undefined;
-    const memory = createMemory(join(app.getPath("userData"), "memory"), {
+    const memoryDirectory = join(app.getPath("userData"), "memory");
+    const journal = createJournal(join(memoryDirectory, "journal.jsonl"));
+    const memory = createMemory(memoryDirectory, {
+      journal,
       formerFile: join(app.getPath("userData"), "memory.json"),
       edited(change) {
         // The next review must not learn it again from the same talk.
@@ -352,6 +357,18 @@ if (!app.requestSingleInstanceLock()) {
     });
     const remembers = () => settings.coach?.remembers !== false;
     const material = createMaterial(join(app.getPath("userData"), "memory-material.json"));
+    const ways = createWays({
+      directory: join(memoryDirectory, "ways"),
+      recordsFile: join(memoryDirectory, "ways.json"),
+      journal,
+      removed(name) {
+        if (remembers()) {
+          material.tookOut([`way: ${name}`]);
+        }
+
+        log.record("way-removed", { by: "the user", way: name });
+      },
+    });
     const tasks = createTaskList(join(app.getPath("userData"), "tasks.json"));
     const extensions = createExtensionStore(
       join(app.getPath("userData"), "extensions.json"),
@@ -421,6 +438,7 @@ if (!app.requestSingleInstanceLock()) {
       permissions: extensions,
       toolTasks,
       skills: pluginHost.skills,
+      ways: ways.awake,
       history,
       presence,
       foreground: noticeApp,
@@ -525,6 +543,7 @@ if (!app.requestSingleInstanceLock()) {
     const growth = createGrowth({
       memory,
       material,
+      ways,
       model: () => writerOf(settings.coach, keys.secrets),
       remembers,
       log,
@@ -535,12 +554,27 @@ if (!app.requestSingleInstanceLock()) {
         texts: memory.texts(),
         status: growth.status(),
         reviewing: growth.reviewing(),
-        journal: journalRows(memory.journal(), memory.texts()),
+        journal: journalRows(memory.journal(), memory.texts(), ways.text),
+        ways: ways.all().map(({ body: _body, ...way }) => ({
+          ...way,
+          text: ways.text(way.file) ?? "",
+        })),
       }),
       write: memory.write,
       amend: memory.amend,
       forget: memory.forget,
-      undo: memory.undo,
+      undo(id) {
+        const entry = memory.journal().find((candidate) => candidate.id === id);
+
+        if (entry?.about === "ways") {
+          ways.undo(entry);
+        } else {
+          memory.undo(id);
+        }
+      },
+      saveWay: ways.save,
+      removeWay: ways.remove,
+      wakeWay: ways.wake,
       review: growth.reviewNow,
       async openFolder() {
         mkdirSync(memory.directory, { recursive: true });
@@ -548,6 +582,7 @@ if (!app.requestSingleInstanceLock()) {
       },
       onChange(listener) {
         memory.onChange(listener);
+        ways.onChange(listener);
         growth.onChange(listener);
       },
     });

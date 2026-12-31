@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { createActivityLog } from "../../src/main/activity-log";
 import { createGrowth } from "../../src/main/growth";
 import { createMaterial, type ReactionEntry } from "../../src/main/material";
+import { createJournal } from "../../src/main/journal";
 import { createMemory, notesIn } from "../../src/main/memory";
 import { reviewPrompt, reviewTools, wasSaid } from "../../src/main/review";
+import { createWays } from "../../src/main/ways";
 
 beforeEach(() => {
   spyOn(console, "warn").mockImplementation(() => {});
@@ -188,13 +190,21 @@ describe("a review", () => {
   afterEach(() => server.stop(true));
 
   function setup(remembers = () => true) {
-    const memory = createMemory(mkdtempSync(join(tmpdir(), "seien-memory-")));
+    const directory = mkdtempSync(join(tmpdir(), "seien-memory-"));
+    const journal = createJournal(join(directory, "journal.jsonl"));
+    const memory = createMemory(directory, { journal });
+    const ways = createWays({
+      directory: join(directory, "ways"),
+      recordsFile: join(directory, "ways.json"),
+      journal,
+    });
     const material = createMaterial(file());
     const logged: { type: string }[] = [];
     material.heard(talk("I work from home on Tuesdays"));
     const growth = createGrowth({
       memory,
       material,
+      ways,
       model: () => ({
         url: String(server.url).replace(/\/$/, ""),
         model: "m",
@@ -208,7 +218,7 @@ describe("a review", () => {
       now: () => at(20),
     });
 
-    return { memory, material, growth, logged };
+    return { memory, material, ways, growth, logged };
   }
 
   const learn = {
@@ -233,7 +243,14 @@ describe("a review", () => {
       "memory-changed",
     ]);
     expect(sent[0]!.system).not.toContain("pirate");
-    expect(sent[0]!.tools.map(({ name }) => name)).toEqual(["learn", "merge", "drop", "finish"]);
+    expect(sent[0]!.tools.map(({ name }) => name)).toEqual([
+      "learn",
+      "merge",
+      "drop",
+      "read_way",
+      "write_way",
+      "finish",
+    ]);
     expect(await growth.reviewNow()).toContain("Nothing new");
   });
 

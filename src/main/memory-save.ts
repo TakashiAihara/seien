@@ -14,10 +14,26 @@ const same = (a: string, b: string) =>
   a.replaceAll("\r\n", "\n").trimEnd() === b.replaceAll("\r\n", "\n").trimEnd();
 
 /** The journal as the window shows it, newest first. */
-export function journalRows(entries: readonly JournalEntry[], texts: Notes): JournalRow[] {
+export function journalRows(
+  entries: readonly JournalEntry[],
+  texts: Notes,
+  wayText: (file: string) => string | undefined = () => undefined,
+): JournalRow[] {
   const there = { user: new Set(notesIn(texts.user)), self: new Set(notesIn(texts.self)) };
 
-  return entries.toReversed().map(({ added, removed, ...entry }) => {
+  return entries.toReversed().map(({ added, removed, file, before, after, ...entry }) => {
+    if (entry.about === "ways") {
+      const current = file !== undefined && wayText(file) === after;
+
+      return {
+        ...entry,
+        changed: before !== undefined,
+        added: added.map((text) => ({ text, there: current })),
+        removed,
+        undoable: current,
+      };
+    }
+
     const now = there[entry.about];
 
     return {

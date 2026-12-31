@@ -591,6 +591,19 @@ test("keeps its memory in files that grow by themselves and that the user can ed
     await memory.locator('form[data-about="user"] button').click();
     await expect(memory.locator('form[data-about="user"] .result')).toHaveText("Saved.");
 
+    // A way that seien wrote down before is there to read, change and delete.
+    const way =
+      '---\nname: "経費精算"\ndescription: "領収書の作業"\n---\n\n封筒を出すことから頼む。\n';
+    writeFileSync(join(userData, "memory", "ways", "経費精算.md"), way);
+    const entry = memory.locator("#wayList details");
+    await expect(entry).toContainText("経費精算 · 領収書の作業");
+    await entry.locator("summary").click();
+    await entry.locator("textarea").fill(way.replace("封筒", "箱"));
+    await entry.getByRole("button", { name: "Save" }).click();
+    await expect(memory.locator("#journal article").first()).toContainText("± 経費精算");
+    await memory.locator("#journal article").first().getByRole("button", { name: "Undo" }).click();
+    await expect(entry.locator("textarea")).toHaveValue(way);
+
     // The list tells how all of that came about, and takes it back.
     const changes = memory.locator("#journal article");
     await expect(changes).toHaveCount(4);

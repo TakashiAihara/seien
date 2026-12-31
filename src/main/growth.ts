@@ -2,7 +2,8 @@ import type { ActivityLog } from "./activity-log";
 import { type Llm, logName } from "./llm";
 import type { MaterialStore } from "./material";
 import type { Memory } from "./memory";
-import { reviewMemory } from "./review";
+import { reviewMemory, waysToReview } from "./review";
+import type { Ways } from "./ways";
 
 const checkEveryMs = 60_000;
 
@@ -21,6 +22,7 @@ export type Growth = {
 export function createGrowth(options: {
   memory: Memory;
   material: MaterialStore;
+  ways: Pick<Ways, "all" | "learn">;
   /** The model that writes, or undefined when none is set up. */
   model: () => Llm | undefined;
   /** False while the user wants nothing remembered. */
@@ -28,7 +30,7 @@ export function createGrowth(options: {
   log: ActivityLog;
   now?: () => Date;
 }): Growth {
-  const { memory, material, log } = options;
+  const { memory, material, ways, log } = options;
   const now = options.now ?? (() => new Date());
   const listeners: (() => void)[] = [];
   let running = false;
@@ -73,10 +75,11 @@ export function createGrowth(options: {
     setRunning(true);
 
     try {
-      const changes = await reviewMemory({
+      const { changes, ways: learned } = await reviewMemory({
         model: { ...model, fetch: episode.fetch(logName(model)) },
         notes: memory.texts(),
         material: seen,
+        ways: waysToReview(ways),
         now: now(),
       });
 
@@ -90,12 +93,19 @@ export function createGrowth(options: {
         episode.record("memory-changed", { by: "the review", changes });
       }
 
-      material.reviewed(seen, true, now());
-      last = `${now().toLocaleString()}: ${changes.length === 0 ? "nothing to keep" : `${changes.length} ${changes.length === 1 ? "change" : "changes"}`}`;
+      for (const way of learned) {
+        const problem = ways.learn(way);
+        episode.record("way-written", { ...way, ...(problem === undefined ? {} : { problem }) });
+      }
 
-      return changes.length === 0
+      material.reviewed(seen, true, now());
+      const made = changes.length + learned.length;
+      const said = `${made} ${made === 1 ? "change" : "changes"}`;
+      last = `${now().toLocaleString()}: ${made === 0 ? "nothing to keep" : said}`;
+
+      return made === 0
         ? "seien went over it and found nothing to keep."
-        : `seien went over it and made ${changes.length} ${changes.length === 1 ? "change" : "changes"}.`;
+        : `seien went over it and made ${said}.`;
     } catch (error) {
       console.warn("Failed to go over the memory", error);
       episode.record("failed", { what: "go over the memory", error });

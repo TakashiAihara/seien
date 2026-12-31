@@ -82,6 +82,10 @@ A desktop avatar that asks you to do your tasks and cheers you on
     start with a hyphen. Switch all of it off in the settings.
   - `Memory…` also lists what changed, when, and on which words it rests, for the last 500 changes. Edit
     or forget a note there, or take a change back. The list is `journal.jsonl` in the same folder.
+  - It also writes down how a kind of work gets done with you, one Markdown file each in `memory/ways`, in
+    the form of a skill. It does so from what you say or from at least three small steps you did, and
+    reads them when you ask for a smaller step and while you talk. It leaves the ones you change alone.
+    One that was not used for 90 days rests: it stays in the folder, but the model no longer hears of it.
 - With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
   model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's

@@ -189,6 +189,8 @@ export function createCoachController(options: {
   toolTasks: ToolTasks;
   /** Instructions for kinds of work, from the plugins that are on. */
   skills: () => UsableSkill[];
+  /** How the avatar noted that some kinds of work get done with this user. */
+  ways: () => UsableSkill[];
   history: History;
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
@@ -945,6 +947,7 @@ export function createCoachController(options: {
           ...model,
           task,
           steps,
+          ways: waysFor(episode),
           locale: options.locale,
           now: new Date(),
           notes: notes(),
@@ -1113,7 +1116,11 @@ export function createCoachController(options: {
 
   /** The skills of the plugins, recording each that is read. */
   function skillsFor(episode: Episode): UsableSkill[] | undefined {
-    const skills = options.skills().map((skill) => ({
+    const noted = remembers() ? options.ways() : [];
+    const skills = [
+      ...options.skills(),
+      ...noted.map((way) => ({ ...way, name: `yours: ${way.name}`, yours: true })),
+    ].map((skill) => ({
       ...skill,
       read(file?: string) {
         const text = skill.read(file);
@@ -1124,6 +1131,18 @@ export function createCoachController(options: {
     }));
 
     return skills.length > 0 ? skills : undefined;
+  }
+
+  /** The ways the model may read before it asks for a step. */
+  function waysFor(episode: Episode): UsableSkill[] {
+    return (remembers() ? options.ways() : []).map((way) => ({
+      ...way,
+      read() {
+        episode.record("way-read", { way: way.name });
+
+        return way.read();
+      },
+    }));
   }
 
   /** What the model may do with the tools of other programs in this talk. */

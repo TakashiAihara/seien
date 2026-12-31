@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, watch } from "node:fs"
 import { join } from "node:path";
 
 import { type Notebook, notebooks, noteLimits } from "../shared/memory-api";
-import { createJournal, type JournalEntry } from "./journal";
+import { createJournal, type Journal, type JournalEntry } from "./journal";
 import { readJsonFile, writeWholeFile } from "./json-file";
 
 /** The most characters of one note, so that no single one fills the file. */
@@ -231,9 +231,11 @@ export function createMemory(
     formerFile?: string;
     /** Told what the user changed in the notes, in the window or in an editor. */
     edited?: (change: NoteChange) => void;
+    /** Shared with the ways of getting work done. */
+    journal?: Journal;
   } = {},
 ): Memory {
-  const journal = createJournal(join(directory, "journal.jsonl"));
+  const journal = options.journal ?? createJournal(join(directory, "journal.jsonl"));
   const fileOf = (about: Notebook) => join(directory, noteFiles[about]);
   const listeners: (() => void)[] = [];
 
@@ -420,6 +422,11 @@ export function createMemory(
       }
 
       const { about, added, removed } = entry;
+
+      if (about === "ways") {
+        throw new Error("This is not about a note.");
+      }
+
       const change = make({ about, add: removed, remove: added });
       journal.drop(id);
       options.edited?.(change);

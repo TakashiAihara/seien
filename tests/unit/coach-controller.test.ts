@@ -105,6 +105,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const place = { is: "" };
   const tools: McpTool[] = [];
   const skills: UsableSkill[] = [];
+  const ways: UsableSkill[] = [];
   const permissions: Permissions = {};
   const history: HistoryEntry[] = [];
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
@@ -132,6 +133,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     },
     toolTasks: createToolTasks({ place: () => place.is }),
     skills: () => skills,
+    ways: () => ways,
     permissions: {
       taskPlace: () => place.is,
       permissions: () => permissions,
@@ -170,6 +172,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     own,
     tools,
     skills,
+    ways,
     place,
     permissions,
     memory,
@@ -562,6 +565,30 @@ describe("talking", () => {
     settings.coach!.remembers = false;
     await coach.talk(views.at(-1)!.id, "secret");
     expect(material.talks).toHaveLength(1);
+  });
+
+  test("lets the model read how such work got done before, and only while it may remember", async () => {
+    const { coach, views, own, ways, settings, episodes } = setup(undefined, { llm: "c" });
+    ways.push({ name: "Taxes", description: "Paperwork", read: () => "Start with the envelope." });
+    own.change([newTask("Taxes")]);
+    await coach.askNow("tray");
+    answer = () =>
+      sent.length === 2
+        ? claudeCalls(["read_skill", { name: "Taxes" }])
+        : claudeSays("Fetch the envelope.");
+    await coach.answer(views.at(-1)!.id, "smaller");
+    expect(views.at(-1)!.text).toBe("Fetch the envelope.");
+    expect(sent[1]!.system).toContain('"description":"Paperwork"');
+    expect(JSON.stringify(sent[2]!.messages)).toContain("Start with the envelope.");
+    expect(episodes()[0]).toContain("way-read");
+
+    coach.openTalk();
+    await coach.talk(views.at(-1)!.id, "hi");
+    expect(sent[3]!.system).toContain('"name":"yours: Taxes"');
+
+    settings.coach!.remembers = false;
+    await coach.talk(views.at(-1)!.id, "hi");
+    expect(sent[4]!.system).not.toContain("Paperwork");
   });
 
   test("says when it could not write the memory down", async () => {

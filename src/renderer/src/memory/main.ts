@@ -5,6 +5,7 @@ import {
   type Notebook,
   notebooks,
   noteLimits,
+  type WayRow,
 } from "../../../shared/memory-api";
 
 const off = document.getElementById("off") as HTMLParagraphElement;
@@ -14,6 +15,9 @@ const folder = document.getElementById("folder") as HTMLButtonElement;
 const status = document.getElementById("status") as HTMLParagraphElement;
 const growing = document.getElementById("growing") as HTMLElement;
 const journal = document.getElementById("journal") as HTMLDivElement;
+const waySection = document.getElementById("ways") as HTMLElement;
+const wayList = document.getElementById("wayList") as HTMLDivElement;
+const wayStatus = document.getElementById("wayStatus") as HTMLParagraphElement;
 const journalStatus = document.getElementById("journalStatus") as HTMLParagraphElement;
 
 function editorOf(about: Notebook) {
@@ -79,7 +83,11 @@ const causes: Record<JournalRow["by"], string> = {
   review: "going over it later",
   user: "you",
 };
-const files: Record<Notebook, string> = { user: "About you", self: "About its own part" };
+const files: Record<JournalRow["about"], string> = {
+  user: "About you",
+  self: "About its own part",
+  ways: "A way that works",
+};
 
 function element<K extends keyof HTMLElementTagNameMap>(
   name: K,
@@ -102,9 +110,9 @@ function button(label: string, press: () => void): HTMLButtonElement {
 }
 
 /** Shows what is wrong; when it worked, the new list comes through `onChange`. */
-async function act(work: Promise<MemoryResult>): Promise<void> {
+async function act(work: Promise<MemoryResult>, where = journalStatus): Promise<void> {
   const result = await work;
-  journalStatus.textContent = result.ok ? "" : result.error;
+  where.textContent = result.ok ? "" : result.error;
 }
 
 /** Turns a note into a field, so that the user can put it in other words. */
@@ -131,12 +139,18 @@ let rows: JournalRow[] = [];
 function entryOf(row: JournalRow): HTMLElement {
   const time = new Date(row.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const added = row.added.map(({ text, there }) => {
-    const line = element("p", there ? "line" : "line gone", element("span", "text", `+ ${text}`));
+    const mark = row.changed ? "±" : "+";
+    const { about } = row;
+    const line = element(
+      "p",
+      there ? "line" : "line gone",
+      element("span", "text", `${mark} ${text}`),
+    );
 
-    if (there) {
+    if (there && about !== "ways") {
       line.append(
-        button("Edit", () => editNote(line, row.about, text)),
-        button("Forget", () => void act(window.seienMemory.forget(row.about, text))),
+        button("Edit", () => editNote(line, about, text)),
+        button("Forget", () => void act(window.seienMemory.forget(about, text))),
       );
     }
 
@@ -181,6 +195,56 @@ function renderJournal(): void {
   journal.replaceChildren(...parts);
 }
 
+let ways: WayRow[] = [];
+
+function wayEntry(way: WayRow): HTMLElement {
+  const area = element("textarea", "");
+  area.value = way.text;
+  area.rows = 10;
+  area.spellcheck = false;
+  area.ariaLabel = way.name;
+  const { saveWay, removeWay, wakeWay } = window.seienMemory;
+  const marks = [...(way.resting ? ["resting"] : []), ...(way.yours ? ["changed by you"] : [])];
+  const made = element(
+    "details",
+    "way",
+    element(
+      "summary",
+      "",
+      way.name,
+      element("span", "note", [way.description, ...marks].map((text) => ` · ${text}`).join("")),
+    ),
+    area,
+    element(
+      "p",
+      "row",
+      button("Save", () => void act(saveWay(way.file, area.value), wayStatus)),
+      button("Delete", () => void act(removeWay(way.file), wayStatus)),
+      ...(way.resting ? [button("Wake up", () => void act(wakeWay(way.file), wayStatus))] : []),
+    ),
+  );
+  made.dataset.file = way.file;
+
+  return made;
+}
+
+function renderWays(): void {
+  const open = new Set(
+    [...wayList.querySelectorAll<HTMLDetailsElement>("details[open]")].map(
+      (one) => one.dataset.file,
+    ),
+  );
+  waySection.hidden = ways.length === 0;
+  wayList.replaceChildren(
+    ...ways.map((way) => {
+      const made = wayEntry(way) as HTMLDetailsElement;
+      made.open = open.has(way.file);
+
+      return made;
+    }),
+  );
+}
+
 function render(form: MemoryForm): void {
   off.hidden = form.remembers;
   growth.textContent = form.status;
@@ -191,6 +255,11 @@ function render(form: MemoryForm): void {
   if (JSON.stringify(form.journal) !== JSON.stringify(rows)) {
     rows = form.journal;
     renderJournal();
+  }
+
+  if (JSON.stringify(form.ways) !== JSON.stringify(ways)) {
+    ways = form.ways;
+    renderWays();
   }
 
   for (const { about, show } of editors) {
