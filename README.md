@@ -141,7 +141,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
 - seien never does a task by itself: it keeps and reads tasks, asks you, and records your answer. It
   uses a tool only while you talk to it, to collect your tasks, or to mark one as finished.
 
-See [which model is used when](docs/models.md) (in Japanese) for a diagram.
+See [which model is used when](docs/models.md) for a diagram, and [how seien behaves toward you](docs/principles.md)
+for the rules it keeps (both in Japanese).
 
 ## New versions
 

@@ -138,7 +138,12 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
 
 const words = {
   ja: {
-    ask: (title: string) => `「${title}」、いまやってみませんか？あなたならできます！`,
+    /** Ways of saying the same, so that seien does not repeat itself. */
+    asks: (title: string) => [
+      `「${title}」、いまやってみませんか？あなたならできます！`,
+      `そろそろ「${title}」、いってみましょうか。応援しています！`,
+      `「${title}」、少しだけ手をつけてみませんか？となりで見守っています！`,
+    ],
     done: "やりましたね！本当にすごいです。この調子でいきましょう！",
     later: (hours: number) =>
       `わかりました。いつ声をかけましょう？選ばなければ ${hours} 時間後にしますね。`,
@@ -290,7 +295,11 @@ const words = {
     noteLater: (at: string) => `seien: 「あとで」と返事がありました。${at} にまた頼みます。`,
   },
   en: {
-    ask: (title: string) => `How about "${title}" right now? You've got this!`,
+    asks: (title: string) => [
+      `How about "${title}" right now? You've got this!`,
+      `Shall we go for "${title}"? I'm rooting for you!`,
+      `Want to make a little start on "${title}"? I'm right here with you!`,
+    ],
     done: "You did it! That's great. Keep it going!",
     later: (hours: number) =>
       `Got it. When should I ask again? If you don't pick, I'll ask in ${hours === 1 ? "an hour" : `${hours} hours`}.`,

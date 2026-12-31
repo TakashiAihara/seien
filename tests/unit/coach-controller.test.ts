@@ -2416,3 +2416,49 @@ describe("the choice for today", () => {
     it.coach.stop();
   });
 });
+
+describe("an ask that comes again", () => {
+  test("is worded in another way, by the fixed lines and by the model", async () => {
+    const it = setup(() => {});
+    it.settings.coach = { picks: false };
+    it.own.change([newTask("Dishes")]);
+    const said = new Set<string>();
+
+    for (let ask = 0; ask < 3; ask += 1) {
+      await it.coach.askNow("tray");
+      said.add(it.views.at(-1)!.text);
+      await it.coach.answer(it.views.at(-1)!.id, "close");
+    }
+
+    expect(said.size).toBe(3);
+    expect([...said].every((line) => line.includes('"Dishes"'))).toBe(true);
+    await it.coach.askNow("tray");
+    expect(it.views.at(-1)!.text).toBe([...said][0]!);
+    it.coach.stop();
+
+    const withModel = setup(() => {}, { llm: "k" });
+    withModel.settings.coach = { picks: false };
+    withModel.own.change([newTask("Dishes")]);
+    const realFetch = globalThis.fetch;
+    const prompts: string[] = [];
+    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      prompts.push(body.messages[0].content);
+      const text = `Line ${prompts.length}`;
+
+      return Response.json({ content: [{ type: "text", text }], stop_reason: "end_turn" });
+    }) as unknown as typeof fetch;
+
+    try {
+      await withModel.coach.askNow("tray");
+      await withModel.coach.answer(withModel.views.at(-1)!.id, "close");
+      await withModel.coach.askNow("tray");
+    } finally {
+      globalThis.fetch = realFetch;
+      withModel.coach.stop();
+    }
+
+    expect(JSON.parse(prompts[0]!).youSaidLately).toBeUndefined();
+    expect(JSON.parse(prompts[1]!).youSaidLately).toEqual(["Line 1"]);
+  });
+});

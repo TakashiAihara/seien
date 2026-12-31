@@ -53,6 +53,7 @@ import type { Look } from "./look";
 import type { MaterialStore, ReactionAnswer } from "./material";
 import type { Memory, NoteChange, Notes } from "./memory";
 import type { Presence } from "./presence";
+import { freshest } from "./principles";
 import type { Secrets } from "./secrets";
 import type { CoachSettings, Settings } from "./settings";
 import { isOwnId, type TaskList, toTitle } from "./task-list";
@@ -266,6 +267,8 @@ export function createCoachController(options: {
   let thoughtOfDaysOn: string | undefined;
   /** The user is working on the open question's task, and the avatar keeps quiet until then. */
   let togetherUntil: number | undefined;
+  /** The last lines it asked with, the newest at the end. */
+  let lately: string[] = [];
   let timer: NodeJS.Timeout | undefined;
   let firstTimer: NodeJS.Timeout | undefined;
 
@@ -816,7 +819,7 @@ export function createCoachController(options: {
     if (small.includes(task.id)) {
       const begin: Question = {
         task,
-        line: words.ask(task.title),
+        line: askLine(task.title),
         source: tasks,
         episode,
         steps: [],
@@ -831,7 +834,7 @@ export function createCoachController(options: {
       return shrink(begin, stale);
     }
 
-    const fixedLine = words.ask(task.title);
+    const fixedLine = askLine(task.title);
     let line = fixedLine;
     const model = llm();
     let seen: Look | undefined;
@@ -850,6 +853,7 @@ export function createCoachController(options: {
           notes: notesForLine(),
           locale: options.locale,
           now,
+          lately,
           look: seen,
           fetch: episode.fetch(logName(model)),
         });
@@ -876,12 +880,15 @@ export function createCoachController(options: {
       saw: seen !== undefined,
     };
     say(episode, line, answerButtons(), undefined, seen?.app);
+    lately = [...lately, line].slice(-5);
     options.history.add("asked");
 
     // Claude saw the task's description and may repeat it, so its line stays out of the request to
     // the decision model.
     return { event: "ask", task, line: fixedLine };
   }
+
+  const askLine = (title: string) => freshest(words.asks(title), lately);
 
   /** Saves what seien did by itself; when that fails, it may do it once more after a restart. */
   function saveQuietly(): void {
