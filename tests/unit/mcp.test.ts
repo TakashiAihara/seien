@@ -107,6 +107,12 @@ test("keeps servers and permissions encrypted, and drops permissions of another 
   expect(again.permissions()).toEqual({ notes: { add_note: true } });
   again.setServers({ notes: { ...notes, args: ["other.mjs"] } });
   expect(again.permissions()).toEqual({});
+
+  // Also when the other server takes the name later.
+  again.setFree("notes", "add_note", true);
+  again.setServers({});
+  again.setServers({ notes });
+  expect(again.permissions()).toEqual({});
 });
 
 test("leaves a file it cannot decrypt as it is", () => {
