@@ -18,6 +18,8 @@ export type CoachSettings = {
   llmModel?: string;
   /** How the user wants the avatar to talk and behave, in their own words. */
   instructions?: string;
+  /** What the user calls the avatar; seien when absent. */
+  name?: string;
   /** False when the avatar should not remember things about the user; it does by default. */
   remembers?: boolean;
   /** True when the model that writes what the avatar says also picks its expressions and motions. */
@@ -121,6 +123,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (nonEmptyString(source.llmModel)) {
     coach.llmModel = source.llmModel;
+  }
+
+  if (nonEmptyString(source.name)) {
+    coach.name = source.name;
   }
 
   if (nonEmptyString(source.instructions)) {

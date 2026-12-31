@@ -54,6 +54,7 @@ function render(current: ConnectionForm): void {
   llmApi.value = current.llmApi;
   field("llmUrl").value = current.llmUrl;
   field("llmModel").value = current.llmModel;
+  field("name").value = current.name;
   instructions.value = current.instructions;
   field("remembers").checked = current.remembers;
   field("decidesItself").checked = current.decidesItself;
@@ -123,6 +124,7 @@ form.addEventListener("submit", (event) => {
       llmApi: llmApi.value === "openai" ? "openai" : "anthropic",
       llmUrl: field("llmUrl").value,
       llmModel: field("llmModel").value,
+      name: field("name").value,
       instructions: instructions.value,
       remembers: field("remembers").checked,
       decidesItself: field("decidesItself").checked,

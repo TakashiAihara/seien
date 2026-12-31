@@ -29,6 +29,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.llmUrl === "string" &&
     typeof v.llmModel === "string" &&
     typeof v.decidesItself === "boolean" &&
+    typeof v.name === "string" &&
     typeof v.instructions === "string" &&
     typeof v.remembers === "boolean" &&
     typeof v.deciderUrl === "string" &&

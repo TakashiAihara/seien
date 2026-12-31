@@ -81,6 +81,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
   service or server with the OpenAI-compatible API (`/v1/chat/completions`). Enter its
   address and the model's name in the settings; it needs no key. The same model can also pick the
   expressions and motions, so that nothing leaves your network except for kaneo.
+- `Name` in the settings, under Avatar, is what the avatar calls itself. It counts for more than a name in the
+  instructions; the app is still called seien.
 - `Instructions` in the settings tell the model how the avatar should talk and behave: its tone, its name,
   what to call you. They apply to what the model writes, not to the fixed lines or the motions.
 - In the evening it writes your diary with you. Once a day from 21:00, while you are there and nothing fills

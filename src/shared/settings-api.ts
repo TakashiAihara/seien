@@ -1,3 +1,6 @@
+/** The most characters the avatar's name can have, so that it stays a name. */
+export const maxNameLength = 20;
+
 /** The most characters the instructions can have. */
 export const maxInstructionsLength = 4000;
 
@@ -11,6 +14,8 @@ export type ConnectionForm = {
   llmApi: "anthropic" | "openai";
   llmUrl: string;
   llmModel: string;
+  /** What the user calls the avatar; empty for seien. */
+  name: string;
   instructions: string;
   /** Whether the avatar remembers things about the user, and uses them. */
   remembers: boolean;
@@ -68,6 +73,8 @@ export type ConnectionUpdate = {
   llmApi: "anthropic" | "openai";
   llmUrl: string;
   llmModel: string;
+  /** What the user calls the avatar; empty for seien. */
+  name: string;
   instructions: string;
   /** Whether the avatar remembers things about the user, and uses them. */
   remembers: boolean;

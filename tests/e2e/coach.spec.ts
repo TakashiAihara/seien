@@ -429,6 +429,7 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
     const settings = await openSettings(app);
     await settings.locator('input[name="llmKey"]').fill(claudeKey);
     await settings.locator('textarea[name="instructions"]').fill("関西弁で話して");
+    await settings.locator('input[name="name"]').fill("まる");
     await settings.locator('button[type="submit"]').click();
     await expect(settings.locator("#status")).toHaveText("Saved.");
     await expect(settings.locator('textarea[name="instructions"]')).toHaveValue("関西弁で話して");
@@ -453,6 +454,7 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
     await bubble.getByRole("button", { name: "送る" }).click();
     await expect.poll(() => claude.requests.length).toBe(2);
     expect((claude.requests[1]!.body as { system: string }).system).toContain("関西弁で話して");
+    expect((claude.requests[1]!.body as { system: string }).system).toContain('You are "まる"');
     expect((claude.requests[1]!.body as { messages: unknown }).messages).toEqual([
       { role: "user", content: "ただいま" },
       { role: "assistant", content: "おつかれさま！今日はどんな一日でしたか？" },

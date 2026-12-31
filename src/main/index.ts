@@ -545,6 +545,7 @@ if (!app.requestSingleInstanceLock()) {
           llmApi: coachSettings.llmApi ?? "anthropic",
           llmUrl: coachSettings.llmUrl ?? defaultLlmUrl,
           llmModel: coachSettings.llmModel ?? defaultLlmModel,
+          name: coachSettings.name ?? "",
           instructions: coachSettings.instructions ?? "",
           remembers: coachSettings.remembers !== false,
           decidesItself: coachSettings.decidesItself === true,

@@ -8,6 +8,7 @@ const valid: ConnectionUpdate = {
   llmApi: "anthropic",
   llmUrl: "https://api.anthropic.com",
   llmModel: "claude-opus-5-5",
+  name: "",
   instructions: "",
   remembers: true,
   decidesItself: false,

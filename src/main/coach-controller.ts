@@ -74,6 +74,7 @@ export function writerOf(coach: CoachSettings | undefined, secrets: Secrets): Ll
         url: coach?.llmUrl,
         apiKey,
         model: coach?.llmModel ?? defaultLlmModel,
+        name: coach?.name,
         instructions: coach?.instructions,
       }
     : undefined;

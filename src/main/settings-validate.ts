@@ -1,7 +1,12 @@
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
-import { type ConnectionUpdate, maxInstructionsLength } from "../shared/settings-api";
+import { plainName } from "./identity";
+import {
+  type ConnectionUpdate,
+  maxInstructionsLength,
+  maxNameLength,
+} from "../shared/settings-api";
 import { isClock } from "./diary";
 import { endpointProblem } from "./endpoint";
 import { inHours } from "./quiet";
@@ -54,6 +59,10 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
 
   if (llmUrl !== defaultLlmUrl && ["", defaultLlmModel].includes(update.llmModel.trim())) {
     return "Enter the name of the model on your server.";
+  }
+
+  if ([...plainName(update.name)].length > maxNameLength) {
+    return `The avatar's name can have at most ${maxNameLength} characters.`;
   }
 
   if (update.instructions.trim().length > maxInstructionsLength) {

@@ -1,3 +1,4 @@
+import { plainName } from "./identity";
 import type { ConnectionUpdate } from "../shared/settings-api";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultDiaryAt } from "./diary";
@@ -88,6 +89,14 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
   }
 
   coach.llmModel = update.llmModel.trim() || defaultLlmModel;
+  const name = plainName(update.name);
+
+  if (name === "") {
+    delete coach.name;
+  } else {
+    coach.name = name;
+  }
+
   const instructions = update.instructions.trim();
 
   if (instructions === "") {

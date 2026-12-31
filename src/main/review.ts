@@ -5,6 +5,7 @@ import { type Llm, type OtherTools, workWithTools } from "./llm";
 import { goodAnswers, type Material } from "./material";
 import { soundsUnsafe } from "./care";
 import { draftOf, isLongPast, type NoteChange, type Notes, toNote } from "./memory";
+import { whoYouAre } from "./identity";
 import type { NewWay, Ways } from "./ways";
 
 /** How many steps the user did it takes to write down how a kind of work gets done. */
@@ -12,7 +13,7 @@ const stepsFrom = 3;
 /** How many answers it takes to call something a pattern. */
 const patternFrom = 5;
 
-const system = `You are seien, a small avatar that lives on the user's desktop, asks them to do their tasks one at a time, and cheers them on. The user is not here right now. You go over what happened since the last time and decide what is worth keeping in your memory. Nobody reads what you write here, except for the notes.
+const system = `${whoYouAre}, asks them to do their tasks one at a time, and cheers them on. The user is not here right now. You go over what happened since the last time and decide what is worth keeping in your memory. Nobody reads what you write here, except for the notes.
 
 You have three files of short notes, which go to you when you speak to the user later.
 - "user" is about the user: their name, their work, what they like, habits, goals, people and things in their life.

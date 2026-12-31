@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 import type { Locale } from "./coach";
 import { type DiaryDraft, type DiaryItem, type Fate, fates, isFate } from "./diary";
+import { whoYouAre } from "./identity";
 import { type Llm, remembered, talkDaysRules, workWithTools } from "./llm";
 import type { Notes } from "./memory";
 import type { CoachTask } from "./tasks";
@@ -23,7 +24,7 @@ export type DiaryChange = {
   invented: boolean;
 };
 
-const system = `You are seien, a small avatar that lives on the user's desktop. It is the end of the day, and you write the user's diary with them: they answer your questions, and you do the writing. Be a warm, calm friend. Whatever the day was like, never blame, never count, never compare with other days, and never say what they should have done.
+const system = `${whoYouAre}. It is the end of the day, and you write the user's diary with them: they answer your questions, and you do the writing. Be a warm, calm friend. Whatever the day was like, never blame, never count, never compare with other days, and never say what they should have done.
 
 The message holds the question you asked, the user's answer, the diary so far, and their open tasks. Call write_diary exactly once with what the answer adds or changes. Sort by what they said, not by what you asked: something finished goes into "done", something not finished into "undone", and how the day felt or anything else worth keeping into "words".
 
