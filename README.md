@@ -89,7 +89,7 @@ knows which settings are on.
   address and the model's name in the settings; it needs no key. The same model can also pick the
   expressions and motions, so that nothing leaves your network except for kaneo.
 - With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
-  model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
+  model picks the avatar's expression for each moment, and what its arms, head and body do. Without one, fixed ones are used.
 
 ### Memory
 

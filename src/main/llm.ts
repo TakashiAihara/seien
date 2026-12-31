@@ -1049,12 +1049,12 @@ export async function pickPerformance(
   const content = performanceState(event, task, line, locale);
   const response = await send(
     request,
-    { system: performancePrompt, messages: [{ role: "user", content }] },
+    { system: performancePrompt(event), messages: [{ role: "user", content }] },
     // The moment passes; a model on a slow computer gets longer.
     request.url === undefined ? 10_000 : 30_000,
   );
 
-  return readPerformance(wordsOf(response, 1000));
+  return readPerformance(wordsOf(response, 1000), event);
 }
 
 /** Asks the model that writes the lines whether this is the moment to speak up. */

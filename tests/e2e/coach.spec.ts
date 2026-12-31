@@ -18,7 +18,7 @@ const tasks = [
   { id: "t-high", title: "歯医者を予約する", priority: "high" },
 ];
 
-type Performed = { emotion: string; gesture: string };
+type Performed = { emotion: string; gesture?: string; motion?: object };
 
 function seed(userData: string, coach: unknown): string {
   mkdirSync(userData, { recursive: true });
@@ -119,7 +119,8 @@ test.afterEach(async () => {
 test("asks for the most urgent task in Claude's words and records it as done", async ({}, testInfo) => {
   const kaneo = await fakeKaneo({ apiKey: kaneoKey, tasks });
   const claude = await fakeClaude("書類集め、いまなら 10 分で終わります。いきましょう！");
-  const decider = await fakeDecider({ emotion: "surprised", gesture: "cheer" });
+  const motion = { arms: "open", head: "up", body: "lean-back", size: "big", speed: "normal" };
+  const decider = await fakeDecider({ emotion: "surprised", ...motion });
   fakes = [kaneo, claude, decider];
 
   const userData = testInfo.outputPath("user-data");
@@ -143,7 +144,7 @@ test("asks for the most urgent task in Claude's words and records it as done", a
       "書類集め、いまなら 10 分で終わります。いきましょう！",
     );
     await expect.poll(() => isBubbleVisible(app)).toBe(true);
-    await expect.poll(performed).toEqual([{ emotion: "surprised", gesture: "cheer" }]);
+    await expect.poll(performed).toEqual([{ emotion: "surprised", motion }]);
 
     const messages = claude.requests.filter((r) => r.path.startsWith("/v1/messages"));
     expect(messages).toHaveLength(1);
@@ -160,7 +161,14 @@ test("asks for the most urgent task in Claude's words and records it as done", a
       questions: object;
     };
     expect(decision.model).toBe("jev-test");
-    expect(Object.keys(decision.questions).sort()).toEqual(["emotion", "gesture"]);
+    expect(Object.keys(decision.questions).sort()).toEqual([
+      "arms",
+      "body",
+      "emotion",
+      "head",
+      "size",
+      "speed",
+    ]);
     expect(JSON.parse(decision.state).event).toBe("ask");
     // Claude saw the task's description, so what it wrote is not passed on.
     expect(decision.state).not.toContain("10 分");
@@ -227,7 +235,7 @@ test("asks for the most urgent task in Claude's words and records it as done", a
     });
     expect(story[5]).toMatchObject({
       request: { model: "jev-test" },
-      response: { answers: { gesture: { choice: "cheer" } } },
+      response: { answers: { arms: { choice: "open" } } },
     });
   } finally {
     await quit(app);
@@ -580,7 +588,7 @@ test("looks at the window behind it when the user asks", async ({}, testInfo) =>
       }
 
       const message = asksMotion
-        ? { content: '{"emotion":"happy","gesture":"nod"}' }
+        ? { content: '{"emotion":"happy","head":"nod"}' }
         : text.includes('"role":"tool"')
           ? { content: picture ? "見えました" : "見えません" }
           : { tool_calls: [{ id: "c", function: { name: "look_at_screen", arguments: "{}" } }] };

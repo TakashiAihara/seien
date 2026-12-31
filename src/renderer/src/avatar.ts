@@ -3,7 +3,13 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 import type { Point } from "../../shared/api";
-import { type Emotion, emotions, type Gesture, type Performance } from "../../shared/performance";
+import {
+  type Emotion,
+  emotions,
+  type Gesture,
+  type Motion,
+  type Performance,
+} from "../../shared/performance";
 import {
   createAttention,
   createPetting,
@@ -28,6 +34,7 @@ import {
   poseBones,
 } from "./gesture";
 import { blinkWeight } from "./motion";
+import { armTurns, faceStrength, fingerTurns, motionOffsets, motionSeconds } from "./parts";
 import { lowerArms } from "./pose";
 
 type AvatarRenderer = {
@@ -76,8 +83,8 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
   let vrm: VRM | undefined;
   let rest: Rest | undefined;
   let facing: Facing = facingOf("1");
-  let gesture: { name: Gesture; start: number } | undefined;
-  let emotion: { name: Emotion; start: number } | undefined;
+  let gesture: { what: Gesture | Motion; seconds: number; start: number } | undefined;
+  let emotion: { name: Emotion; strength: number; start: number } | undefined;
   let dozing = false;
   /** From awake (0) to asleep (1). */
   let dozed = 0;
@@ -156,17 +163,38 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
       avatar.lookAt.pitch = eyes.pitch;
     }
 
+    let arms: ReturnType<typeof armTurns> | undefined;
+    let fingers = fingerTurns(undefined, 0, facing);
+
     if (gesture) {
-      offsets = addOffsets(offsets, gestureOffsets(gesture.name, seconds - gesture.start, facing));
+      const { what, start } = gesture;
+      const t = seconds - start;
+
+      if (typeof what === "string") {
+        offsets = addOffsets(offsets, gestureOffsets(what, t, facing));
+      } else {
+        offsets = addOffsets(offsets, motionOffsets(what, t, facing));
+        arms = armTurns(what, t, facing);
+        fingers = fingerTurns(what, t, facing);
+      }
     }
 
     for (const [bone, { node, rest: restQuaternion }] of rest.bones) {
       const t = offsets.turns[bone];
+      const arm = arms?.turns[bone];
       node.quaternion.copy(restQuaternion);
+
+      if (arms && arm) {
+        node.quaternion.slerp(arm, arms.weight);
+      }
 
       if (t) {
         node.quaternion.multiply(turn.setFromEuler(euler.set(t[0], t[1], t[2])));
       }
+    }
+
+    for (const [bone, turns] of fingers) {
+      avatar.humanoid.getNormalizedBoneNode(bone)?.rotation.set(...turns);
     }
 
     const hips = avatar.humanoid.getNormalizedBoneNode("hips");
@@ -184,7 +212,9 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
         }
 
         const weight =
-          emotion && emotion.name === name ? emotionWeight(name, seconds - emotion.start) : 0;
+          emotion && emotion.name === name
+            ? Math.min(emotionWeight(name, seconds - emotion.start) * emotion.strength, 1)
+            : 0;
         expressionManager.setValue(name, weight);
       }
     }
@@ -446,7 +476,7 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
       pose(currentVrm, seconds);
 
       // Moving arms change which pixels the pointer is over.
-      if (gesture && seconds - gesture.start < gestureSeconds[gesture.name]) {
+      if (gesture && seconds - gesture.start < gesture.seconds) {
         needsReCheck = true;
       }
       currentVrm.update(Math.min(delta, 0.1));
@@ -494,9 +524,18 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
 
     perform(performance) {
       const now = timer.getElapsed();
-      gesture =
-        performance.gesture === "none" ? undefined : { name: performance.gesture, start: now };
-      emotion = { name: performance.emotion, start: now };
+      const motion = "motion" in performance ? performance.motion : undefined;
+      const what = "motion" in performance ? performance.motion : performance.gesture;
+      gesture = {
+        what,
+        seconds: typeof what === "string" ? gestureSeconds[what] : motionSeconds(what),
+        start: now,
+      };
+      emotion = {
+        name: performance.emotion,
+        strength: motion ? faceStrength(motion) : 1,
+        start: now,
+      };
       needsReCheck = true;
     },
 
