@@ -9,6 +9,7 @@ export type CoachEvent =
   | "done"
   | "later"
   | "nothing"
+  | "plan"
   | "error"
   | "talk"
   | "cheer"
@@ -108,6 +109,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   done: { emotion: "happy", gesture: "celebrate" },
   later: { emotion: "relaxed", gesture: "nod" },
   nothing: { emotion: "relaxed", gesture: "bow" },
+  plan: { emotion: "happy", gesture: "wave" },
   error: { emotion: "sad", gesture: "none" },
   talk: { emotion: "happy", gesture: "nod" },
   cheer: { emotion: "happy", gesture: "cheer" },
@@ -130,8 +132,11 @@ const words = {
     },
     nothing: "いま頼めるタスクはありません。いい調子です！",
     error: "タスクを読めませんでした。設定と接続を確かめてください。",
-    notConfigured: "トレイの「Settings…」から kaneo をつなぐと、タスクを頼めるようになります。",
-    recordFailed: "kaneo に記録できませんでした。あとでもう一度試してください。",
+    plan: "今日は何をやりますか？ひとつ教えてくれたら、覚えておいて声をかけますね。",
+    planField: "やること",
+    planned: (title: string) => `「${title}」ですね、覚えました！いまやってみませんか？`,
+    listFailed: "ただ、タスクの一覧に書けませんでした。",
+    recordFailed: "記録できませんでした。あとでもう一度試してください。",
     noteFailed: "kaneo へのコメントだけは残せませんでした。",
     doneButton: "やった",
     laterButton: "あとで",
@@ -200,9 +205,11 @@ const words = {
     },
     nothing: "There's nothing to ask for right now. Nice work!",
     error: "I couldn't read your tasks. Check the settings and the connection.",
-    notConfigured:
-      "Connect kaneo from Settings… in the tray menu, and I'll start asking for tasks.",
-    recordFailed: "I couldn't record that in kaneo. Please try again later.",
+    plan: "What are you going to do today? Tell me one thing, and I'll keep it in mind and ask you.",
+    planField: "Something to do",
+    planned: (title: string) => `"${title}", got it! How about right now?`,
+    listFailed: "But I couldn't write it to your task list.",
+    recordFailed: "I couldn't record that. Please try again later.",
     noteFailed: "Only the comment in kaneo is missing.",
     doneButton: "Done",
     laterButton: "Later",

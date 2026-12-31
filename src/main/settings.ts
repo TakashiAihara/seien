@@ -31,6 +31,8 @@ export type CoachSettings = {
   looksAt?: string[];
   /** False when it should not speak up just to cheer the user on. */
   cheers?: boolean;
+  /** The day seien last asked by itself what the user wants to do, such as "2027-01-31". */
+  plannedOn?: string;
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
   snoozes?: Record<string, string>;
   /** The tasks the user chose a time for, by task id, and that time. */
@@ -124,6 +126,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (source.judges === false) {
     coach.judges = false;
+  }
+
+  if (nonEmptyString(source.plannedOn)) {
+    coach.plannedOn = source.plannedOn;
   }
 
   for (const name of ["intervalMinutes", "togetherMinutes"] as const) {

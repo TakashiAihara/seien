@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { BrowserWindow } from "electron";
 import { createActivityLog } from "../../src/main/activity-log";
 import type { Bubble } from "../../src/main/bubble";
@@ -10,6 +13,7 @@ import type { Look } from "../../src/main/look";
 import type { Presence } from "../../src/main/presence";
 import type { Secrets } from "../../src/main/secrets";
 import type { Settings } from "../../src/main/settings";
+import { createTaskList } from "../../src/main/task-list";
 import type { CoachTask, TaskSource } from "../../src/main/tasks";
 import type { BubbleView } from "../../src/shared/bubble-api";
 
@@ -55,6 +59,11 @@ function fakeSource(name: string, tasks: CoachTask[], calls: string[]) {
   };
 }
 
+const newTask = (title: string, dueDate: string | null = null) => ({
+  kind: "add" as const,
+  task: { title, dueDate, priority: "none" as const },
+});
+
 function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const calls: string[] = [];
   const views: BubbleView[] = [];
@@ -90,6 +99,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     facts: () => facts,
     change: (change: MemoryChange) => void (facts = changeFacts(facts, change)),
   };
+  const own = createTaskList(join(mkdtempSync(join(tmpdir(), "seien-tasks-")), "tasks.json"));
   const history: HistoryEntry[] = [];
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
   const seen: Look[] = [];
@@ -102,6 +112,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     secrets: () => keys,
     persist,
     memory,
+    tasks: own,
     history: {
       entries: () => history,
       add: (kind: HistoryKind) => void history.push({ at: new Date().toISOString(), kind }),
@@ -132,6 +143,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     logged,
     episodes,
     settings,
+    own,
     memory,
     history,
     presence,
@@ -346,7 +358,7 @@ describe("talking", () => {
         type: "tool_use",
         id: `call${index}`,
         name,
-        input: { fact },
+        input: typeof fact === "object" ? fact : { fact },
       })),
       stop_reason: "tool_use",
       stop_sequence: null,
@@ -391,7 +403,7 @@ describe("talking", () => {
       { role: "assistant", content: "answer 1" },
       { role: "user", content: "and then?" },
     ]);
-    expect(sent[1]!.system).toContain('"openTasks":"not connected"');
+    expect(sent[1]!.system).toContain('"openTasks":[]');
     expect(calls).toEqual([]);
     expect(episodes()[1]).toEqual(["heard", "exchange", "said", "default-motion", "performed"]);
   });
@@ -414,7 +426,13 @@ describe("talking", () => {
     expect(memory.facts()).toEqual(["Likes coffee."]);
     expect(views.map((view) => view.text)).toEqual(["Hi! What's up?", "…", "Coffee it is!"]);
     expect(sent[0]!.system).toContain('"youRememberAboutTheUser":["Likes tea."]');
-    expect(sent[0]!.tools!.map((tool) => tool.name)).toEqual(["remember", "forget"]);
+    expect(sent[0]!.tools!.map((tool) => tool.name)).toEqual([
+      "remember",
+      "forget",
+      "add_task",
+      "change_task",
+      "finish_task",
+    ]);
     expect(sent[1]!.messages.slice(1)).toMatchObject([
       { role: "assistant", content: [{ type: "tool_use" }, {}, {}, {}] },
       {
@@ -477,7 +495,7 @@ describe("talking", () => {
 
     expect(sent).toHaveLength(2);
     expect(JSON.stringify(sent)).not.toContain("Likes tea.");
-    expect(sent[1]!.tools).toBeUndefined();
+    expect(sent[1]!.tools!.map((tool) => tool.name)).not.toContain("remember");
 
     settings.coach!.remembers = true;
     await coach.askNow("tray");
@@ -516,7 +534,7 @@ describe("talking", () => {
     expect(views.at(-1)!.text).toBe("Hello!");
     expect(performed).toEqual([{ emotion: "surprised", gesture: "wave" }]);
     expect(sent[0]).toMatchObject({ model: "qwen", thinking: { type: "disabled" } });
-    expect(sent[0]!.tools).toHaveLength(2);
+    expect(sent[0]!.tools).toHaveLength(5);
 
     for (const field of ["tool_choice", "output_config", "fallbacks"]) {
       expect(sent[0]).not.toHaveProperty(field);
@@ -607,6 +625,11 @@ describe("talking", () => {
     answer = () => promise;
     coach.openTalk();
     const talking = coach.talk(views[0]!.id, "hello");
+
+    while (sent.length === 0) {
+      await Bun.sleep(1);
+    }
+
     await coach.answer(views[1]!.id, "close");
     expect(isVisible()).toBe(false);
 
@@ -623,6 +646,69 @@ describe("talking", () => {
     expect(sent[1]!.messages).toEqual([{ role: "user", content: "again" }]);
   });
 
+  test("lets the model change only its own tasks, after the answer", async () => {
+    const { coach, own, views, logged } = setup(undefined, { kaneo: "k", llm: "c" });
+    own.change([newTask("mine"), newTask("other")]);
+    const [mine, other] = own.open().map(({ id }) => id);
+    answer = () =>
+      sent.length === 1
+        ? claudeCalls(
+            ["add_task", { title: "buy milk", due_date: "2027-01-02", priority: "high" }],
+            ["add_task", { title: "bad day", due_date: "2027-02-30" }],
+            ["change_task", { id: other, title: "changed" }],
+            ["finish_task", { id: mine }],
+            ["finish_task", { id: "t1" }],
+          )
+        : claudeSays("All noted.");
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "buy milk by the second, and mine is done");
+
+    expect(own.open()).toMatchObject([
+      { title: "changed" },
+      { title: "buy milk", dueDate: "2027-01-02", priority: "high" },
+    ]);
+    expect(sent[1]!.messages.at(-1)).toMatchObject({
+      content: [
+        { content: "Noted." },
+        { is_error: true },
+        { content: "Noted." },
+        { content: "Noted." },
+        { is_error: true },
+      ],
+    });
+    // Only the tasks that can be changed carry an id.
+    expect(sent[0]!.system).toContain(`"id":"${mine}"`);
+    expect(sent[0]!.system).not.toContain('"id":"t1"');
+    expect(logged).toContainEqual(
+      expect.objectContaining({ type: "tasks-changed", by: "the avatar" }),
+    );
+  });
+
+  test("changes no task when the user closed the bubble before the answer", async () => {
+    const { coach, own, views } = setup(undefined, { llm: "c" });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    answer = async () => {
+      await promise;
+      return sent.length === 1 ? claudeCalls(["add_task", { title: "x" }]) : claudeSays("ok");
+    };
+    coach.openTalk();
+    const talk = coach.talk(views[0]!.id, "x");
+    await coach.answer(views[1]!.id, "close");
+    resolve();
+    await talk;
+
+    expect(own.open()).toEqual([]);
+  });
+
+  test("tells the model what it asked when the user answers that", async () => {
+    const { coach, views } = setup(undefined, { llm: "c" });
+    answer = () => claudeSays("Good plan.");
+    await coach.askNow("tray");
+    await coach.talk(views.at(-1)!.id, "the invoice");
+
+    expect(sent.at(-1)!.system).toContain('"youJustSaid":"What are you going to do today?');
+  });
+
   test("returns to the field instead of starting over when it is already listening", () => {
     const { coach, views, focused } = setup(undefined, { llm: "c" });
     coach.openTalk();
@@ -630,6 +716,69 @@ describe("talking", () => {
 
     expect(views).toHaveLength(1);
     expect(focused()).toBe(1);
+  });
+});
+
+describe("seien's own list", () => {
+  test("asks for its tasks together with those of kaneo, and answers each where it came from", async () => {
+    const { coach, own, calls, views, history } = setup();
+    own.change([newTask("mine", "2020-01-01")]);
+    await coach.askNow("tray");
+    expect(views.at(-1)!.text).toContain("mine");
+
+    await coach.answer(views.at(-1)!.id, "done");
+    expect(own.open()).toEqual([]);
+    expect(calls.filter((call) => call.includes("complete"))).toEqual([]);
+    expect(history.map(({ kind }) => kind)).toEqual(["asked", "done"]);
+
+    await coach.askNow("tray");
+    await coach.answer(views.at(-1)!.id, "done");
+    expect(calls.filter((call) => call.includes("complete"))).toEqual(["a:complete t1"]);
+  });
+
+  test("still asks for its own tasks while kaneo is down", async () => {
+    const { coach, own, a, views, logged } = setup();
+    a.failing.add("open");
+    own.change([newTask("mine")]);
+    await coach.askNow("tray");
+
+    expect(views.at(-1)!.text).toContain("mine");
+    expect(logged).toContainEqual(expect.objectContaining({ what: "read some of the tasks" }));
+  });
+
+  test("asks what to do when there is no task, and writes the answer down without a model", async () => {
+    const { coach, own, views, settings } = setup(undefined, {});
+    await coach.askNow("tray");
+    expect(views[0]!.text).toContain("What are you going to do today?");
+    expect(views[0]!.input).toMatchObject({ placeholder: "Something to do" });
+    expect(settings.coach!.plannedOn).toMatch(/^\d{4}-\d\d-\d\d$/);
+
+    await coach.talk(views[0]!.id, "  write\nthe invoice ");
+    expect(own.open()).toMatchObject([{ title: "write the invoice" }]);
+    expect(views.at(-1)!.text).toBe('"write the invoice", got it! How about right now?');
+
+    await coach.answer(views.at(-1)!.id, "done");
+    expect(own.open()).toEqual([]);
+  });
+
+  test("asks by itself what to do only once a day", async () => {
+    const { coach, views } = setup(undefined, {});
+    await coach.askNow("timer");
+    await coach.askNow("timer");
+
+    expect(views).toHaveLength(1);
+  });
+
+  test("takes the question back when its task was finished somewhere else", async () => {
+    const { coach, own, views, isVisible } = setup(undefined, {});
+    own.change([newTask("mine")]);
+    await coach.askNow("tray");
+    expect(isVisible()).toBe(true);
+
+    own.change([{ kind: "finish", id: own.open()[0]!.id }]);
+    expect(isVisible()).toBe(false);
+    await coach.answer(views[0]!.id, "done");
+    expect(views).toHaveLength(1);
   });
 });
 

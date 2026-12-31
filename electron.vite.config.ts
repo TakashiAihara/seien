@@ -10,6 +10,7 @@ export default defineConfig({
           index: resolve(import.meta.dirname, "src/preload/index.ts"),
           bubble: resolve(import.meta.dirname, "src/preload/bubble.ts"),
           settings: resolve(import.meta.dirname, "src/preload/settings.ts"),
+          tasks: resolve(import.meta.dirname, "src/preload/tasks.ts"),
         },
         output: {
           format: "cjs",
@@ -25,6 +26,7 @@ export default defineConfig({
           index: resolve(import.meta.dirname, "src/renderer/index.html"),
           bubble: resolve(import.meta.dirname, "src/renderer/bubble.html"),
           settings: resolve(import.meta.dirname, "src/renderer/settings.html"),
+          tasks: resolve(import.meta.dirname, "src/renderer/tasks.html"),
         },
       },
     },

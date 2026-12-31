@@ -2,6 +2,7 @@ import type { BrowserWindow } from "electron";
 
 import type { BubbleAction, BubbleView } from "../shared/bubble-api";
 import type { Performance } from "../shared/performance";
+import type { TaskChange } from "../shared/tasks-api";
 import type { ActivityLog, Episode } from "./activity-log";
 import type { Bubble } from "./bubble";
 import {
@@ -46,7 +47,8 @@ import type { Memory, MemoryChange } from "./memory";
 import type { Presence } from "./presence";
 import type { Secrets } from "./secrets";
 import type { CoachSettings, Settings } from "./settings";
-import type { CoachTask, TaskSource } from "./tasks";
+import { isOwnId, type TaskList, toTitle } from "./task-list";
+import { type CoachTask, combineSources, type TaskSource } from "./tasks";
 
 export const defaultIntervalMinutes = 60;
 export const defaultTogetherMinutes = 25;
@@ -131,6 +133,8 @@ export function createCoachController(options: {
   /** Writes the settings to disk; throws when that fails. */
   persist: () => void;
   memory: Memory;
+  /** The tasks seien keeps itself. */
+  tasks: TaskList;
   history: History;
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
@@ -150,6 +154,8 @@ export function createCoachController(options: {
     | { question: Question; times: ReturnType<typeof laterChoices>; timer: NodeJS.Timeout }
     | undefined;
   let viewId = 0;
+  /** The view that asks what the user wants to do. */
+  let planView: number | undefined;
   const conversation = createConversation();
   /** The bubble belongs to a conversation: it listens, or an answer is on its way. */
   let talking = false;
@@ -195,20 +201,27 @@ export function createCoachController(options: {
   /** The name the log gives to the exchanges with that model. */
   const logName = (model: Llm) => (model.url === undefined ? "claude" : "own model");
 
-  function source(episode: Episode): TaskSource | undefined {
+  /** Everywhere the tasks come from: seien's own list, and the tools the user connected. */
+  function source(episode: Episode): TaskSource {
+    const sources: TaskSource[] = [options.tasks];
     const kaneo = options.settings.coach?.kaneo;
     const key = options.secrets().kaneo;
 
-    if (!kaneo || !key) {
-      return undefined;
+    if (kaneo && key) {
+      sources.push(
+        createSource({
+          url: kaneo.url,
+          projectId: kaneo.projectId,
+          apiKey: key,
+          // The board holds every task of the project; the ones that matter are recorded with the pick.
+          fetch: episode.fetch("kaneo", { omitReads: true }),
+        }),
+      );
     }
 
-    return createSource({
-      url: kaneo.url,
-      projectId: kaneo.projectId,
-      apiKey: key,
-      // The board holds every task of the project; the ones that matter are recorded with the pick.
-      fetch: episode.fetch("kaneo", { omitReads: true }),
+    return combineSources(sources, (error) => {
+      console.warn("Failed to read some of the tasks", error);
+      episode.record("failed", { what: "read some of the tasks", error });
     });
   }
 
@@ -379,11 +392,16 @@ export function createCoachController(options: {
   function sayAndListen(
     episode: Episode,
     text: string,
-    how: { focus?: boolean; value?: string; saw?: string | undefined } = {},
+    how: {
+      focus?: boolean;
+      value?: string;
+      saw?: string | undefined;
+      placeholder?: string;
+    } = {},
   ): void {
     const buttons = [...(question ? answerButtons() : []), ...closeOnly()];
     const input = {
-      placeholder: words.talkField,
+      placeholder: how.placeholder ?? words.talkField,
       send: words.sendButton,
       ...(how.value === undefined ? {} : { value: how.value }),
     };
@@ -457,18 +475,6 @@ export function createCoachController(options: {
     lastAskAt = Date.now();
     withdraw();
     const tasks = source(episode);
-
-    if (!tasks) {
-      episode.record("nothing-to-ask", { reason: "kaneo is not connected" });
-
-      if (!manual) {
-        return undefined;
-      }
-
-      say(episode, words.notConfigured, closeOnly());
-      return { event: "nothing", task: undefined, line: words.notConfigured };
-    }
-
     let open: CoachTask[];
 
     try {
@@ -493,6 +499,10 @@ export function createCoachController(options: {
     const task = pick(episode, open, now);
 
     keepPromises(open, task, now);
+
+    if (open.length === 0) {
+      return askForPlan(episode, manual, now);
+    }
 
     if (!task) {
       if (!manual) {
@@ -545,6 +555,63 @@ export function createCoachController(options: {
     // Claude saw the task's description and may repeat it, so its line stays out of the request to
     // the decision model.
     return { event: "ask", task, line: fixedLine };
+  }
+
+  /** Asks what the user wants to do, because there is no task at all. By itself only once a day. */
+  function askForPlan(episode: Episode, manual: boolean, now: Date): Reaction | undefined {
+    const today = now.toLocaleDateString("sv");
+
+    if (!manual && options.settings.coach?.plannedOn === today) {
+      return undefined;
+    }
+
+    (options.settings.coach ??= {}).plannedOn = today;
+
+    try {
+      options.persist();
+    } catch (error) {
+      // Then it may ask once more after a restart.
+      console.warn("Failed to save the settings", error);
+    }
+
+    sayAndListen(episode, words.plan, { placeholder: words.planField });
+    planView = viewId;
+
+    return { event: "plan", task: undefined, line: words.plan };
+  }
+
+  /** Puts what the user typed on the list as it stands, because there is no model to understand it. */
+  function writeDown(episode: Episode, text: string): Reaction | undefined {
+    const title = toTitle(text);
+
+    if (title === "") {
+      return undefined;
+    }
+
+    const change = {
+      kind: "add" as const,
+      task: { title, dueDate: null, priority: "none" as const },
+    };
+
+    try {
+      options.tasks.change([change]);
+    } catch (error) {
+      console.warn("Failed to write the task list", error);
+      episode.record("failed", { what: "write the task list", error });
+      say(episode, words.recordFailed, closeOnly());
+
+      return { event: "error", task: undefined, line: words.recordFailed };
+    }
+
+    episode.record("tasks-changed", { by: "the user", changes: [change] });
+    const added = options.tasks.open().at(-1)!;
+    const task: CoachTask = { ...added, description: null, order: 0 };
+    const line = words.planned(title);
+    question = { task, line, source: options.tasks, episode, steps: [] };
+    say(episode, line, answerButtons());
+    options.history.add("asked");
+
+    return { event: "ask", task, line };
   }
 
   /** Changes when tasks may come up again; when that cannot be saved, nothing changes. */
@@ -812,30 +879,51 @@ export function createCoachController(options: {
     }
   }
 
+  /** Makes the changes to the task list that came out of a talk; false when that failed. */
+  function keepTasks(episode: Episode, changes: TaskChange[]): boolean {
+    if (changes.length === 0) {
+      return true;
+    }
+
+    try {
+      options.tasks.change(changes);
+      episode.record("tasks-changed", { by: "the avatar", changes });
+
+      if (changes.some(({ kind }) => kind === "finish")) {
+        options.history.add("done");
+      }
+
+      return true;
+    } catch (error) {
+      console.warn("Failed to write the task list", error);
+      episode.record("failed", { what: "write the task list", error });
+
+      return false;
+    }
+  }
+
   async function reply(
     episode: Episode,
     model: Llm,
     text: string,
+    said: string | undefined,
     stale: () => boolean,
   ): Promise<Reaction | undefined> {
     show({ text: words.thinking, thinking: true, buttons: closeOnly() });
     talking = true;
     lastTalkAt = Date.now();
-    const kaneo = source(episode);
-    let tasks: Parameters<typeof talkContext>[0]["tasks"] = "not connected";
+    let tasks: Parameters<typeof talkContext>[0]["tasks"];
 
-    if (kaneo) {
-      try {
-        tasks = await kaneo.openTasks();
-      } catch (error) {
-        console.warn("Failed to read tasks", error);
-        episode.record("failed", { what: "read the tasks", error });
-        tasks = "could not be read";
-      }
+    try {
+      tasks = await source(episode).openTasks();
+    } catch (error) {
+      console.warn("Failed to read tasks", error);
+      episode.record("failed", { what: "read the tasks", error });
+      tasks = "could not be read";
+    }
 
-      if (stale()) {
-        return undefined;
-      }
+    if (stale()) {
+      return undefined;
     }
 
     const known = facts();
@@ -846,8 +934,15 @@ export function createCoachController(options: {
         ...model,
         history: conversation.history(),
         text,
-        context: talkContext({ tasks, asking: question?.task, now: new Date(), facts: known }),
+        context: talkContext({
+          tasks,
+          asking: question?.task,
+          said,
+          now: new Date(),
+          facts: known,
+        }),
         facts: known,
+        ownTasks: options.tasks.open().map(({ id }) => id),
         look: options.settings.coach?.looks
           ? () => look(episode, "because the user asked about it")
           : undefined,
@@ -878,7 +973,12 @@ export function createCoachController(options: {
 
     const { line, memory, saw } = answered;
     conversation.add(text, line);
-    sayAndListen(episode, keep(episode, memory) ? line : `${line}\n${words.memoryFailed}`, { saw });
+    const kept = [
+      line,
+      ...(keep(episode, memory) ? [] : [words.memoryFailed]),
+      ...(keepTasks(episode, answered.tasks) ? [] : [words.listFailed]),
+    ];
+    sayAndListen(episode, kept.join("\n"), { saw });
 
     // What was on the user's screen stays between them and the model that saw it.
     return { event: "talk", task: undefined, line: saw === undefined ? line : words.saw(saw) };
@@ -1126,11 +1226,6 @@ export function createCoachController(options: {
   ): Promise<"ask" | "wait" | "unknown"> {
     const episode = options.log.episode();
     const tasks = source(episode);
-
-    if (!tasks) {
-      return "wait";
-    }
-
     const now = new Date();
 
     try {
@@ -1175,6 +1270,23 @@ export function createCoachController(options: {
       ask(episode, trigger === "tray" || trigger === "connected", stale),
     );
   }
+
+  options.tasks.onChange(() => {
+    // The user finished or deleted the task somewhere else while seien was asking for it.
+    if (
+      question &&
+      isOwnId(question.task.id) &&
+      !options.tasks.open().some(({ id }) => id === question?.task.id)
+    ) {
+      question.episode.record("withdrawn", { reason: "the task is no longer open" });
+      question = undefined;
+      togetherUntil = undefined;
+
+      if (!busy) {
+        options.bubble().hide();
+      }
+    }
+  });
 
   return {
     askNow,
@@ -1306,14 +1418,18 @@ export function createCoachController(options: {
 
     async talk(answeredView, text) {
       const model = llm();
+      const planned = answeredView === planView;
 
-      if (answeredView !== viewId || busy || !model) {
+      if (answeredView !== viewId || busy || !(model || planned)) {
         return;
       }
 
       const episode = options.log.episode();
       episode.record("heard", { text });
-      await exclusively(episode, (stale) => reply(episode, model, text, stale));
+      const said = planned ? words.plan : undefined;
+      await exclusively(episode, async (stale) =>
+        model ? reply(episode, model, text, said, stale) : writeDown(episode, text),
+      );
     },
 
     reset() {

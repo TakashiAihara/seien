@@ -46,6 +46,8 @@ import { loadPage, rendererPreload } from "./pages";
 import { isReachable } from "./placement";
 import { type KeyStore, keyState, loadSecrets, saveSecrets } from "./secrets";
 import { createSettingsWindowOpener } from "./settings-window";
+import { createTaskList } from "./task-list";
+import { createTasksWindowOpener } from "./tasks-window";
 import { loadSettings, saveSettings, type Settings } from "./settings";
 
 // A Tray is garbage collected unless a reference outlives the creating function.
@@ -255,6 +257,7 @@ function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings
   return Menu.buildFromTemplate([
     { label: "Talk", click: () => app.emit("seien:talk") },
     { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
+    { label: "Tasks…", click: () => app.emit("seien:open-tasks") },
     { type: "separator" },
     {
       label: "Choose avatar (.vrm)…",
@@ -322,6 +325,7 @@ if (!app.requestSingleInstanceLock()) {
     let bubble: Bubble | undefined;
     let coach: CoachController | undefined;
     const memory = createMemory(join(app.getPath("userData"), "memory.json"));
+    const tasks = createTaskList(join(app.getPath("userData"), "tasks.json"));
     const history = createHistory(join(app.getPath("userData"), "history.json"));
     const foreground = createForegroundReader();
     /** Names for the settings to offer. They are not written down. */
@@ -374,6 +378,7 @@ if (!app.requestSingleInstanceLock()) {
       secrets: () => keys.secrets,
       persist: () => saveSettings(settingsFile, settings),
       memory,
+      tasks,
       history,
       presence,
       foreground: noticeApp,
@@ -457,7 +462,12 @@ if (!app.requestSingleInstanceLock()) {
         settings.looksForUpdates = update.looksForUpdates;
         settings.coach = after.coach;
         keys = after.keys;
-        const { snoozes: _snoozes, promises: _promises, ...connections } = after.coach;
+        const {
+          snoozes: _snoozes,
+          promises: _promises,
+          plannedOn: _plannedOn,
+          ...connections
+        } = after.coach;
         log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });
 
         if (kaneoChanged(before, after)) {
@@ -471,11 +481,17 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
 
+    const openTasks = createTasksWindowOpener({
+      tasks,
+      changed: (change) => log.record("tasks-changed", { by: "the user", changes: [change] }),
+    });
+
     // The menu and the avatar raise these on the app object; tests raise them the same way.
     const appEvents: NodeJS.EventEmitter = app;
     appEvents.on("seien:ask-now", () => void coach?.askNow("tray"));
     appEvents.on("seien:talk", () => coach?.openTalk());
     appEvents.on("seien:open-settings", () => openSettings());
+    appEvents.on("seien:open-tasks", () => openTasks());
     appEvents.on("seien:check-updates", () => void updater.check());
     appEvents.on("seien:open-logs", () => {
       void shell.openPath(logDirectory).then((problem) => {

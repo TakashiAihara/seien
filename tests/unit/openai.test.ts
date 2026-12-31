@@ -99,7 +99,7 @@ test("lets the model change the memory with its tools, and answers each call", a
   );
   const answer = await writeReply({ ...talk, fetch, facts: ["Likes coffee"] });
 
-  expect(answer).toEqual({ line: "Noted!", memory: { add: ["Likes tea"], remove: [] } });
+  expect(answer).toEqual({ line: "Noted!", memory: { add: ["Likes tea"], remove: [] }, tasks: [] });
   expect(sent[0]!.body.tools).toMatchObject([
     { type: "function", function: { name: "remember", parameters: { type: "object" } } },
     { type: "function", function: { name: "forget" } },

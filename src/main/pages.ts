@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { app, type BrowserWindow } from "electron";
 
-export type Page = "index" | "bubble" | "settings";
+export type Page = "index" | "bubble" | "settings" | "tasks";
 
 /** The preload script that belongs to a page. */
 export function rendererPreload(page: Page): string {

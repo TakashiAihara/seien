@@ -692,7 +692,7 @@ test("opens the log folder from the tray menu's event", async ({}, testInfo) => 
   }
 });
 
-test("explains how to connect kaneo when asked before it is connected", async ({}, testInfo) => {
+test("keeps a list of its own, without kaneo and without a model", async ({}, testInfo) => {
   const userData = testInfo.outputPath("user-data");
   seed(userData, undefined);
   const { app } = await start(userData);
@@ -700,7 +700,39 @@ test("explains how to connect kaneo when asked before it is connected", async ({
   try {
     await askNow(app);
     const bubble = await pageAt(app, "bubble");
-    await expect(bubble.locator("#text")).toContainText("「Settings…」から kaneo をつなぐ");
+    await expect(bubble.locator("#text")).toContainText("今日は何をやりますか？");
+    const field = bubble.getByPlaceholder("やること");
+    await field.fill("請求書を出す");
+    await field.press("Enter");
+    await expect(bubble.locator("#text")).toContainText("「請求書を出す」ですね");
+
+    await app.evaluate(({ app }) => app.emit("seien:open-tasks"));
+    const list = await pageAt(app, "tasks");
+    const rows = list.locator("#open li");
+    await expect(rows.getByLabel("What to do")).toHaveValue("請求書を出す");
+    await list.locator("#add").getByLabel("What to do").fill("本を返す");
+    await list.locator("#add").getByLabel("Due").fill("2020-01-01");
+    await list.getByRole("button", { name: "Add" }).click();
+    await expect(rows).toHaveCount(2);
+    await rows.nth(1).getByLabel("Priority").selectOption("high");
+    await list.screenshot({ path: testInfo.outputPath("tasks.png") });
+
+    // The answer in the bubble shows in the window.
+    await bubble.getByRole("button", { name: "やった" }).click();
+    await expect(rows).toHaveCount(1);
+    await list.locator("summary").click();
+    await list.getByRole("button", { name: "Reopen" }).click();
+    await expect(rows).toHaveCount(2);
+
+    // The overdue one with the higher priority comes first; deleting it takes the question back.
+    await askNow(app);
+    await expect(bubble.locator("#text")).toContainText("本を返す");
+    await expect.poll(() => isBubbleVisible(app)).toBe(true);
+    await rows.nth(1).getByRole("button", { name: "Delete" }).click();
+    await expect.poll(() => isBubbleVisible(app)).toBe(false);
+
+    const saved = JSON.parse(readFileSync(join(userData, "tasks.json"), "utf8"));
+    expect(saved.tasks).toMatchObject([{ title: "請求書を出す", priority: "none" }]);
   } finally {
     await quit(app);
   }

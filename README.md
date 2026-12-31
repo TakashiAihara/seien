@@ -10,13 +10,19 @@ A desktop avatar that asks you to do your tasks and cheers you on
 - Drag the speech bubble to where you want it next to the avatar; `Reset bubble position` in the menu
   puts it back above the head.
 - Click the avatar to talk to it; press Enter to send and Escape to close. This needs an Anthropic API
-  key but no kaneo. It remembers what you said until you quit, and knows the titles, priorities and
-  due dates of your open tasks when kaneo is connected.
+  key. It remembers what you said until you quit, and knows the titles, priorities and due dates of
+  your open tasks.
 - Right-click the avatar for the same menu as the tray icon.
-- Open `Settings…` from the tray menu and connect [kaneo](https://kaneo.app) with its address, a
-  project ID and an API key. seien then asks you for one open task at a time in a speech bubble,
-  most urgent first, and records your answer in kaneo:
-  - `Done` (やった) moves the task to the project's finished column and leaves a comment.
+- seien keeps a list of tasks itself, so you need no other tool. Tell the avatar what you have to do
+  ("the invoice, by Friday"), or open `Tasks…` in the menu to add, change, finish or delete tasks.
+  While there is no task, it asks once a day what you are going to do. The list stays in
+  `tasks.json` in the app's data folder; finished tasks can be reopened for 30 days.
+- To also be asked for the tasks of a [kaneo](https://kaneo.app) project, enter its address, the
+  project ID and an API key in `Settings…`.
+- seien asks you for one open task at a time in a speech bubble, most urgent first, and records your
+  answer where the task came from:
+  - `Done` (やった) finishes the task. In kaneo it moves to the project's finished column and gets a
+    comment.
   - `Start` (始める) lets the avatar work along: it stays quiet for 25 minutes, which you can change in
     the settings, and then asks once how it is going.
   - `Too much` (小さくして) asks for one tiny first step instead, and for a smaller one if that is still
@@ -60,7 +66,7 @@ A desktop avatar that asks you to do your tasks and cheers you on
   kaneo board, only the open tasks are kept. Keys are never written. The log stays on your computer;
   it holds task titles and descriptions, so look through it before you share it. The oldest days are
   deleted once it takes more than 200 MB.
-- seien never does a task itself: it only reads tasks, asks you, and records your answer.
+- seien never does a task itself: it only keeps and reads tasks, asks you, and records your answer.
 
 See [which model is used when](docs/models.md) (in Japanese) for a diagram.
 
