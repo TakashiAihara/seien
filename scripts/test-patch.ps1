@@ -7,7 +7,14 @@ function Assert($condition, $message) {
 }
 
 function Hash($file) { (Get-FileHash $file).Hash }
-function Patch { (Start-Process dist/seien-patch.exe -ArgumentList "/S" -Wait -PassThru).ExitCode }
+
+# Not -Wait, which would also wait for the seien that the patch starts.
+function Patch {
+  $process = Start-Process dist/seien-patch.exe -ArgumentList "/S" -PassThru
+  $null = $process.Handle # Without this, the exit code is lost.
+  if (-not $process.WaitForExit(60000)) { throw "the patch did not finish within a minute" }
+  $process.ExitCode
+}
 
 $installed = "$env:LOCALAPPDATA\Programs\seien"
 $asar = "$installed\resources\app.asar"

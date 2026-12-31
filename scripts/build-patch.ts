@@ -30,7 +30,7 @@ const defines = {
   OUT: resolve("dist/seien-patch.exe"),
   ASAR: join(app, "resources/app.asar"),
   SNAPSHOT_SIZE: size("v8_context_snapshot.bin"),
-  GLES_SIZE: size("libGLESv2.dll"),
+  ICU_SIZE: size("icudtl.dat"),
   PAK_SIZE: size("resources.pak"),
 };
 
