@@ -1,8 +1,11 @@
+import { existsSync } from "node:fs";
+import { delimiter, resolve } from "node:path";
+
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 import type { ActivityLog } from "./activity-log";
-import { isRemote, type McpServer, type McpServers } from "./mcp-config";
+import { isRemote, type LocalServer, type McpServer, type McpServers } from "./mcp-config";
 
 /** One tool of one server, under the name the model calls it by. */
 export type McpTool = {
@@ -101,11 +104,31 @@ export function resultText(result: { content?: unknown; structuredContent?: unkn
     : full || "(no output)";
 }
 
+/** Whether the server's command is a file, or a name that the system finds on its path. */
+export function canFind({ command, env, cwd }: LocalServer): boolean {
+  const windows = process.platform === "win32";
+  const variable = (name: string) => {
+    const all = { ...process.env, ...env };
+    const key = Object.keys(all).findLast((other) => other.toUpperCase() === name);
+
+    return key === undefined ? "" : (all[key] ?? "");
+  };
+  const endings = windows
+    ? ["", ...(variable("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(delimiter)]
+    : [""];
+  const folders = /[\\/]/.test(command) ? [cwd ?? "."] : variable("PATH").split(delimiter);
+
+  return folders.some((folder) =>
+    endings.some((ending) => existsSync(resolve(folder, command + ending))),
+  );
+}
+
 /** Why a server cannot be used, for the user who set it up. */
 function problemOf(server: McpServer, error: unknown, lastWords: string): string {
   const { code, status, message } = error as { code?: unknown; status?: unknown; message?: string };
 
-  if (!isRemote(server) && code === "ENOENT") {
+  // On Windows a missing command is started through the shell, which only says so in its own words.
+  if (!isRemote(server) && (code === "ENOENT" || !canFind(server))) {
     return `Could not start "${server.command}". Is it installed?`;
   }
 

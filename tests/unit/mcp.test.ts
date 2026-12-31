@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createActivityLog } from "../../src/main/activity-log";
 import { createExtensionStore } from "../../src/main/extension-store";
-import { createToolbox, resultText, type Toolbox, toolId } from "../../src/main/mcp";
+import { canFind, createToolbox, resultText, type Toolbox, toolId } from "../../src/main/mcp";
 import {
   coverServers,
   type McpServers,
@@ -138,6 +138,18 @@ test("names tools so that every model accepts them", () => {
   expect(toolId("s".repeat(80), "t".repeat(80), new Set()).length).toBeLessThanOrEqual(64);
 });
 
+test("finds a command as a name and as a file", () => {
+  const find = (command: string, cwd?: string) =>
+    canFind({ command, args: [], env: {}, ...(cwd === undefined ? {} : { cwd }) });
+
+  expect(find("node")).toBe(true);
+  expect(find(process.execPath)).toBe(true);
+  expect(find("./mcp-server.mjs", dirname(script))).toBe(true);
+  expect(find("./nothing.mjs", dirname(script))).toBe(false);
+  expect(find("seien-no-such-program")).toBe(false);
+  expect(canFind({ command: "node", args: [], env: { PATH: tmpdir() } })).toBe(false);
+});
+
 test("puts a tool's answer into words", () => {
   expect(
     resultText({
@@ -170,8 +182,14 @@ test("starts a server, uses its tools, and notices when it stops", async () => {
     failed: false,
   });
 
-  expect(box.call(tools[2]!, {})).rejects.toThrow();
-  await Bun.sleep(200);
+  // Whether the call fails first or the server is known to be gone first is up to the system.
+  const crashed = await box.call(tools[2]!, {}).catch(() => ({ failed: true }));
+  expect(crashed).toMatchObject({ failed: true });
+
+  while (box.states()[0]!.state === "ready") {
+    await Bun.sleep(5);
+  }
+
   expect(box.states()).toMatchObject([
     { state: "failed", problem: "The server stopped.", tools: [] },
   ]);
