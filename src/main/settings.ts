@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { isAvatarPercent } from "./avatar-size";
+import { isClock } from "./diary";
 import { type BubbleSpot, isBubbleSpot } from "./bubble-placement";
 import { writeJsonFile } from "./json-file";
 
@@ -33,6 +34,16 @@ export type CoachSettings = {
   cheers?: boolean;
   /** The day seien last asked by itself what the user wants to do, such as "2027-01-31". */
   plannedOn?: string;
+  /** False when seien should not offer to write the diary; it can still be asked to. */
+  diary?: boolean;
+  /** When it offers that, such as "21:00". */
+  diaryAt?: string;
+  /** The folder of the diary; one of seien's own when absent. */
+  diaryFolder?: string;
+  /** The last day whose diary it offered to write. */
+  diaryOn?: string;
+  /** Ids of tasks to begin with a tiny step the next time they come up. */
+  startSmall?: string[];
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
   snoozes?: Record<string, string>;
   /** The tasks the user chose a time for, by task id, and that time. */
@@ -130,6 +141,26 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (nonEmptyString(source.plannedOn)) {
     coach.plannedOn = source.plannedOn;
+  }
+
+  if (source.diary === false) {
+    coach.diary = false;
+  }
+
+  if (isClock(source.diaryAt)) {
+    coach.diaryAt = source.diaryAt;
+  }
+
+  if (nonEmptyString(source.diaryFolder)) {
+    coach.diaryFolder = source.diaryFolder;
+  }
+
+  if (nonEmptyString(source.diaryOn)) {
+    coach.diaryOn = source.diaryOn;
+  }
+
+  if (Array.isArray(source.startSmall)) {
+    coach.startSmall = source.startSmall.filter(nonEmptyString);
   }
 
   for (const name of ["intervalMinutes", "togetherMinutes"] as const) {

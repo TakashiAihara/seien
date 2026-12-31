@@ -25,6 +25,8 @@ import {
   defaultDeciderUrl,
   judgeMoment,
 } from "./decider";
+import { type Deeds, defaultDiaryAt, type Diary, diaryDay, isPast } from "./diary";
+import { createDiaryTalk } from "./diary-talk";
 import type { Foreground } from "./foreground";
 import { type History, summarize } from "./history";
 import { createKaneoSource } from "./kaneo";
@@ -142,6 +144,8 @@ export type CoachController = {
     text: string,
     options: { button?: { label: string; press: () => void }; manual?: boolean },
   ): Promise<boolean>;
+  /** Writes the day's diary with the user. */
+  startDiary(): Promise<void>;
   /** Drops the open question and any ask under way, because tasks now come from another place. */
   reset(): void;
   /** Starts the periodic asks. */
@@ -195,6 +199,11 @@ export function createCoachController(options: {
   /** How the avatar noted that some kinds of work get done with this user. */
   ways: () => UsableSkill[];
   history: History;
+  diary: Diary;
+  /** What got done today, for the diary. */
+  deeds: Deeds;
+  /** Opens a file in the user's editor. */
+  openFile: (file: string) => void;
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
   /** Looks at the window in front, if the user allows that; it may fail. */
@@ -241,6 +250,47 @@ export function createCoachController(options: {
   let firstTimer: NodeJS.Timeout | undefined;
 
   const remembers = () => options.settings.coach?.remembers !== false;
+
+  const diary = createDiaryTalk({
+    locale: options.locale,
+    log: options.log,
+    diary: options.diary,
+    deeds: options.deeds,
+    tasks: options.tasks,
+    model: () => llm(),
+    notes: () => notes(),
+    exclusively: (episode, work) => exclusively(episode, work),
+    think: () => think(),
+    hide: () => options.bubble().hide(),
+    open: options.openFile,
+
+    async openTasks(episode) {
+      try {
+        return await source(episode, "never").openTasks();
+      } catch (error) {
+        console.warn("Failed to read tasks", error);
+        episode.record("failed", { what: "read the tasks", error });
+
+        return options.tasks.openTasks();
+      }
+    },
+
+    ask(episode, text, buttons, field) {
+      const input = field && { ...field, send: words.sendButton };
+      show({ text, buttons, ...(input ? { input } : {}) });
+      talking = true;
+      lastTalkAt = Date.now();
+      episode.record("said", { text, buttons: buttons.map((button) => button.label) });
+    },
+
+    tell: (episode, text, buttons) => say(episode, text, buttons, 20_000),
+
+    putOff(id, until, { first, small }) {
+      const others = (options.settings.coach?.startSmall ?? []).filter((other) => other !== id);
+      (options.settings.coach ??= {}).startSmall = small ? [...others, id].slice(-20) : others;
+      snooze({ id }, until, first);
+    },
+  });
 
   /** Notes how the user answered an ask, for the memory to grow from. */
   function learnFrom(asked: Question, answer: ReactionAnswer): void {
@@ -609,6 +659,27 @@ export function createCoachController(options: {
       return { event: "nothing", task: undefined, line: words.nothing };
     }
 
+    const small = options.settings.coach?.startSmall ?? [];
+
+    // The evening before, the user wanted to begin this one with a tiny step.
+    if (small.includes(task.id)) {
+      const begin: Question = {
+        task,
+        line: words.ask(task.title),
+        source: tasks,
+        episode,
+        steps: [],
+        at: Date.now(),
+        saw: false,
+      };
+      options.settings.coach!.startSmall = small.filter((id) => id !== task.id);
+      saveQuietly();
+      question = begin;
+      options.history.add("asked");
+
+      return shrink(begin, stale);
+    }
+
     const fixedLine = words.ask(task.title);
     let line = fixedLine;
     const model = llm();
@@ -661,6 +732,15 @@ export function createCoachController(options: {
     return { event: "ask", task, line: fixedLine };
   }
 
+  /** Saves what seien did by itself; when that fails, it may do it once more after a restart. */
+  function saveQuietly(): void {
+    try {
+      options.persist();
+    } catch (error) {
+      console.warn("Failed to save the settings", error);
+    }
+  }
+
   /** Asks what the user wants to do, because there is no task at all. By itself only once a day. */
   function askForPlan(episode: Episode, manual: boolean, now: Date): Reaction | undefined {
     const today = now.toLocaleDateString("sv");
@@ -670,13 +750,7 @@ export function createCoachController(options: {
     }
 
     (options.settings.coach ??= {}).plannedOn = today;
-
-    try {
-      options.persist();
-    } catch (error) {
-      // Then it may ask once more after a restart.
-      console.warn("Failed to save the settings", error);
-    }
+    saveQuietly();
 
     sayAndListen(episode, words.plan, { placeholder: words.planField });
     planView = viewId;
@@ -748,7 +822,7 @@ export function createCoachController(options: {
   }
 
   /** Leaves the task alone until then. With `promised`, it comes first at that time. */
-  function snooze(task: CoachTask, until: Date, promised = false): void {
+  function snooze(task: Pick<CoachTask, "id">, until: Date, promised = false): void {
     const coach = options.settings.coach;
     const { [task.id]: _earlier, ...promises } = coach?.promises ?? {};
     const at = until.toISOString();
@@ -895,6 +969,10 @@ export function createCoachController(options: {
     }
 
     options.history.add(action);
+
+    if (action === "done") {
+      options.deeds.add("done", task.title);
+    }
 
     if (action === "later") {
       return offerTimes(asked);
@@ -1311,6 +1389,11 @@ export function createCoachController(options: {
 
   /** Whether seien may speak up at all: the user is there, and the bubble is not in use. */
   function free(present: Presence): boolean {
+    // The evening talk ends by itself, after a longer silence.
+    if (diary.active()) {
+      return false;
+    }
+
     const inUse =
       options.bubbleVisible() && !(talking && Date.now() - lastTalkAt >= talkEndsAfterMs);
 
@@ -1331,7 +1414,26 @@ export function createCoachController(options: {
     return now;
   }
 
+  /** Whether it is time to offer to write the diary: once a day, after the time the user set. */
+  function diaryDue(now: Date): boolean {
+    const coach = options.settings.coach;
+
+    return (
+      coach?.diary !== false &&
+      coach?.diaryOn !== diaryDay(now) &&
+      isPast(coach?.diaryAt ?? defaultDiaryAt, now) &&
+      now.getTime() - lastAskAt >= quietAfterAskMs
+    );
+  }
+
+  /** The day's diary was offered or started, so seien does not offer it again. */
+  function noteDiary(): void {
+    (options.settings.coach ??= {}).diaryOn = diaryDay(new Date());
+    saveQuietly();
+  }
+
   async function tick(): Promise<void> {
+    diary.expire(new Date());
     // Read every time, because it also learns from it when the user came back.
     const present = options.presence();
     const model = judgeOf();
@@ -1355,6 +1457,20 @@ export function createCoachController(options: {
         free(options.presence())
       ) {
         await checkIn(question);
+      }
+
+      return;
+    }
+
+    if (!judging && free(present) && diaryDue(new Date())) {
+      if (
+        !covered(await options.foreground()) &&
+        free(options.presence()) &&
+        diaryDue(new Date())
+      ) {
+        withdraw();
+        noteDiary();
+        diary.offer();
       }
 
       return;
@@ -1589,6 +1705,7 @@ export function createCoachController(options: {
       return;
     }
 
+    diary.end("an ask started");
     const episode = options.log.episode();
     episode.record("ask", { trigger });
     await exclusively(episode, (stale) =>
@@ -1623,7 +1740,7 @@ export function createCoachController(options: {
         if (quiet || covered(await options.foreground()) || !free(options.presence())) {
           return false;
         }
-      } else if (busy) {
+      } else if (busy || diary.active()) {
         return false;
       }
 
@@ -1654,7 +1771,17 @@ export function createCoachController(options: {
         return;
       }
 
+      if (action.startsWith("diary-")) {
+        if (!busy) {
+          await diary.answer(action);
+        }
+
+        return;
+      }
+
       if (action === "close") {
+        diary.end("the user closed the bubble");
+
         if (talking && busy) {
           abandon("the user closed the bubble");
         }
@@ -1690,6 +1817,7 @@ export function createCoachController(options: {
 
         if (action === "start") {
           learnFrom(answered, "start");
+          options.deeds.add("start", answered.task.title);
         }
 
         answered.episode.record("answered", { answer: action, task: answered.task.title });
@@ -1715,6 +1843,7 @@ export function createCoachController(options: {
         if (step) {
           step.outcome = "done";
           learnFrom(answered, "step-done");
+          options.deeds.add("step", answered.task.title);
         }
 
         answered.episode.record("answered", { answer: action, task: answered.task.title });
@@ -1738,7 +1867,23 @@ export function createCoachController(options: {
       await exclusively(answered.episode, (stale) => record(answered, action, stale));
     },
 
+    async startDiary() {
+      if (busy) {
+        return;
+      }
+
+      diary.end("it started anew");
+      withdraw();
+      noteDiary();
+      await diary.start();
+    },
+
     openTalk() {
+      if (diary.active() && !busy && !diary.started()) {
+        diary.end("the user wanted to talk about something else");
+        talking = false;
+      }
+
       if (talking && options.bubbleVisible()) {
         options.bubble().focus();
         return;
@@ -1761,6 +1906,14 @@ export function createCoachController(options: {
     },
 
     async talk(answeredView, text) {
+      if (diary.started()) {
+        if (answeredView === viewId && !busy) {
+          await diary.heard(text);
+        }
+
+        return;
+      }
+
       const model = llm();
       const planned = answeredView === planView;
 
@@ -1777,6 +1930,7 @@ export function createCoachController(options: {
     },
 
     reset() {
+      diary.end("the kaneo connection changed");
       abandon("the kaneo connection changed");
       talking = false;
       togetherUntil = undefined;
@@ -1801,6 +1955,7 @@ export function createCoachController(options: {
     },
 
     stop() {
+      diary.end("seien closed");
       clearTimeout(firstTimer);
       clearInterval(timer);
     },

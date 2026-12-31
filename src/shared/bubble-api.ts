@@ -19,6 +19,20 @@ export const bubbleActions = [
   "always",
   "refuse",
   "update",
+  // The evening talk about the day, in which seien writes the diary.
+  "diary-start",
+  "diary-skip",
+  "diary-next",
+  "diary-tomorrow",
+  "diary-smaller",
+  "diary-drop",
+  "diary-first-1",
+  "diary-first-2",
+  "diary-first-3",
+  "diary-keep",
+  "diary-edit",
+  "diary-discard",
+  "diary-open",
   "close",
 ] as const;
 export type BubbleAction = (typeof bubbleActions)[number];

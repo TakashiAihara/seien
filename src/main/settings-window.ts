@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain } from "electron";
+import { BrowserWindow, dialog, ipcMain } from "electron";
 
 import type { ConnectionForm, ConnectionUpdate, SaveResult } from "../shared/settings-api";
 import { loadPage, rendererPreload } from "./pages";
@@ -40,6 +40,9 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.looks === "boolean" &&
     isTexts(v.looksAt) &&
     typeof v.cheers === "boolean" &&
+    typeof v.diary === "boolean" &&
+    typeof v.diaryAt === "string" &&
+    typeof v.diaryFolder === "string" &&
     typeof v.forgetHistory === "boolean" &&
     typeof keys === "object" &&
     keys !== null &&
@@ -63,6 +66,18 @@ export function createSettingsWindowOpener(store: SettingsStore): () => BrowserW
     }
 
     return store.form();
+  });
+
+  ipcMain.handle("seien:settings-folder", async (event) => {
+    if (!isFromSettings(event)) {
+      throw new Error("Not the settings window");
+    }
+
+    const { canceled, filePaths } = await dialog.showOpenDialog(current!, {
+      properties: ["openDirectory", "createDirectory"],
+    });
+
+    return canceled ? undefined : filePaths[0];
   });
 
   ipcMain.handle("seien:settings-save", (event, update: unknown): SaveResult => {

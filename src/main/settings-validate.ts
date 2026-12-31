@@ -1,4 +1,8 @@
+import { statSync } from "node:fs";
+import { isAbsolute } from "node:path";
+
 import { type ConnectionUpdate, maxInstructionsLength } from "../shared/settings-api";
+import { isClock } from "./diary";
 import { endpointProblem } from "./endpoint";
 import { defaultLlmModel, defaultLlmUrl, serverAddress } from "./llm";
 
@@ -81,5 +85,19 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
     return "The time to work together must be a whole number of minutes from 1 to 240.";
   }
 
+  if (!isClock(update.diaryAt)) {
+    return "Enter the time for the diary, such as 21:00.";
+  }
+
+  const folder = update.diaryFolder.trim();
+
+  if (folder !== "" && !isFolder(folder)) {
+    return "The folder for the diary does not exist.";
+  }
+
   return undefined;
+}
+
+function isFolder(path: string): boolean {
+  return isAbsolute(path) && statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 }

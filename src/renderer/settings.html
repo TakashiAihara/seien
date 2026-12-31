@@ -153,6 +153,27 @@
       </fieldset>
 
       <fieldset>
+        <legend>Diary</legend>
+        <label class="check"
+          ><input name="diary" type="checkbox" /> Offer to look back at the day with me</label
+        >
+        <label>From <input name="diaryAt" type="time" required /></label>
+        <label
+          >Folder
+          <input name="diaryFolder" type="text" placeholder="seien's own folder" />
+        </label>
+        <button id="chooseDiaryFolder" type="button">Choose a folder…</button>
+        <p class="note">
+          Once a day after this time, while you are there, seien asks what you got done and what you
+          did not, and writes it down as one Markdown file a day. You see the text before it is
+          kept. A folder of your notes, such as an Obsidian vault, works too: when the day has a
+          file already, the diary is added below what is there. What you say in it goes to the model
+          that writes what the avatar says, and never into its memory. Diaries are never deleted,
+          and changing the folder does not move them. Diary… in the menu starts one at any time.
+        </p>
+      </fieldset>
+
+      <fieldset>
         <legend>New versions</legend>
         <label class="check"
           ><input name="looksForUpdates" type="checkbox" /> Look for a new version once a day</label

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserWindow } from "electron";
 import { createActivityLog } from "../../src/main/activity-log";
 import type { Bubble } from "../../src/main/bubble";
 import { createCoachController } from "../../src/main/coach-controller";
+import { createDeeds, createDiary } from "../../src/main/diary";
 import type { Foreground } from "../../src/main/foreground";
 import type { HistoryEntry, HistoryKind } from "../../src/main/history";
 import type { ReactionEntry, TalkEntry } from "../../src/main/material";
@@ -95,7 +96,10 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   };
   const a = fakeSource("a", [task("t1"), task("t2")], calls);
   const b = fakeSource("b", [task("t1")], calls);
-  const settings: Settings = { coach: { kaneo: { url: "https://a", projectId: "p" } } };
+  const settings: Settings = {
+    // Off, so that the tests do not depend on the time of day.
+    coach: { kaneo: { url: "https://a", projectId: "p" }, diary: false },
+  };
   const avatar = {
     isDestroyed: () => false,
     webContents: { send: (_channel: string, value: unknown) => performed.push(value) },
@@ -105,6 +109,8 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const material = { talks: [] as TalkEntry[], reactions: [] as ReactionEntry[] };
   const own = createTaskList(join(mkdtempSync(join(tmpdir(), "seien-tasks-")), "tasks.json"));
   const place = { is: "" };
+  const diaryFolder = mkdtempSync(join(tmpdir(), "seien-diary-"));
+  const opened: string[] = [];
   const tools: McpTool[] = [];
   const skills: UsableSkill[] = [];
   const ways: UsableSkill[] = [];
@@ -147,6 +153,9 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
       add: (kind: HistoryKind) => void history.push({ at: new Date().toISOString(), kind }),
       clear: () => void history.splice(0),
     },
+    diary: createDiary({ directory: () => diaryFolder, locale: "en" }),
+    deeds: createDeeds(join(diaryFolder, "deeds.json")),
+    openFile: (file) => void opened.push(file),
     presence: () => presence,
     foreground: async () => front,
     look: async () => seen.at(-1),
@@ -173,6 +182,8 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     episodes,
     settings,
     own,
+    diaryFolder,
+    opened,
     tools,
     skills,
     ways,
@@ -1588,5 +1599,309 @@ describe("the moment to ask", () => {
     expect(history.map((entry) => entry.kind)).toEqual(["asked", "asked", "later"]);
     expect(JSON.stringify(history)).not.toContain("t1");
     coach.stop();
+  });
+});
+
+describe("the diary", () => {
+  const evening = new Date(2026, 11, 31, 21, 30);
+  const realFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(evening);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  /** Without kaneo, and with these tasks on seien's own list. */
+  function atHome(tasks: string[], keys: Secrets = {}) {
+    const it = setup(() => {}, keys);
+    it.settings.coach = {};
+    it.own.change(tasks.map((title) => newTask(title)));
+    const view = () => it.views.at(-1)!;
+    const file = (day = "2026-12-31") => join(it.diaryFolder, `${day}.md`);
+
+    return {
+      ...it,
+      view,
+      file,
+      text: () => readFileSync(file(), "utf8"),
+      press: (action: BubbleView["buttons"][number]["action"]) =>
+        it.coach.answer(view().id, action),
+      type: (text: string) => it.coach.talk(view().id, text),
+      buttons: () => view().buttons.map(({ action }) => action),
+      idOf: (title: string) => it.own.all().find((one) => one.title === title)!.id,
+    };
+  }
+
+  /** The model answers each request with the next of these calls. */
+  function modelSays(...calls: object[]) {
+    const bodies: { messages: { content: string }[] }[] = [];
+    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      const input = calls.shift();
+
+      return input
+        ? Response.json({
+            content: [{ type: "tool_use", id: "c", name: "write_diary", input }],
+            stop_reason: "tool_use",
+          })
+        : Response.json({ type: "error", error: { type: "x", message: "no" } }, { status: 400 });
+    }) as unknown as typeof fetch;
+
+    return bodies;
+  }
+
+  test("is written without a model, in the user's own words", async () => {
+    const it = atHome(["Tax return", "Dishes", "Call the bank"]);
+    it.own.change([{ kind: "finish", id: it.idOf("Dishes") }]);
+    await it.coach.startDiary();
+    expect(it.view().text).toBe("Today you did this: Dishes. Anything else?");
+    await it.type("A walk");
+    expect(it.view().text).toContain("Is anything not finished yet?");
+    await it.type("tax return");
+    expect(it.view().text).toBe('What shall we do about "tax return"?');
+    expect(it.view().input).toBeUndefined();
+    await it.press("diary-smaller");
+    expect(it.view().text).toContain("What shall we start with tomorrow?");
+    expect(
+      it
+        .view()
+        .buttons.map(({ label }) => label)
+        .slice(0, 2),
+    ).toEqual(["tax return", "Call the bank"]);
+    await it.press("diary-first-1");
+    await it.type("Tired but fine");
+    expect(it.view().text).toContain("・tax return → smaller, tomorrow");
+    expect(existsSync(it.file())).toBe(false);
+    await it.press("diary-keep");
+    expect(it.text()).toBe(`# 2026-12-31
+
+## Done
+
+- Dishes
+- A walk
+
+## Not finished yet
+
+- tax return → smaller, tomorrow
+
+## A word about the day
+
+- Tired but fine
+
+## First thing tomorrow
+
+- tax return
+`);
+    const id = it.idOf("Tax return");
+    expect(new Date(it.settings.coach!.promises![id]!)).toEqual(new Date(2027, 0, 1, 5));
+    expect(it.settings.coach!.startSmall).toEqual([id]);
+    await it.press("diary-open");
+    expect(it.opened).toEqual([it.file()]);
+
+    // The next morning it comes up first, as a tiny step.
+    jest.setSystemTime(new Date(2027, 0, 1, 8));
+    await it.coach.askNow("promised");
+    expect(it.view().text).toBe(
+      'Then just put one thing you need for "Tax return" in front of you. That\'s all.',
+    );
+    expect(it.settings.coach!.startSmall).toEqual([]);
+    it.coach.stop();
+  });
+
+  test("talks with the model, which sorts what the user said", async () => {
+    const it = atHome(["Tax return", "Old idea"], { llm: "k" });
+    const tax = it.idOf("Tax return");
+    const old = it.idOf("Old idea");
+    const bodies = modelSays(
+      {
+        reply: "A walk, how nice.",
+        done: [
+          { text: "Went for a walk", quote: "a walk" },
+          { text: "Slept well", quote: "slept well" },
+        ],
+        undone: [{ text: "Old idea", quote: "forget the old idea", task: old, fate: "drop" }],
+      },
+      {
+        reply: "All right.",
+        undone: [{ text: "Tax return", quote: "taxes", task: tax, fate: "tomorrow" }],
+        first: { text: "Tax return", quote: "taxes", task: tax },
+      },
+      {
+        reply: "Changed.",
+        remove: ["d1"],
+        done: [{ text: "Went for a run", quote: "a run" }],
+      },
+    );
+    await it.coach.startDiary();
+    await it.type("a walk, and forget the old idea");
+    expect(it.view().text).toStartWith("A walk, how nice.\nIs anything");
+    await it.type("taxes, tomorrow first");
+    // Everything is settled, so the diary is there to look over.
+    expect(it.view().text).toContain("・Old idea → let go (removed from your list)");
+    await it.type("it was a run");
+    await it.press("diary-keep");
+    expect(it.text()).toContain("- Went for a run\n");
+    expect(it.text()).not.toContain("walk");
+    expect(it.text()).not.toContain("Slept");
+    expect(it.own.open().map(({ title }) => title)).toEqual(["Tax return"]);
+    expect(Object.keys(it.settings.coach!.promises!)).toEqual([tax]);
+    expect(JSON.parse(bodies[1]!.messages[0]!.content)).toMatchObject({
+      theUserAnswered: "taxes, tomorrow first",
+      diary: { done: [{ id: "d1", text: "Went for a walk" }] },
+    });
+    // The day stays out of what the memory grows from.
+    expect(it.material.talks).toEqual([]);
+    expect(it.talks.summary().count).toBe(0);
+    it.coach.stop();
+  });
+
+  test("keeps the user's words when the model fails or makes something up", async () => {
+    const it = atHome([], { llm: "k" });
+    modelSays({ reply: "Great!", done: [{ text: "Won a prize", quote: "won a prize" }] });
+    await it.coach.startDiary();
+    await it.type("cleaned my desk");
+    await it.type("the garden");
+    await it.press("diary-next");
+    await it.press("diary-next");
+    await it.press("diary-keep");
+    expect(it.text()).toContain("- cleaned my desk\n");
+    expect(it.text()).toContain("- the garden\n");
+    expect(it.text()).not.toContain("prize");
+    it.coach.stop();
+  });
+
+  test("keeps what there is when the user stops midway, and changes no task", async () => {
+    const it = atHome(["Tax return"]);
+    await it.coach.startDiary();
+    await it.type("A walk");
+    await it.type("Tax return");
+    await it.press("diary-drop");
+    await it.press("close");
+    expect(it.isVisible()).toBe(false);
+    expect(it.text()).toContain("- A walk\n");
+    expect(it.own.open()).toHaveLength(1);
+    it.coach.stop();
+  });
+
+  test("writes nothing when the user said nothing or does not want to keep it", async () => {
+    const it = atHome(["Dishes"]);
+    it.own.change([{ kind: "finish", id: it.idOf("Dishes") }]);
+    await it.coach.startDiary();
+    await it.press("close");
+    expect(existsSync(it.file())).toBe(false);
+    await it.coach.startDiary();
+    await it.press("diary-next");
+    await it.press("diary-next");
+    await it.press("diary-next");
+    await it.press("diary-discard");
+    expect(existsSync(it.file())).toBe(false);
+    it.coach.stop();
+  });
+
+  test("adds to a file that is there, such as a daily note", async () => {
+    const it = atHome([]);
+    writeFileSync(it.file(), "---\ntags: [daily]\n---\nMy note\n");
+    await it.coach.startDiary();
+    await it.type("A walk");
+    await it.press("diary-next");
+    await it.press("diary-next");
+    await it.press("diary-edit");
+    expect(it.text()).toBe(
+      "---\ntags: [daily]\n---\nMy note\n\n## Diary 21:30\n\n### Done\n\n- A walk\n",
+    );
+    expect(it.opened).toEqual([it.file()]);
+    it.coach.stop();
+  });
+
+  test("says so when the file cannot be written, and keeps the talk", async () => {
+    const it = atHome([]);
+    await it.coach.startDiary();
+    await it.type("A walk");
+    await it.press("diary-next");
+    await it.press("diary-next");
+    // A folder in the place of the file.
+    mkdirSync(it.file());
+    await it.press("diary-keep");
+    expect(it.view().text).toStartWith("I couldn't write the diary file.");
+    expect(it.buttons()).toContain("diary-keep");
+    rmSync(it.file(), { recursive: true });
+    await it.press("diary-keep");
+    expect(it.text()).toContain("- A walk\n");
+    it.coach.stop();
+  });
+
+  /** Lets the clock run minute by minute, with the promises of each minute. */
+  async function pass(minutes: number): Promise<void> {
+    for (let minute = 0; minute < minutes; minute += 1) {
+      jest.advanceTimersByTime(60_000);
+
+      for (let turn = 0; turn < 20; turn += 1) {
+        await Promise.resolve();
+      }
+    }
+  }
+
+  test("is offered once in the evening, while the user is there", async () => {
+    const it = atHome([]);
+    it.settings.coach = { plannedOn: "2026-12-31", intervalMinutes: 600 };
+    jest.setSystemTime(new Date(2026, 11, 31, 20, 30));
+    it.coach.start();
+    await pass(25);
+    expect(it.views).toHaveLength(0);
+    it.presence.away = true;
+    await pass(10);
+    expect(it.views).toHaveLength(0);
+    it.presence.away = false;
+    it.front.fullScreen = true;
+    await pass(5);
+    expect(it.views).toHaveLength(0);
+    it.front.fullScreen = false;
+    await pass(1);
+    expect(it.buttons()).toEqual(["diary-start", "diary-skip", "close"]);
+    await it.press("diary-skip");
+    await pass(60);
+    expect(it.views).toHaveLength(1);
+    it.coach.stop();
+  });
+
+  test("is not offered when the user turned that off", async () => {
+    const it = atHome([]);
+    it.settings.coach = { plannedOn: "2026-12-31", intervalMinutes: 600, diary: false };
+    it.coach.start();
+    await pass(60);
+    expect(it.views).toHaveLength(0);
+    it.coach.stop();
+  });
+
+  test("ends after a long silence, keeping what was said", async () => {
+    const it = atHome([]);
+    it.settings.coach = { plannedOn: "2026-12-31", intervalMinutes: 600 };
+    it.coach.start();
+    await it.coach.startDiary();
+    await it.type("A walk");
+    await pass(20);
+    expect(it.isVisible()).toBe(true);
+    await pass(12);
+    expect(it.isVisible()).toBe(false);
+    expect(it.text()).toContain("- A walk\n");
+    it.coach.stop();
+  });
+
+  test("knows what the user did with tasks of other tools and with steps", async () => {
+    const it = setup();
+    await it.coach.askNow("tray");
+    await it.coach.answer(it.views.at(-1)!.id, "done");
+    await it.coach.askNow("tray");
+    await it.coach.answer(it.views.at(-1)!.id, "smaller");
+    await it.coach.answer(it.views.at(-1)!.id, "step-done");
+    await it.coach.startDiary();
+    // The fake board still lists the finished task, so it is asked for again.
+    expect(it.views.at(-1)!.text).toBe("Today you did this: t1. Anything else?");
+    it.coach.stop();
   });
 });

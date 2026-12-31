@@ -32,6 +32,9 @@ const keep: ConnectionUpdate = {
   looks: false,
   looksAt: [],
   cheers: true,
+  diary: true,
+  diaryAt: "21:00",
+  diaryFolder: "",
   forgetHistory: false,
   keys: { kaneo: "", llm: "", decider: "" },
 };

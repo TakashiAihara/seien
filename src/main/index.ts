@@ -38,6 +38,7 @@ import {
 import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel, defaultLlmUrl } from "./llm";
+import { createDeeds, createDiary, defaultDiaryAt } from "./diary";
 import { createForegroundReader } from "./foreground";
 import { pictureOf } from "./screen";
 import { createHistory } from "./history";
@@ -274,6 +275,7 @@ function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings
     { label: "Talk", click: () => app.emit("seien:talk") },
     { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
     { label: "Tasks…", click: () => app.emit("seien:open-tasks") },
+    { label: "Diary…", click: () => app.emit("seien:write-diary") },
     { label: "Memory…", click: () => app.emit("seien:open-memory") },
     { label: "Extensions…", click: () => app.emit("seien:open-extensions") },
     { type: "separator" },
@@ -297,6 +299,7 @@ function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings
       click: () => app.emit("seien:reset-bubble"),
     },
     { label: "Settings…", click: () => app.emit("seien:open-settings") },
+    { label: "Open diary folder", click: () => app.emit("seien:open-diary") },
     { label: "Open log folder", click: () => app.emit("seien:open-logs") },
     ...(canUpdate()
       ? [{ label: "Check for updates…", click: () => app.emit("seien:check-updates") }]
@@ -406,6 +409,18 @@ if (!app.requestSingleInstanceLock()) {
     const toolbox = createToolbox({ version: app.getVersion(), log });
     log.record("started", { version: app.getVersion(), platform: process.platform });
 
+    const diaryDirectory = () =>
+      settings.coach?.diaryFolder ?? join(app.getPath("userData"), "diary");
+
+    /** Opens a file or folder with whatever the user opens it with. */
+    async function openPath(path: string): Promise<void> {
+      const problem = await shell.openPath(path);
+
+      if (problem) {
+        console.warn(`Failed to open ${path}`, problem);
+      }
+    }
+
     const bubbleFor = (): Bubble => {
       if (!bubble || bubble.isDestroyed()) {
         bubble = createBubble(
@@ -443,6 +458,9 @@ if (!app.requestSingleInstanceLock()) {
       skills: pluginHost.skills,
       ways: ways.awake,
       history,
+      diary: createDiary({ directory: diaryDirectory, locale: localeOf(app.getLocale()) }),
+      deeds: createDeeds(join(app.getPath("userData"), "deeds.json")),
+      openFile: (file) => void openPath(file),
       presence,
       foreground: noticeApp,
       look: createLook({
@@ -486,6 +504,9 @@ if (!app.requestSingleInstanceLock()) {
           looks: coachSettings.looks === true,
           looksAt: coachSettings.looksAt ?? [],
           cheers: coachSettings.cheers !== false,
+          diary: coachSettings.diary !== false,
+          diaryAt: coachSettings.diaryAt ?? defaultDiaryAt,
+          diaryFolder: coachSettings.diaryFolder ?? "",
           seenApps: [...seenApps],
           saved: {
             kaneo: keyState(keys, "kaneo"),
@@ -528,6 +549,8 @@ if (!app.requestSingleInstanceLock()) {
           snoozes: _snoozes,
           promises: _promises,
           plannedOn: _plannedOn,
+          diaryOn: _diaryOn,
+          startSmall: _startSmall,
           ...connections
         } = after.coach;
         log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });
@@ -676,13 +699,12 @@ if (!app.requestSingleInstanceLock()) {
     appEvents.on("seien:open-memory", () => openMemory());
     appEvents.on("seien:open-extensions", () => openExtensions());
     appEvents.on("seien:check-updates", () => void updater.check());
-    appEvents.on("seien:open-logs", () => {
-      void shell.openPath(logDirectory).then((problem) => {
-        if (problem) {
-          console.warn("Failed to open the log folder", problem);
-        }
-      });
+    appEvents.on("seien:write-diary", () => void coach?.startDiary());
+    appEvents.on("seien:open-diary", () => {
+      mkdirSync(diaryDirectory(), { recursive: true });
+      void openPath(diaryDirectory());
     });
+    appEvents.on("seien:open-logs", () => void openPath(logDirectory));
 
     win.on("closed", () => {
       coach?.stop();

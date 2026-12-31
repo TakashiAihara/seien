@@ -111,7 +111,7 @@ export function failureOf(error: unknown): LlmFailure {
 }
 
 /** What the avatar remembers, as part of a request. */
-const remembered = (notes: Notes | undefined) => ({
+export const remembered = (notes: Notes | undefined) => ({
   ...(notes?.user ? { aboutUser: notes.user } : {}),
   ...(notes?.self ? { whatYouLearned: notes.self } : {}),
 });
@@ -839,14 +839,15 @@ export async function workWithTools<T>(
     toolbox: OtherTools;
     report: Anthropic.Beta.BetaTool;
     read: (input: unknown) => T | undefined;
+    maxRounds?: number;
   },
 ): Promise<T> {
-  const { system, prompt, toolbox, report, read } = options;
+  const { system, prompt, toolbox, report, read, maxRounds = maxWorkRounds } = options;
   const started = Date.now();
   const tools: Anthropic.Beta.BetaTool[] = [...toolbox.tools.map(toolOf), report];
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: prompt }];
 
-  for (let round = 0; round < maxWorkRounds && Date.now() - started < maxWorkMs; round += 1) {
+  for (let round = 0; round < maxRounds && Date.now() - started < maxWorkMs; round += 1) {
     const response = await send(options, {
       system,
       messages,

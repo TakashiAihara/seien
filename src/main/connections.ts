@@ -1,5 +1,6 @@
 import type { ConnectionUpdate } from "../shared/settings-api";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
+import { defaultDiaryAt } from "./diary";
 import { defaultLlmModel, defaultLlmUrl, serverAddress } from "./llm";
 import { type KeyStore, type SecretName, secretNames } from "./secrets";
 import type { CoachSettings } from "./settings";
@@ -129,6 +130,26 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     delete coach.cheers;
   } else {
     coach.cheers = false;
+  }
+
+  if (update.diary) {
+    delete coach.diary;
+  } else {
+    coach.diary = false;
+  }
+
+  if (update.diaryAt === defaultDiaryAt) {
+    delete coach.diaryAt;
+  } else {
+    coach.diaryAt = update.diaryAt;
+  }
+
+  const diaryFolder = update.diaryFolder.trim();
+
+  if (diaryFolder === "") {
+    delete coach.diaryFolder;
+  } else {
+    coach.diaryFolder = diaryFolder;
   }
 
   if (update.sharesApp) {

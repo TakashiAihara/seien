@@ -68,6 +68,20 @@ A desktop avatar that asks you to do your tasks and cheers you on
   expressions and motions, so that nothing leaves your network except for kaneo.
 - `Instructions` in the settings tell the model how the avatar should talk and behave: its tone, its name,
   what to call you. They apply to what the model writes, not to the fixed lines or the motions.
+- In the evening it writes your diary with you. Once a day from 21:00, while you are there and nothing fills
+  the screen, it offers to look back at the day; `Diary…` in the menu starts at any time.
+  - It names what it saw you finish and asks what else you did, what is not finished yet, and what to start
+    with tomorrow. With a model it answers you and sorts what you say; without one, your words go in as they
+    are. You read the text, correct it, and only then keep it. When you stop midway or say nothing for 30
+    minutes, what you said so far is kept.
+  - Something unfinished can move to tomorrow, become a tiny step, or be let go. It never counts, blames, or
+    writes down what you did not say.
+  - Each day is one Markdown file, in the `diary` folder of the app's data folder or a folder you choose, such
+    as an Obsidian vault. A file that is there already is kept, and the diary goes below. Diaries are never
+    deleted.
+  - What you say goes to the model that writes for the avatar, but never into its memory or its record of
+    talks. Like everything else, it is in the activity log. You can change the time or switch the offer off
+    in the settings.
 - The avatar has a memory that grows by itself, in two Markdown files in the `memory` folder of the app's
   data folder: `USER.md` is about you, and `SEIEN.md` is what it learned about how to talk to you and
   how to ask. They go to the model with every line it writes, and what it says goes on to the decision

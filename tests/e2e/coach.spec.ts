@@ -1033,3 +1033,115 @@ test("takes the question away on a new connection, and removes a saved key", asy
     await quit(app);
   }
 });
+
+test("writes the day's diary with the user, in the folder they chose", async ({}, testInfo) => {
+  const claude = await fakeClaude(
+    "はい！",
+    {
+      told: '"theUserAnswered":"散歩もした',
+      name: "write_diary",
+      input: {
+        reply: "散歩、気持ちよさそうですね。",
+        done: [
+          { text: "散歩した", quote: "散歩もした" },
+          { text: "早起きした", quote: "早起き" },
+        ],
+      },
+    },
+    {
+      told: '"theUserAnswered":"確定申告がまだ',
+      name: "write_diary",
+      input: {
+        reply: "眠い日は、そういうものです。",
+        undone: [{ text: "確定申告の準備", quote: "確定申告がまだ", task: "own-tax" }],
+        words: [{ text: "眠かった", quote: "眠かった" }],
+      },
+    },
+  );
+  fakes = [claude];
+  const userData = testInfo.outputPath("user-data");
+  const folder = testInfo.outputPath("notes");
+  seed(userData, undefined);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    join(userData, "tasks.json"),
+    JSON.stringify({
+      tasks: [
+        { id: "own-tax", title: "確定申告の準備", dueDate: null, priority: "none" },
+        { id: "own-shelf", title: "本棚を片付ける", dueDate: null, priority: "none" },
+        {
+          id: "own-dishes",
+          title: "皿洗い",
+          dueDate: null,
+          priority: "none",
+          doneAt: new Date().toISOString(),
+        },
+      ],
+    }),
+  );
+  const { app } = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(app);
+    await expect(settings.locator('input[name="diary"]')).toBeChecked();
+    await expect(settings.locator('input[name="diaryAt"]')).toHaveValue("21:00");
+    await settings.locator('input[name="llmKey"]').fill(claudeKey);
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+    }, folder);
+    await settings.getByRole("button", { name: "Choose a folder…" }).click();
+    await expect(settings.locator('input[name="diaryFolder"]')).toHaveValue(folder);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+
+    await app.evaluate(({ app }) => app.emit("seien:write-diary"));
+    const bubble = await pageAt(app, "bubble");
+    const line = bubble.locator("#text");
+    const press = (name: string) => bubble.getByRole("button", { name, exact: true }).click();
+    await expect(line).toHaveText("今日できたのは、皿洗いですね。ほかにもありますか？");
+    await bubble.getByPlaceholder("話す").fill("散歩もした");
+    await press("送る");
+    await expect(line).toContainText("散歩、気持ちよさそうですね。\nまだ終わっていない");
+    await bubble.getByPlaceholder("話す").fill("確定申告がまだ。眠かった");
+    await press("送る");
+    await expect(line).toContainText("「確定申告の準備」は、どうしましょう？");
+    await bubble.screenshot({ path: testInfo.outputPath("diary-fate.png") });
+    await press("明日に回す");
+    await expect(line).toContainText("明日は、どれから始めましょう？");
+    await bubble.screenshot({ path: testInfo.outputPath("diary-first.png") });
+    await press("確定申告の準備");
+    await expect(line).toContainText("・散歩した");
+    await expect(line).not.toContainText("早起き");
+    // The letters come one after another.
+    await bubble.waitForTimeout(1_800);
+    await bubble.screenshot({ path: testInfo.outputPath("diary-review.png") });
+    await press("残す");
+    await expect(line).toContainText("明日は「確定申告の準備」から声をかけますね。");
+
+    const [name] = readdirSync(folder);
+    expect(name).toMatch(/^\d{4}-\d\d-\d\d\.md$/);
+    expect(readFileSync(join(folder, name!), "utf8")).toBe(`# ${name!.slice(0, 10)}
+
+## できたこと
+
+- 皿洗い
+- 散歩した
+
+## まだ終わっていないこと
+
+- 確定申告の準備 → 明日へ
+
+## ひとこと
+
+- 眠かった
+
+## 明日の最初の 1 つ
+
+- 確定申告の準備
+`);
+    const saved = JSON.parse(readFileSync(join(userData, "settings.json"), "utf8"));
+    expect(Object.keys(saved.coach.promises)).toEqual(["own-tax"]);
+  } finally {
+    await quit(app);
+  }
+});

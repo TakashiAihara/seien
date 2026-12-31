@@ -32,6 +32,8 @@ const eventMeaning: Record<CoachEvent, string> = {
     "The user has been working on the task for a while, and the avatar asks how it is going.",
   "step-done": "The user just did a tiny first step, and the avatar is happy that they got going.",
   talk: "The avatar is answering the user in a conversation.",
+  diary:
+    "It is the end of the day, and the avatar is calmly looking back at it with the user to write their diary.",
 };
 
 const emotionCriteria: Record<Emotion, string> = {

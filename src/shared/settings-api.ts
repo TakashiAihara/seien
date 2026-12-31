@@ -32,6 +32,10 @@ export type ConnectionForm = {
   looksAt: string[];
   /** Whether it speaks up to cheer the user on about what it sees. */
   cheers: boolean;
+  /** Whether it offers in the evening to write the diary, when, and the folder; empty for its own. */
+  diary: boolean;
+  diaryAt: string;
+  diaryFolder: string;
   /** Apps that were in front since seien started, to pick from. */
   seenApps: string[];
   /** Which keys are already saved, and which of those the system cannot decrypt right now. */
@@ -69,6 +73,10 @@ export type ConnectionUpdate = {
   looksAt: string[];
   /** Whether it speaks up to cheer the user on about what it sees. */
   cheers: boolean;
+  /** Whether it offers in the evening to write the diary, when, and the folder; empty for its own. */
+  diary: boolean;
+  diaryAt: string;
+  diaryFolder: string;
   /** Forget when the user was asked and how they answered. */
   forgetHistory: boolean;
   keys: { kaneo: string | null; llm: string | null; decider: string | null };
@@ -79,4 +87,6 @@ export type SaveResult = { ok: true } | { ok: false; error: string };
 export type SettingsApi = {
   load(): Promise<ConnectionForm>;
   save(update: ConnectionUpdate): Promise<SaveResult>;
+  /** Lets the user pick a folder; undefined when they did not. */
+  chooseFolder(): Promise<string | undefined>;
 };
