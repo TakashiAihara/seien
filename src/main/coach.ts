@@ -13,7 +13,9 @@ export type CoachEvent =
   | "talk"
   | "cheer"
   | "step"
-  | "step-done";
+  | "step-done"
+  | "together"
+  | "check-in";
 
 const priorityRank: Record<CoachTask["priority"], number> = {
   urgent: 0,
@@ -110,6 +112,8 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   talk: { emotion: "happy", gesture: "nod" },
   cheer: { emotion: "happy", gesture: "cheer" },
   step: { emotion: "relaxed", gesture: "nod" },
+  together: { emotion: "happy", gesture: "cheer" },
+  "check-in": { emotion: "relaxed", gesture: "wave" },
   "step-done": { emotion: "happy", gesture: "cheer" },
 };
 
@@ -131,6 +135,12 @@ const words = {
     noteFailed: "kaneo へのコメントだけは残せませんでした。",
     doneButton: "やった",
     laterButton: "あとで",
+    startButton: "始める",
+    goOnButton: "このまま続ける",
+    moreButton: "もう少し",
+    together: (minutes: number) =>
+      `いっしょにがんばりましょう！静かに隣にいますね。${minutes} 分たったら声をかけます。`,
+    checkIn: (title: string) => `おつかれさまです！「${title}」、どうですか？`,
     smallerButton: "小さくして",
     evenSmallerButton: "もっと小さく",
     stepDoneButton: "できた",
@@ -186,6 +196,12 @@ const words = {
     noteFailed: "Only the comment in kaneo is missing.",
     doneButton: "Done",
     laterButton: "Later",
+    startButton: "Start",
+    goOnButton: "Keep going",
+    moreButton: "A bit more",
+    together: (minutes: number) =>
+      `Let's do this together! I'll be right here, quietly, and check in after ${minutes} minutes.`,
+    checkIn: (title: string) => `Good work! How is "${title}" going?`,
     smallerButton: "Too much",
     evenSmallerButton: "Even smaller",
     stepDoneButton: "Did it",

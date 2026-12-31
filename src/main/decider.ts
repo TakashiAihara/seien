@@ -26,6 +26,9 @@ const eventMeaning: Record<CoachEvent, string> = {
   error: "Something went wrong, and the avatar is telling the user so.",
   cheer: "The avatar noticed what the user is working on and is cheering them on.",
   step: "The task is too much for the user right now, and the avatar is gently asking for one tiny first step instead.",
+  together: "The user is starting the task now, and the avatar will quietly stay at their side.",
+  "check-in":
+    "The user has been working on the task for a while, and the avatar asks how it is going.",
   "step-done": "The user just did a tiny first step, and the avatar is happy that they got going.",
   talk: "The avatar is answering the user in a conversation.",
 };

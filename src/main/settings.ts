@@ -20,6 +20,8 @@ export type CoachSettings = {
   decidesItself?: boolean;
   decider?: { url: string; model: string };
   intervalMinutes?: number;
+  /** How long the avatar works along before it asks how it is going. */
+  togetherMinutes?: number;
   /** False when only the clock should decide when to ask; the decision model does by default. */
   judges?: boolean;
   /** Whether the decision model is told which app the user is in; not unless they say so. */
@@ -122,12 +124,12 @@ function loadCoach(value: unknown): CoachSettings | undefined {
     coach.judges = false;
   }
 
-  if (
-    typeof source.intervalMinutes === "number" &&
-    Number.isInteger(source.intervalMinutes) &&
-    source.intervalMinutes >= 1
-  ) {
-    coach.intervalMinutes = source.intervalMinutes;
+  for (const name of ["intervalMinutes", "togetherMinutes"] as const) {
+    const minutes = source[name];
+
+    if (typeof minutes === "number" && Number.isInteger(minutes) && minutes >= 1) {
+      coach[name] = minutes;
+    }
   }
 
   for (const name of ["snoozes", "promises"] as const) {

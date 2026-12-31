@@ -49,6 +49,9 @@ import type { CoachSettings, Settings } from "./settings";
 import type { CoachTask, TaskSource } from "./tasks";
 
 export const defaultIntervalMinutes = 60;
+export const defaultTogetherMinutes = 25;
+/** How much longer the avatar stays when the user wants to go on. */
+const moreMinutes = 15;
 /** How soon after start the first ask comes. */
 const firstAskDelayMs = 15_000;
 const checkEveryMs = 60_000;
@@ -152,6 +155,8 @@ export function createCoachController(options: {
   let reactions = 0;
   let lastAskAt = 0;
   let lastCheerAt = 0;
+  /** The user is working on the open question's task, and the avatar keeps quiet until then. */
+  let togetherUntil: number | undefined;
   let timer: NodeJS.Timeout | undefined;
   let firstTimer: NodeJS.Timeout | undefined;
 
@@ -343,7 +348,14 @@ export function createCoachController(options: {
       ];
     }
 
+    const start = {
+      action: "start" as const,
+      label: step?.outcome === "done" ? words.goOnButton : words.startButton,
+    };
+
     return [
+      // While they work on it already, there is nothing to start.
+      ...(togetherUntil === undefined ? [start] : []),
       { action: "done", label: words.doneButton },
       step?.outcome === "done"
         ? { action: "next-step", label: words.nextStepButton }
@@ -373,6 +385,7 @@ export function createCoachController(options: {
   /** Takes the open question away, so that no answer to it can arrive any more. */
   function withdraw(): void {
     void settle();
+    togetherUntil = undefined;
 
     if (question) {
       question.episode.record("withdrawn", { reason: "another ask started" });
@@ -894,6 +907,23 @@ export function createCoachController(options: {
     const mayAsk = promised || (model ? sinceLastAsk >= quietAfterAskMs : due);
     const mayCheer = cheerDue(present, minutes);
 
+    if (togetherUntil !== undefined && question) {
+      const until = togetherUntil;
+
+      // Nothing else may have happened while Windows was asked what is in front.
+      if (
+        Date.now() >= until &&
+        free(present) &&
+        !covered(await options.foreground()) &&
+        togetherUntil === until &&
+        free(options.presence())
+      ) {
+        await checkIn(question);
+      }
+
+      return;
+    }
+
     if (judging || !free(present) || !(mayAsk || mayCheer)) {
       return;
     }
@@ -935,6 +965,29 @@ export function createCoachController(options: {
     } finally {
       judging = false;
     }
+  }
+
+  /** Leaves the user to the task, with the avatar at their side. */
+  async function workTogether({ task, episode }: Question, minutes: number): Promise<void> {
+    togetherUntil = Date.now() + minutes * 60_000;
+    episode.record("together", { task: task.title, minutes });
+    const line = words.together(minutes);
+    say(episode, line, [], 8_000);
+    await react(episode, { event: "together", task, line });
+  }
+
+  /** The time together is up: asks once how it is going. */
+  async function checkIn({ task, episode }: Question): Promise<void> {
+    togetherUntil = undefined;
+    // The next task can wait its usual time from here.
+    lastAskAt = Date.now();
+    const line = words.checkIn(task.title);
+    say(episode, line, [
+      { action: "done", label: words.doneButton },
+      { action: "more", label: words.moreButton },
+      { action: "later", label: words.laterButton },
+    ]);
+    await react(episode, { event: "check-in", task, line });
   }
 
   /** Whether it is time for a word of encouragement: halfway between two asks, while they work. */
@@ -1151,6 +1204,15 @@ export function createCoachController(options: {
         return;
       }
 
+      if (action === "start" || action === "more") {
+        const minutes = options.settings.coach?.togetherMinutes ?? defaultTogetherMinutes;
+        answered.episode.record("answered", { answer: action, task: answered.task.title });
+        await workTogether(answered, action === "more" ? moreMinutes : minutes);
+        return;
+      }
+
+      togetherUntil = undefined;
+
       if (action === "smaller" || action === "next-step") {
         answered.episode.record("answered", { answer: action, task: answered.task.title });
         await exclusively(answered.episode, (stale) => shrink(answered, stale));
@@ -1221,6 +1283,7 @@ export function createCoachController(options: {
     reset() {
       abandon("the kaneo connection changed");
       talking = false;
+      togetherUntil = undefined;
       void settle();
       question?.episode.record("withdrawn", { reason: "the kaneo connection changed" });
       question = undefined;

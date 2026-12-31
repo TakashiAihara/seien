@@ -26,6 +26,7 @@ const keep: ConnectionUpdate = {
   deciderUrl: jev,
   deciderModel: "jev-latest",
   intervalMinutes: 30,
+  togetherMinutes: 25,
   judges: true,
   sharesApp: false,
   looks: false,

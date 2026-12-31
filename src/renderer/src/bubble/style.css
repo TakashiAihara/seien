@@ -267,13 +267,17 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-button[data-action="done"],
+button[data-action="start"],
+button[data-action="done"]:first-child,
+button[data-action="step-done"],
 #talk button {
   color: white;
   background: var(--accent);
 }
 
-button[data-action="done"]:hover,
+button[data-action="start"]:hover,
+button[data-action="done"]:first-child:hover,
+button[data-action="step-done"]:hover,
 #talk button:hover {
   background: color-mix(in srgb, var(--accent) 88%, white);
 }

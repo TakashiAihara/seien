@@ -17,6 +17,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
   project ID and an API key. seien then asks you for one open task at a time in a speech bubble,
   most urgent first, and records your answer in kaneo:
   - `Done` (やった) moves the task to the project's finished column and leaves a comment.
+  - `Start` (始める) lets the avatar work along: it stays quiet for 25 minutes, which you can change in
+    the settings, and then asks once how it is going.
   - `Too much` (小さくして) asks for one tiny first step instead, and for a smaller one if that is still
     too much. The task stays open until you say it is done.
   - `Later` (あとで) puts the task off and lets you choose until when: in an hour, today, or in the

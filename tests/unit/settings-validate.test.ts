@@ -15,6 +15,7 @@ const valid: ConnectionUpdate = {
   deciderUrl: "https://api.typesafe.ai/v1/systemone",
   deciderModel: "jev-latest",
   intervalMinutes: 60,
+  togetherMinutes: 25,
   judges: true,
   sharesApp: false,
   looks: false,

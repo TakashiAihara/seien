@@ -272,7 +272,7 @@ describe("createCoachController", () => {
     });
     expect(logged[3]).toMatchObject({
       text: views[0]!.text,
-      buttons: ["Done", "Too much", "Later"],
+      buttons: ["Start", "Done", "Too much", "Later"],
     });
     expect(logged[6]).toMatchObject({ answer: "done", task: "t1" });
     expect(logged[9]).toMatchObject({ emotion: "happy", gesture: "celebrate" });
@@ -548,6 +548,7 @@ describe("talking", () => {
     coach.openTalk();
     expect(views[1]!.text).toBe("Do t1!");
     expect(views[1]!.buttons.map((button) => button.action)).toEqual([
+      "start",
       "done",
       "smaller",
       "later",
@@ -837,14 +838,14 @@ describe("the moment to ask", () => {
       const { coach, views, calls } = await started({ kaneo: "k" });
       await coach.askNow("tray");
       calls.length = 0;
-      expect(actions(views.at(-1)!)).toEqual(["done", "smaller", "later"]);
+      expect(actions(views.at(-1)!)).toEqual(["start", "done", "smaller", "later"]);
       await coach.answer(views.at(-1)!.id, "smaller");
       const first = views.at(-1)!;
       expect(actions(first)).toEqual(["step-done", "smaller", "later"]);
       await coach.answer(first.id, "smaller");
       expect(views.at(-1)!.text).not.toBe(first.text);
       await coach.answer(views.at(-1)!.id, "step-done");
-      expect(actions(views.at(-1)!)).toEqual(["done", "next-step", "later"]);
+      expect(actions(views.at(-1)!)).toEqual(["start", "done", "next-step", "later"]);
       expect(calls).toEqual([]);
       await coach.answer(views.at(-1)!.id, "done");
       expect(calls).toEqual(["a:complete t1", "a:note t1"]);
@@ -883,6 +884,76 @@ describe("the moment to ask", () => {
       held.resolve();
       await third;
       expect(views).toHaveLength(shown);
+      coach.stop();
+    });
+  });
+
+  describe("working together", () => {
+    async function working(keys: Secrets = { kaneo: "k", decider: "d" }) {
+      const it = await started(keys);
+      await it.coach.askNow("tray");
+      await it.coach.answer(it.views.at(-1)!.id, "start");
+      // The real bubble hides by itself after a few seconds.
+      await it.coach.answer(it.views.at(-1)!.id, "close");
+      it.calls.length = 0;
+      asked = [];
+
+      return it;
+    }
+
+    test("keeps quiet until the time is up, then asks once how it is going", async () => {
+      const { coach, views, calls, settings } = await working();
+      settings.coach!.intervalMinutes = 1;
+      answers = Array.from({ length: 200 }, () => ({ choice: "ask" }));
+      const before = views.length;
+      await pass(24);
+      expect(views).toHaveLength(before);
+      expect(asked).toHaveLength(0);
+      await pass(2);
+      expect(views.at(-1)!.buttons.map((button) => button.action)).toEqual([
+        "done",
+        "more",
+        "later",
+      ]);
+      expect(views).toHaveLength(before + 1);
+      expect(calls).toEqual([]);
+
+      await coach.answer(views.at(-1)!.id, "more");
+      await coach.answer(views.at(-1)!.id, "close");
+      const again = views.length;
+      await pass(14);
+      expect(views).toHaveLength(again);
+      await pass(2);
+      expect(views).toHaveLength(again + 1);
+      await coach.answer(views.at(-1)!.id, "done");
+      expect(calls).toEqual(["a:complete t1", "a:note t1"]);
+      coach.stop();
+    });
+
+    test("waits for the user to come back before it asks how it went", async () => {
+      const { coach, views, presence } = await working();
+      const before = views.length;
+      presence.away = true;
+      await pass(40);
+      expect(views).toHaveLength(before);
+      presence.away = false;
+      await pass(1);
+      expect(views).toHaveLength(before + 1);
+      coach.stop();
+    });
+
+    test("ends early when the user is done", async () => {
+      const keys: Secrets = { kaneo: "k" };
+      const { coach, views, calls } = await working(keys);
+      keys.llm = "l";
+      coach.openTalk();
+      expect(views.at(-1)!.buttons.map((button) => button.action)).not.toContain("start");
+      await coach.answer(views.at(-1)!.id, "done");
+      expect(calls).toContain("a:complete t1");
+      await coach.answer(views.at(-1)!.id, "close");
+      const before = views.length;
+      await pass(30);
+      expect(views).toHaveLength(before);
       coach.stop();
     });
   });

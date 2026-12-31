@@ -109,6 +109,7 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
 
   coach.decider = { url: deciderUrl, model: update.deciderModel.trim() || defaultDeciderModel };
   coach.intervalMinutes = update.intervalMinutes;
+  coach.togetherMinutes = update.togetherMinutes;
 
   if (update.looks) {
     coach.looks = true;

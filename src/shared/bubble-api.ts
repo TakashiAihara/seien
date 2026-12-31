@@ -1,6 +1,9 @@
 import type { Emotion } from "./performance";
 
 export const bubbleActions = [
+  // Work on the task with the avatar at the user's side, and go on for a while after that.
+  "start",
+  "more",
   "done",
   "later",
   // The task is too much right now: ask for a tiny first step, or for one after that.

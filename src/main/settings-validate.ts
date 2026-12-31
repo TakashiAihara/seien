@@ -81,5 +81,13 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
     return "The interval must be a whole number of minutes from 1 to 1440.";
   }
 
+  if (
+    !Number.isInteger(update.togetherMinutes) ||
+    update.togetherMinutes < 1 ||
+    update.togetherMinutes > 240
+  ) {
+    return "The time to work together must be a whole number of minutes from 1 to 240.";
+  }
+
   return undefined;
 }

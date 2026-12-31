@@ -30,6 +30,7 @@ import {
   type CoachController,
   createCoachController,
   defaultIntervalMinutes,
+  defaultTogetherMinutes,
 } from "./coach-controller";
 import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
@@ -395,6 +396,7 @@ if (!app.requestSingleInstanceLock()) {
           deciderUrl: coachSettings.decider?.url ?? defaultDeciderUrl,
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,
+          togetherMinutes: coachSettings.togetherMinutes ?? defaultTogetherMinutes,
           judges: coachSettings.judges !== false,
           sharesApp: coachSettings.sharesApp === true,
           looks: coachSettings.looks === true,

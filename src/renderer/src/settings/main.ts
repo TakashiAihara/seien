@@ -70,6 +70,7 @@ function render(current: ConnectionForm): void {
   field("deciderUrl").value = current.deciderUrl;
   field("deciderModel").value = current.deciderModel;
   field("intervalMinutes").value = String(current.intervalMinutes);
+  field("togetherMinutes").value = String(current.togetherMinutes);
   field("judges").checked = current.judges;
   field("sharesApp").checked = current.sharesApp;
   field("looks").checked = current.looks;
@@ -123,6 +124,7 @@ form.addEventListener("submit", (event) => {
       deciderUrl: field("deciderUrl").value,
       deciderModel: field("deciderModel").value,
       intervalMinutes: Number(field("intervalMinutes").value),
+      togetherMinutes: Number(field("togetherMinutes").value),
       judges: field("judges").checked,
       sharesApp: field("sharesApp").checked,
       looks: field("looks").checked,
