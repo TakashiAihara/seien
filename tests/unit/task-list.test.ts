@@ -125,5 +125,7 @@ test("reads every place, and fails only when there is nothing to show", async ()
   expect(failures).toEqual([down]);
   await both.complete(tasks[1]!);
   expect(finished).toEqual(["b"]);
-  expect(combineSources([place([]), place(down)], () => {}).openTasks()).rejects.toThrow("down");
+  await expect(combineSources([place([]), place(down)], () => {}).openTasks()).rejects.toThrow(
+    "down",
+  );
 });
