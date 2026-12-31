@@ -13,6 +13,8 @@ import type { Look } from "../../src/main/look";
 import type { Presence } from "../../src/main/presence";
 import type { Secrets } from "../../src/main/secrets";
 import type { Settings } from "../../src/main/settings";
+import type { Permissions } from "../../src/main/extension-store";
+import type { McpTool } from "../../src/main/mcp";
 import { createTaskList } from "../../src/main/task-list";
 import type { CoachTask, TaskSource } from "../../src/main/tasks";
 import type { BubbleView } from "../../src/shared/bubble-api";
@@ -100,6 +102,8 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     change: (change: MemoryChange) => void (facts = changeFacts(facts, change)),
   };
   const own = createTaskList(join(mkdtempSync(join(tmpdir(), "seien-tasks-")), "tasks.json"));
+  const tools: McpTool[] = [];
+  const permissions: Permissions = {};
   const history: HistoryEntry[] = [];
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
   const seen: Look[] = [];
@@ -113,6 +117,17 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     persist,
     memory,
     tasks: own,
+    toolbox: {
+      tools: async () => tools,
+      call: async (tool, input) => {
+        calls.push(`${tool.name} ${JSON.stringify(input)}`);
+        return { text: "tool says hi", failed: false };
+      },
+    },
+    permissions: {
+      permissions: () => permissions,
+      setFree: (server, tool, free) => void ((permissions[server] ??= {})[tool] = free),
+    },
     history: {
       entries: () => history,
       add: (kind: HistoryKind) => void history.push({ at: new Date().toISOString(), kind }),
@@ -144,6 +159,8 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     episodes,
     settings,
     own,
+    tools,
+    permissions,
     memory,
     history,
     presence,
@@ -682,6 +699,96 @@ describe("talking", () => {
     expect(logged).toContainEqual(
       expect.objectContaining({ type: "tasks-changed", by: "the avatar" }),
     );
+  });
+
+  const noteTool = (name: string, readOnly: boolean): McpTool => ({
+    id: `notes__${name}`,
+    server: "notes",
+    name,
+    description: name,
+    inputSchema: { type: "object" },
+    readOnly,
+  });
+
+  test("uses a tool that only reads at once, and keeps its answer from the decision model", async () => {
+    const { coach, tools, calls, views, logged } = setup(undefined, { llm: "c" });
+    tools.push(noteTool("read", true));
+    answer = () =>
+      sent.length === 1
+        ? claudeCalls(["notes__read", { q: "milk" }])
+        : claudeSays("In the fridge.");
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "where is the milk?");
+
+    expect(calls).toEqual(['read {"q":"milk"}']);
+    expect(views.map(({ text }) => text)).toEqual(["Hi! What's up?", "…", "…", "In the fridge."]);
+    expect(views[2]!.note).toBe("Using notes…");
+    expect(sent[0]!.tools!.map((tool) => tool.name)).toContain("notes__read");
+    expect(sent[1]!.messages.at(-1)).toMatchObject({ content: [{ content: "tool says hi" }] });
+    expect(logged).toContainEqual(
+      expect.objectContaining({ type: "tool-used", tool: "read", text: "tool says hi" }),
+    );
+  });
+
+  test("asks before any other tool, once or from then on", async () => {
+    const { coach, tools, calls, views, permissions } = setup(undefined, { llm: "c" });
+    tools.push(noteTool("add", false));
+    answer = () =>
+      sent.at(-1)!.messages.at(-1)!.role === "user" &&
+      typeof sent.at(-1)!.messages.at(-1)!.content === "string"
+        ? claudeCalls(["notes__add", { text: "buy tea" }])
+        : claudeSays("ok");
+    coach.openTalk();
+
+    async function talk(press: "allow" | "refuse" | "always" | undefined): Promise<string> {
+      const talking = coach.talk(views.at(-1)!.id, "note it");
+      const before = views.length;
+
+      while (press && !views.at(-1)!.buttons.some(({ action }) => action === "allow")) {
+        await Bun.sleep(1);
+      }
+
+      const { id, text } = views.at(-1)!;
+
+      if (press) {
+        await coach.answer(id, press);
+      }
+
+      await talking;
+      return press ? text : views[before]!.text;
+    }
+
+    expect(await talk("refuse")).toBe('May I use "add" of notes?\ntext: buy tea');
+    expect(calls).toEqual([]);
+    expect(JSON.stringify(sent.at(-1)!.messages.at(-1))).toContain("The user said no.");
+
+    await talk("allow");
+    expect(calls).toHaveLength(1);
+    expect(permissions).toEqual({});
+
+    await talk("always");
+    expect(permissions).toEqual({ notes: { add: true } });
+
+    await talk(undefined);
+    expect(calls).toHaveLength(3);
+  });
+
+  test("uses no tool after the user closed the question", async () => {
+    const { coach, tools, calls, views, isVisible } = setup(undefined, { llm: "c" });
+    tools.push(noteTool("add", false));
+    answer = () => claudeCalls(["notes__add", { text: "x" }]);
+    coach.openTalk();
+    const talking = coach.talk(views[0]!.id, "note it");
+
+    while (views.length < 3) {
+      await Bun.sleep(1);
+    }
+
+    await coach.answer(views.at(-1)!.id, "close");
+    await talking;
+    expect(calls).toEqual([]);
+    expect(sent).toHaveLength(1);
+    expect(isVisible()).toBe(false);
   });
 
   test("changes no task when the user closed the bubble before the answer", async () => {

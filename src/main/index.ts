@@ -46,6 +46,10 @@ import { loadPage, rendererPreload } from "./pages";
 import { isReachable } from "./placement";
 import { type KeyStore, keyState, loadSecrets, saveSecrets } from "./secrets";
 import { createSettingsWindowOpener } from "./settings-window";
+import { createExtensionStore } from "./extension-store";
+import { createExtensionsWindowOpener } from "./extensions-window";
+import { createToolbox, type ServerState } from "./mcp";
+import { coverServers, parseServers, secretValues } from "./mcp-config";
 import { createTaskList } from "./task-list";
 import { createTasksWindowOpener } from "./tasks-window";
 import { loadSettings, saveSettings, type Settings } from "./settings";
@@ -258,6 +262,7 @@ function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings
     { label: "Talk", click: () => app.emit("seien:talk") },
     { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
     { label: "Tasks…", click: () => app.emit("seien:open-tasks") },
+    { label: "Extensions…", click: () => app.emit("seien:open-extensions") },
     { type: "separator" },
     {
       label: "Choose avatar (.vrm)…",
@@ -326,6 +331,10 @@ if (!app.requestSingleInstanceLock()) {
     let coach: CoachController | undefined;
     const memory = createMemory(join(app.getPath("userData"), "memory.json"));
     const tasks = createTaskList(join(app.getPath("userData"), "tasks.json"));
+    const extensions = createExtensionStore(
+      join(app.getPath("userData"), "extensions.json"),
+      safeStorage,
+    );
     const history = createHistory(join(app.getPath("userData"), "history.json"));
     const foreground = createForegroundReader();
     /** Names for the settings to offer. They are not written down. */
@@ -346,8 +355,9 @@ if (!app.requestSingleInstanceLock()) {
     }));
     const log = createActivityLog({
       sink: createDailyFiles(logDirectory, maxLogBytes),
-      secrets: () => Object.values(keys.secrets),
+      secrets: () => [...Object.values(keys.secrets), ...secretValues(extensions.servers())],
     });
+    const toolbox = createToolbox({ version: app.getVersion(), log });
     log.record("started", { version: app.getVersion(), platform: process.platform });
 
     const bubbleFor = (): Bubble => {
@@ -379,6 +389,8 @@ if (!app.requestSingleInstanceLock()) {
       persist: () => saveSettings(settingsFile, settings),
       memory,
       tasks,
+      toolbox,
+      permissions: extensions,
       history,
       presence,
       foreground: noticeApp,
@@ -486,12 +498,50 @@ if (!app.requestSingleInstanceLock()) {
       changed: (change) => log.record("tasks-changed", { by: "the user", changes: [change] }),
     });
 
+    const rowOf = ({ name, state, problem, tools }: ServerState) => ({
+      name,
+      state,
+      ...(problem === undefined ? {} : { problem }),
+      tools: tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        readOnly: tool.readOnly,
+        free: extensions.permissions()[name]?.[tool.name] ?? tool.readOnly,
+      })),
+    });
+    const openExtensions = createExtensionsWindowOpener({
+      form: () => ({
+        servers:
+          Object.keys(extensions.servers()).length > 0 ? coverServers(extensions.servers()) : "",
+        rows: toolbox.states().map(rowOf),
+        encrypted: safeStorage.isEncryptionAvailable(),
+        unreadable: extensions.unreadable(),
+      }),
+      rows: () => toolbox.states().map(rowOf),
+      save(text) {
+        extensions.setServers(parseServers(text, extensions.servers()));
+        log.record("extensions-saved", { servers: Object.keys(extensions.servers()) });
+        toolbox.use(extensions.servers());
+      },
+      setFree(server, tool, free) {
+        extensions.setFree(server, tool, free);
+        log.record("tool-freed", { server, tool, free });
+      },
+      retry: toolbox.retry,
+      onChange(listener) {
+        toolbox.onChange(listener);
+        extensions.onChange(listener);
+      },
+    });
+    toolbox.use(extensions.servers());
+
     // The menu and the avatar raise these on the app object; tests raise them the same way.
     const appEvents: NodeJS.EventEmitter = app;
     appEvents.on("seien:ask-now", () => void coach?.askNow("tray"));
     appEvents.on("seien:talk", () => coach?.openTalk());
     appEvents.on("seien:open-settings", () => openSettings());
     appEvents.on("seien:open-tasks", () => openTasks());
+    appEvents.on("seien:open-extensions", () => openExtensions());
     appEvents.on("seien:check-updates", () => void updater.check());
     appEvents.on("seien:open-logs", () => {
       void shell.openPath(logDirectory).then((problem) => {
@@ -504,6 +554,7 @@ if (!app.requestSingleInstanceLock()) {
     win.on("closed", () => {
       coach?.stop();
       updater.stop();
+      void toolbox.close();
       clearInterval(noticing);
       foreground.stop();
     });

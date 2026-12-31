@@ -1,0 +1,58 @@
+textarea {
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+}
+
+h2 {
+  margin: 16px 0 4px;
+  font-size: 15px;
+}
+
+section {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid #cfc8dc;
+  border-radius: 8px;
+}
+
+h3 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font-size: 14px;
+}
+
+.state {
+  color: #666;
+  font-weight: 400;
+}
+
+section[data-state="failed"] .state {
+  color: #b00020;
+}
+
+.problem {
+  margin: 4px 0;
+  color: #b00020;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.tool .note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[hidden] {
+  display: none;
+}

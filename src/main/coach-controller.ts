@@ -33,6 +33,7 @@ import {
   failureOf,
   describeLook,
   type Llm,
+  type OtherTools,
   pickMoment,
   pickPerformance,
   type Step,
@@ -48,6 +49,8 @@ import type { Presence } from "./presence";
 import type { Secrets } from "./secrets";
 import type { CoachSettings, Settings } from "./settings";
 import { isOwnId, type TaskList, toTitle } from "./task-list";
+import type { ExtensionStore } from "./extension-store";
+import type { McpTool, Toolbox } from "./mcp";
 import { type CoachTask, combineSources, type TaskSource } from "./tasks";
 
 export const defaultIntervalMinutes = 60;
@@ -80,6 +83,25 @@ const untilFormat: Intl.DateTimeFormatOptions = {
  * What set an ask off: the clock, the decision model finding the moment right, a time the user chose
  * after "later", the tray menu, or kaneo having just been connected.
  */
+type Approval = "allow" | "always" | "refuse";
+
+/** How long the user has to say whether a tool may be used. */
+const approvalMs = 2 * 60_000;
+
+/** The user closed the talk while a tool was in use. */
+class Abandoned extends Error {}
+
+/** What a tool is about to get, one line for each part, for the user to look over. */
+function describeInput(input: unknown): string[] {
+  const parts = Object.entries((input ?? {}) as Record<string, unknown>);
+
+  return parts.map(([name, value]) => {
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+
+    return `${name}: ${text.length > 500 ? `${text.slice(0, 500)}…` : text}`;
+  });
+}
+
 export type AskTrigger = "timer" | "judged" | "promised" | "tray" | "connected";
 
 export type CoachController = {
@@ -135,6 +157,9 @@ export function createCoachController(options: {
   memory: Memory;
   /** The tasks seien keeps itself. */
   tasks: TaskList;
+  /** The tools of other programs, and which of them need no question first. */
+  toolbox: Pick<Toolbox, "tools" | "call">;
+  permissions: Pick<ExtensionStore, "permissions" | "setFree">;
   history: History;
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
@@ -154,6 +179,10 @@ export function createCoachController(options: {
     | { question: Question; times: ReturnType<typeof laterChoices>; timer: NodeJS.Timeout }
     | undefined;
   let viewId = 0;
+  /** The question whether a tool may be used, while it is open. */
+  let approval: { viewId: number; decide: (answer: Approval) => void } | undefined;
+  /** Stops the tool that is running. */
+  let running: AbortController | undefined;
   /** The view that asks what the user wants to do. */
   let planView: number | undefined;
   const conversation = createConversation();
@@ -433,6 +462,8 @@ export function createCoachController(options: {
     busy = false;
     reactions += 1;
     abandonedBecause = reason;
+    approval?.decide("refuse");
+    running?.abort();
   }
 
   /**
@@ -902,6 +933,108 @@ export function createCoachController(options: {
     }
   }
 
+  /** Whether the avatar may use the tool now. Asks the user in the bubble; no answer means no. */
+  async function permit(episode: Episode, tool: McpTool, input: unknown): Promise<boolean> {
+    const { server, name } = tool;
+
+    if (options.permissions.permissions()[server]?.[name] ?? tool.readOnly) {
+      return true;
+    }
+
+    const text = [words.mayUse(server, name), ...describeInput(input)].join("\n");
+    const buttons = [
+      { action: "allow" as const, label: words.allowButton },
+      { action: "refuse" as const, label: words.refuseButton },
+      { action: "always" as const, label: words.alwaysButton },
+      ...closeOnly(),
+    ];
+    show({ text, buttons });
+    talking = true;
+    episode.record("said", { text, buttons: buttons.map((button) => button.label) });
+    const { promise: answered, resolve } = Promise.withResolvers<Approval>();
+    const timer = setTimeout(() => resolve("refuse"), approvalMs);
+    approval = { viewId, decide: resolve };
+    const answer = await answered;
+    clearTimeout(timer);
+    approval = undefined;
+    lastTalkAt = Date.now();
+    episode.record("permission", { server, tool: name, answer });
+
+    if (answer === "always") {
+      try {
+        options.permissions.setFree(server, name, true);
+      } catch (error) {
+        // Then it asks again next time.
+        console.warn("Failed to save the permission", error);
+        episode.record("failed", { what: "save the permission", error });
+      }
+    }
+
+    return answer !== "refuse";
+  }
+
+  /** What the model may do with the tools of other programs in this talk. */
+  function handsFor(
+    episode: Episode,
+    tools: McpTool[],
+    stale: () => boolean,
+    used: () => void,
+  ): OtherTools {
+    const stopWhenStale = () => {
+      if (stale()) {
+        throw new Abandoned();
+      }
+    };
+
+    return {
+      tools,
+
+      async use(id, input) {
+        stopWhenStale();
+        const tool = tools.find((candidate) => candidate.id === id);
+
+        if (!tool) {
+          return { text: "There is no such tool.", failed: true };
+        }
+
+        const allowed = await permit(episode, tool, input);
+        stopWhenStale();
+        show({
+          text: words.thinking,
+          thinking: true,
+          note: words.using(tool.server),
+          buttons: closeOnly(),
+        });
+        talking = true;
+
+        if (!allowed) {
+          return { text: "The user said no. The tool was not used.", failed: true };
+        }
+
+        used();
+        const started = Date.now();
+        const about = { server: tool.server, tool: tool.name, input };
+        const aborter = new AbortController();
+        running = aborter;
+
+        try {
+          const result = await options.toolbox.call(tool, input, aborter.signal);
+          episode.record("tool-used", { ...about, ms: Date.now() - started, ...result });
+
+          return result;
+        } catch (error) {
+          episode.record("tool-used", { ...about, ms: Date.now() - started, error });
+          const why = error instanceof Error ? error.message : String(error);
+
+          return { text: `The tool failed: ${why}`, failed: true };
+        } finally {
+          running = undefined;
+          stopWhenStale();
+        }
+      },
+    };
+  }
+
   async function reply(
     episode: Episode,
     model: Llm,
@@ -926,6 +1059,13 @@ export function createCoachController(options: {
       return undefined;
     }
 
+    const others = await options.toolbox.tools();
+
+    if (stale()) {
+      return undefined;
+    }
+
+    let usedTools = false;
     const known = facts();
     let answered: Awaited<ReturnType<typeof writeReply>>;
 
@@ -943,12 +1083,20 @@ export function createCoachController(options: {
         }),
         facts: known,
         ownTasks: options.tasks.open().map(({ id }) => id),
+        toolbox:
+          others.length > 0
+            ? handsFor(episode, others, stale, () => (usedTools = true))
+            : undefined,
         look: options.settings.coach?.looks
           ? () => look(episode, "because the user asked about it")
           : undefined,
         fetch: episode.fetch(logName(model)),
       });
     } catch (error) {
+      if (error instanceof Abandoned) {
+        return undefined;
+      }
+
       console.warn("The model did not answer", error);
       episode.record("failed", { what: "answer the user", error });
 
@@ -981,7 +1129,10 @@ export function createCoachController(options: {
     sayAndListen(episode, kept.join("\n"), { saw });
 
     // What was on the user's screen stays between them and the model that saw it.
-    return { event: "talk", task: undefined, line: saw === undefined ? line : words.saw(saw) };
+    // So does what came out of the user's other programs.
+    const about = saw === undefined ? (usedTools ? words.told : line) : words.saw(saw);
+
+    return { event: "talk", task: undefined, line: about };
   }
 
   /** Whether seien may speak up at all: the user is there, and the bubble is not in use. */
@@ -1311,6 +1462,14 @@ export function createCoachController(options: {
 
     async answer(answeredView, action) {
       if (answeredView !== viewId) {
+        return;
+      }
+
+      if (action === "allow" || action === "always" || action === "refuse") {
+        if (approval?.viewId === answeredView) {
+          approval.decide(action);
+        }
+
         return;
       }
 

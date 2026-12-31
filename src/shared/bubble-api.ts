@@ -14,6 +14,10 @@ export const bubbleActions = [
   "in-an-hour",
   "today",
   "in-the-morning",
+  // Whether the avatar may use a tool: this once, from now on, or not.
+  "allow",
+  "always",
+  "refuse",
   "update",
   "close",
 ] as const;

@@ -43,6 +43,15 @@ A desktop avatar that asks you to do your tasks and cheers you on
   cheers you on about what you are doing, finds a better way into the task it asks for, and answers when
   you ask about your screen. The bubble says when it looked. The picture goes to the model that writes
   what the avatar says; it is never saved, not even in the log. This is off until you switch it on.
+- `Extensions…` in the menu connects [MCP](https://modelcontextprotocol.io) servers, which give the
+  avatar tools to use while you talk to it, such as looking something up or writing it down. Paste the
+  `mcpServers` JSON from the server's instructions: a `command` that seien starts on your computer, or
+  a `url`. Servers that need a sign-in in the browser do not work yet.
+  - The avatar asks in its bubble before it uses a tool, once or from then on. Tools that, by their
+    server's word, only read run without a question. Change this for each tool in the same window.
+  - What a tool returns goes to the model that writes what the avatar says, not to the decision model.
+  - The servers and their keys are saved in `extensions.json` in the app's data folder, encrypted where
+    the system allows it. A program you add runs with your rights, so add only ones you trust.
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
 - Instead of Claude, a model on your own computer or network can write what the avatar says: any server
   with the Anthropic Messages API (`/v1/messages`), such as [Ollama](https://ollama.com), or any
@@ -62,11 +71,13 @@ A desktop avatar that asks you to do your tasks and cheers you on
   key stays with its server: it is not sent to a new address.
 - Everything seien does is recorded in full, one file per day, in a folder that `Open log folder` in
   the tray menu opens: what set an ask off, the tasks it chose from, what it sent to Claude, the
-  decision model and kaneo and what came back, what the avatar said and did, and every error. Of the
+  decision model, kaneo and the tools and what came back, what the avatar said and did, and every
+  error. Of the
   kaneo board, only the open tasks are kept. Keys are never written. The log stays on your computer;
   it holds task titles and descriptions, so look through it before you share it. The oldest days are
   deleted once it takes more than 200 MB.
-- seien never does a task itself: it only keeps and reads tasks, asks you, and records your answer.
+- seien never does a task by itself: it keeps and reads tasks, asks you, and records your answer. It
+  uses a tool only while you talk to it.
 
 See [which model is used when](docs/models.md) (in Japanese) for a diagram.
 

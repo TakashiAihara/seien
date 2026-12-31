@@ -1,0 +1,98 @@
+import { readFileSync } from "node:fs";
+
+import { writeJsonFile } from "./json-file";
+import { type McpServers, readServers, samePlace } from "./mcp-config";
+import type { Cipher } from "./secrets";
+
+/** Which tools the user freed from asking first, or not, by server and tool. */
+export type Permissions = Record<string, Record<string, boolean>>;
+
+type Extensions = { servers: McpServers; permissions: Permissions };
+
+/** The servers and what they may do. They hold keys, so the whole file is encrypted. */
+export type ExtensionStore = {
+  servers(): McpServers;
+  permissions(): Permissions;
+  /** Whether the file holds something the system cannot decrypt right now. */
+  unreadable(): boolean;
+  setServers(servers: McpServers): void;
+  setFree(server: string, tool: string, free: boolean): void;
+  onChange(listener: () => void): void;
+};
+
+function readPermissions(value: unknown): Permissions {
+  const permissions: Permissions = {};
+
+  for (const [server, tools] of Object.entries((value ?? {}) as Record<string, unknown>)) {
+    permissions[server] = Object.fromEntries(
+      Object.entries((tools ?? {}) as Record<string, unknown>).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      ),
+    );
+  }
+
+  return permissions;
+}
+
+export function createExtensionStore(file: string, cipher: Cipher): ExtensionStore {
+  let current: Extensions = { servers: {}, permissions: {} };
+  let unreadable = false;
+  const listeners: (() => void)[] = [];
+
+  try {
+    const { encrypted, value } = JSON.parse(readFileSync(file, "utf8")) as {
+      encrypted?: unknown;
+      value?: unknown;
+    };
+
+    if (typeof value === "string") {
+      const plain = encrypted === true ? cipher.decryptString(Buffer.from(value, "base64")) : value;
+      const { servers, permissions } = JSON.parse(plain) as Record<string, unknown>;
+      current = { servers: readServers(servers), permissions: readPermissions(permissions) };
+    }
+  } catch (error) {
+    // Left as it is: a keyring that is only locked right now must not cost the user their servers.
+    unreadable = (error as NodeJS.ErrnoException).code !== "ENOENT";
+
+    if (unreadable) {
+      console.warn("Failed to read the extensions", error);
+    }
+  }
+
+  function save(next: Extensions): void {
+    const encrypted = cipher.isEncryptionAvailable();
+    const plain = JSON.stringify(next);
+    writeJsonFile(file, {
+      encrypted,
+      value: encrypted ? cipher.encryptString(plain).toString("base64") : plain,
+    });
+    current = next;
+    unreadable = false;
+    listeners.forEach((listener) => listener());
+  }
+
+  return {
+    servers: () => current.servers,
+    permissions: () => current.permissions,
+    unreadable: () => unreadable,
+    onChange: (listener) => void listeners.push(listener),
+
+    setServers(servers) {
+      // What the user allowed one server does not hold for another that takes its name.
+      const permissions = Object.fromEntries(
+        Object.entries(current.permissions).filter(
+          ([name]) => !(name in servers) || samePlace(current.servers[name], servers[name]),
+        ),
+      );
+      save({ servers, permissions });
+    },
+
+    setFree(server, tool, free) {
+      const { servers, permissions } = current;
+      save({
+        servers,
+        permissions: { ...permissions, [server]: { ...permissions[server], [tool]: free } },
+      });
+    },
+  };
+}

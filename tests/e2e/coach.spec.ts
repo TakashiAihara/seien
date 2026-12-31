@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { type ElectronApplication, type Page, expect, test } from "@playwright/test";
 import { makeVrm } from "../fixtures/make-vrm";
 import { launch, quit } from "./app";
@@ -533,7 +533,11 @@ test("looks at the window behind it when the user asks", async ({}, testInfo) =>
 });
 
 test("remembers across a restart, and lets the user edit what it remembers", async ({}, testInfo) => {
-  const claude = await fakeClaude("覚えました！", "コーヒーが好き。");
+  const claude = await fakeClaude("覚えました！", {
+    told: "覚えて",
+    name: "remember",
+    input: { fact: "コーヒーが好き。" },
+  });
   fakes = [claude];
   const userData = testInfo.outputPath("user-data");
   seed(userData, undefined);
@@ -733,6 +737,74 @@ test("keeps a list of its own, without kaneo and without a model", async ({}, te
 
     const saved = JSON.parse(readFileSync(join(userData, "tasks.json"), "utf8"));
     expect(saved.tasks).toMatchObject([{ title: "請求書を出す", priority: "none" }]);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("uses the tools of an MCP server, after asking in the bubble", async ({}, testInfo) => {
+  const claude = await fakeClaude("メモしました！", {
+    told: "メモ",
+    name: "notes__add_note",
+    input: { text: "お茶を買う" },
+  });
+  fakes = [claude];
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const { app } = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
+
+  try {
+    const settings = await openSettings(app);
+    await settings.locator('input[name="llmKey"]').fill(claudeKey);
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+    await settings.close();
+
+    await app.evaluate(({ app }) => app.emit("seien:open-extensions"));
+    const page = await pageAt(app, "extensions");
+    const field = page.getByLabel("Servers");
+    await field.fill('{"mcpServers": {"notes": {}}}');
+    await page.getByRole("button", { name: "Save and connect" }).click();
+    await expect(page.locator("#status")).toContainText('"notes" needs a "command"');
+
+    const script = resolve(import.meta.dirname, "../fixtures/mcp-server.mjs");
+    const notes = {
+      command: process.execPath,
+      args: [script],
+      env: { NOTES_KEY: "notes-test-key" },
+    };
+    await field.fill(JSON.stringify({ mcpServers: { notes } }));
+    await page.getByRole("button", { name: "Save and connect" }).click();
+    await expect(page.locator("#status")).toHaveText("Saved.");
+    await expect(page.locator("section .state")).toHaveText("3 tools");
+    await expect(page.getByLabel("read_notes")).toBeChecked();
+    await expect(page.getByLabel("add_note")).not.toBeChecked();
+    await expect(field).toHaveValue(/"NOTES_KEY": "\(saved\)"/);
+    await page.screenshot({ path: testInfo.outputPath("extensions.png"), fullPage: true });
+
+    await app.evaluate(({ app }) => app.emit("seien:talk"));
+    const bubble = await pageAt(app, "bubble");
+    const talk = bubble.getByPlaceholder("話しかける");
+    await talk.fill("お茶を買うってメモして");
+    await talk.press("Enter");
+    await expect(bubble.locator("#text")).toContainText(
+      "notes の「add_note」を使ってもいいですか？",
+    );
+    await expect(bubble.locator("#text")).toContainText("text: お茶を買う");
+    await bubble.screenshot({ path: testInfo.outputPath("may-use.png"), omitBackground: true });
+    await bubble.getByRole("button", { name: "次から聞かない" }).click();
+    await expect(bubble.locator("#text")).toHaveText("メモしました！");
+    await expect(page.getByLabel("add_note")).toBeChecked();
+
+    const sent = JSON.stringify((claude.requests.at(-1)!.body as { messages: unknown }).messages);
+    expect(sent).toContain("Added.");
+    const { entries, text } = readLog(userData);
+    expect(entries.find((entry) => entry.type === "tool-used")).toMatchObject({
+      server: "notes",
+      tool: "add_note",
+      text: "Added.",
+    });
+    expect(text).not.toContain("notes-test-key");
   } finally {
     await quit(app);
   }

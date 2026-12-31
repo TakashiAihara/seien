@@ -109,9 +109,14 @@ export function fakeKaneo(options: {
   });
 }
 
-/** The Messages endpoint of the Claude API, answering every request with one line. */
-/** Always answers with the same line. With `remember`, it first remembers that when told 「覚えて」. */
-export function fakeClaude(line: string, remember?: string): Promise<Fake> {
+/**
+ * The Messages endpoint of the Claude API, answering every request with the same line. When the user
+ * says something with `call.told` in it, it first calls that tool.
+ */
+export function fakeClaude(
+  line: string,
+  call?: { told: string; name: string; input: unknown },
+): Promise<Fake> {
   return start((request) => {
     if (request.method !== "POST" || !request.path.startsWith("/v1/messages")) {
       return { status: 404, body: {} };
@@ -119,7 +124,7 @@ export function fakeClaude(line: string, remember?: string): Promise<Fake> {
 
     const { messages } = request.body as { messages: { content: unknown }[] };
     const told = messages.at(-1)?.content;
-    const remembers = remember !== undefined && typeof told === "string" && told.includes("覚えて");
+    const calls = call !== undefined && typeof told === "string" && told.includes(call.told);
 
     return {
       status: 200,
@@ -128,10 +133,10 @@ export function fakeClaude(line: string, remember?: string): Promise<Fake> {
         type: "message",
         role: "assistant",
         model: "claude-opus-5-5",
-        content: remembers
-          ? [{ type: "tool_use", id: "toolu_fake", name: "remember", input: { fact: remember } }]
+        content: calls
+          ? [{ type: "tool_use", id: "toolu_fake", name: call.name, input: call.input }]
           : [{ type: "text", text: line }],
-        stop_reason: remembers ? "tool_use" : "end_turn",
+        stop_reason: calls ? "tool_use" : "end_turn",
         stop_sequence: null,
         usage: { input_tokens: 1, output_tokens: 1 },
       },
