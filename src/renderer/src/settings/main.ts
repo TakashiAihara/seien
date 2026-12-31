@@ -13,8 +13,6 @@ const instructions = form.elements.namedItem("instructions") as HTMLTextAreaElem
 const llmApi = form.elements.namedItem("llmApi") as HTMLSelectElement;
 const looksAt = form.elements.namedItem("looksAt") as HTMLTextAreaElement;
 const seenApps = document.getElementById("seenApps") as HTMLParagraphElement;
-const facts = form.elements.namedItem("facts") as HTMLTextAreaElement;
-let shownFacts: readonly string[] = [];
 
 instructions.maxLength = maxInstructionsLength;
 
@@ -41,16 +39,6 @@ const linesOf = (area: HTMLTextAreaElement) =>
     .map((line) => line.trim())
     .filter((line) => line !== "");
 
-/** What the user changed in the list of facts since it was shown. */
-function memoryUpdate(): { add: string[]; remove: string[] } {
-  const lines = linesOf(facts);
-
-  return {
-    add: lines.filter((line) => !shownFacts.includes(line)),
-    remove: shownFacts.filter((fact) => !lines.includes(fact)),
-  };
-}
-
 /** What to do with a key: null removes it, an empty text keeps it, anything else replaces it. */
 function keyUpdate(name: "kaneo" | "llm" | "decider"): string | null {
   return field(`${name}Remove`).checked ? null : field(`${name}Key`).value;
@@ -64,8 +52,6 @@ function render(current: ConnectionForm): void {
   field("llmModel").value = current.llmModel;
   instructions.value = current.instructions;
   field("remembers").checked = current.remembers;
-  shownFacts = current.facts;
-  facts.value = current.facts.join("\n");
   field("decidesItself").checked = current.decidesItself;
   field("deciderUrl").value = current.deciderUrl;
   field("deciderModel").value = current.deciderModel;
@@ -120,7 +106,6 @@ form.addEventListener("submit", (event) => {
       llmModel: field("llmModel").value,
       instructions: instructions.value,
       remembers: field("remembers").checked,
-      memory: memoryUpdate(),
       decidesItself: field("decidesItself").checked,
       deciderUrl: field("deciderUrl").value,
       deciderModel: field("deciderModel").value,

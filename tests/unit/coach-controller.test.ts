@@ -8,7 +8,8 @@ import type { Bubble } from "../../src/main/bubble";
 import { createCoachController } from "../../src/main/coach-controller";
 import type { Foreground } from "../../src/main/foreground";
 import type { HistoryEntry, HistoryKind } from "../../src/main/history";
-import { changeFacts, type Memory, type MemoryChange } from "../../src/main/memory";
+import type { ReactionEntry, TalkEntry } from "../../src/main/material";
+import { createMemory, notesIn } from "../../src/main/memory";
 import type { Look } from "../../src/main/look";
 import type { Presence } from "../../src/main/presence";
 import type { Secrets } from "../../src/main/secrets";
@@ -98,11 +99,8 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     isDestroyed: () => false,
     webContents: { send: (_channel: string, value: unknown) => performed.push(value) },
   };
-  let facts: string[] = [];
-  const memory: Memory = {
-    facts: () => facts,
-    change: (change: MemoryChange) => void (facts = changeFacts(facts, change)),
-  };
+  const memory = createMemory(mkdtempSync(join(tmpdir(), "seien-memory-")));
+  const material = { talks: [] as TalkEntry[], reactions: [] as ReactionEntry[] };
   const own = createTaskList(join(mkdtempSync(join(tmpdir(), "seien-tasks-")), "tasks.json"));
   const place = { is: "" };
   const tools: McpTool[] = [];
@@ -120,6 +118,10 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     secrets: () => keys,
     persist,
     memory,
+    material: {
+      heard: (entry) => void material.talks.push(entry),
+      reacted: (entry) => void material.reactions.push(entry),
+    },
     tasks: own,
     toolbox: {
       tools: async () => tools,
@@ -171,6 +173,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     place,
     permissions,
     memory,
+    material,
     history,
     presence,
     front,
@@ -436,7 +439,7 @@ describe("talking", () => {
 
   test("remembers and forgets what Claude asks for, and says so only once", async () => {
     const { coach, views, memory, episodes } = setup(undefined, { llm: "c" });
-    memory.change({ add: ["Likes tea."], remove: [] });
+    memory.write("user", "- Likes tea.");
     answer = () =>
       sent.length === 1
         ? claudeCalls(
@@ -449,9 +452,9 @@ describe("talking", () => {
     coach.openTalk();
     await coach.talk(views[0]!.id, "I drink coffee now");
 
-    expect(memory.facts()).toEqual(["Likes coffee."]);
+    expect(notesIn(memory.texts().user)).toEqual(["Likes coffee."]);
     expect(views.map((view) => view.text)).toEqual(["Hi! What's up?", "…", "Coffee it is!"]);
-    expect(sent[0]!.system).toContain('"youRememberAboutTheUser":["Likes tea."]');
+    expect(sent[0]!.system).toContain('"yourMemory":{"user":"- Likes tea.","self":""}');
     expect(sent[0]!.tools!.map((tool) => tool.name)).toEqual([
       "remember",
       "forget",
@@ -508,12 +511,12 @@ describe("talking", () => {
     resolve();
     await talk;
 
-    expect(memory.facts()).toEqual([]);
+    expect(memory.texts()).toEqual({ user: "", self: "" });
   });
 
   test("neither sends nor changes the memory while it is off", async () => {
     const { coach, views, memory, settings } = setup(undefined, { kaneo: "k", llm: "c" });
-    memory.change({ add: ["Likes tea."], remove: [] });
+    memory.write("user", "- Likes tea.");
     settings.coach!.remembers = false;
     await coach.askNow("tray");
     coach.openTalk();
@@ -526,6 +529,39 @@ describe("talking", () => {
     settings.coach!.remembers = true;
     await coach.askNow("tray");
     expect(JSON.stringify(sent[2]!.messages)).toContain("Likes tea.");
+  });
+
+  test("collects what the memory grows from, without other people's words", async () => {
+    const { coach, views, own, material, settings } = setup(undefined, { kaneo: "k", llm: "c" });
+    await coach.askNow("tray");
+    await coach.answer(views.at(-1)!.id, "later");
+    expect(material.reactions).toEqual([
+      { at: expect.any(String), asked: "task", answer: "later", minutesUntilAnswer: 0 },
+    ]);
+
+    delete settings.coach!.kaneo;
+    own.change([newTask("Taxes")]);
+    await coach.askNow("tray");
+    const line = views.at(-1)!.text;
+    await coach.answer(views.at(-1)!.id, "smaller");
+    const step = views.at(-1)!.text;
+    await coach.answer(views.at(-1)!.id, "smaller");
+    await coach.answer(views.at(-1)!.id, "step-done");
+    await coach.answer(views.at(-1)!.id, "done");
+    expect(material.reactions.slice(1)).toMatchObject([
+      { asked: "task", answer: "smaller", task: "Taxes", line },
+      { asked: "step", answer: "too-much", task: "Taxes", line: step },
+      { asked: "step", answer: "step-done", task: "Taxes" },
+      { asked: "step", answer: "done", task: "Taxes" },
+    ]);
+
+    coach.openTalk();
+    await coach.talk(views.at(-1)!.id, "hi");
+    expect(material.talks).toMatchObject([{ user: "hi", avatar: views.at(-1)!.text }]);
+
+    settings.coach!.remembers = false;
+    await coach.talk(views.at(-1)!.id, "secret");
+    expect(material.talks).toHaveLength(1);
   });
 
   test("says when it could not write the memory down", async () => {

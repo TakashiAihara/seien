@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -32,6 +33,7 @@ import {
   createCoachController,
   defaultIntervalMinutes,
   defaultTogetherMinutes,
+  writerOf,
 } from "./coach-controller";
 import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
@@ -41,7 +43,10 @@ import { pictureOf } from "./screen";
 import { createHistory } from "./history";
 import { createUpdater } from "./updater";
 import { createLook } from "./look";
-import { createMemory } from "./memory";
+import { createGrowth } from "./growth";
+import { createMaterial } from "./material";
+import { createMemory, notesIn } from "./memory";
+import { createMemoryWindowOpener } from "./memory-window";
 import { awayAfterSeconds, createPresence } from "./presence";
 import { loadPage, rendererPreload } from "./pages";
 import { isReachable } from "./placement";
@@ -265,6 +270,7 @@ function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings
     { label: "Talk", click: () => app.emit("seien:talk") },
     { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
     { label: "Tasks…", click: () => app.emit("seien:open-tasks") },
+    { label: "Memory…", click: () => app.emit("seien:open-memory") },
     { label: "Extensions…", click: () => app.emit("seien:open-extensions") },
     { type: "separator" },
     {
@@ -332,7 +338,10 @@ if (!app.requestSingleInstanceLock()) {
     let keys: KeyStore = loadSecrets(secretsFile, safeStorage);
     let bubble: Bubble | undefined;
     let coach: CoachController | undefined;
-    const memory = createMemory(join(app.getPath("userData"), "memory.json"));
+    const memory = createMemory(join(app.getPath("userData"), "memory"), {
+      formerFile: join(app.getPath("userData"), "memory.json"),
+    });
+    const material = createMaterial(join(app.getPath("userData"), "memory-material.json"));
     const tasks = createTaskList(join(app.getPath("userData"), "tasks.json"));
     const extensions = createExtensionStore(
       join(app.getPath("userData"), "extensions.json"),
@@ -396,6 +405,7 @@ if (!app.requestSingleInstanceLock()) {
       secrets: () => keys.secrets,
       persist: () => saveSettings(settingsFile, settings),
       memory,
+      material,
       tasks,
       toolbox,
       permissions: extensions,
@@ -434,7 +444,6 @@ if (!app.requestSingleInstanceLock()) {
           llmModel: coachSettings.llmModel ?? defaultLlmModel,
           instructions: coachSettings.instructions ?? "",
           remembers: coachSettings.remembers !== false,
-          facts: memory.facts(),
           decidesItself: coachSettings.decidesItself === true,
           deciderUrl: coachSettings.decider?.url ?? defaultDeciderUrl,
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
@@ -457,11 +466,6 @@ if (!app.requestSingleInstanceLock()) {
       },
 
       apply(update: ConnectionUpdate): void {
-        if (update.memory.add.length > 0 || update.memory.remove.length > 0) {
-          memory.change(update.memory);
-          log.record("memory-changed", { by: "the user", ...update.memory });
-        }
-
         if (update.forgetHistory) {
           history.clear();
           log.record("history-cleared");
@@ -484,6 +488,11 @@ if (!app.requestSingleInstanceLock()) {
         settings.looksForUpdates = update.looksForUpdates;
         settings.coach = after.coach;
         keys = after.keys;
+
+        if (!update.remembers) {
+          material.clear();
+        }
+
         const {
           snoozes: _snoozes,
           promises: _promises,
@@ -500,6 +509,48 @@ if (!app.requestSingleInstanceLock()) {
             void coach?.askNow("connected");
           }
         }
+      },
+    });
+
+    const remembers = () => settings.coach?.remembers !== false;
+    const growth = createGrowth({
+      memory,
+      material,
+      model: () => writerOf(settings.coach, keys.secrets),
+      remembers,
+      log,
+    });
+    const openMemory = createMemoryWindowOpener({
+      form: () => ({
+        remembers: remembers(),
+        texts: memory.texts(),
+        status: growth.status(),
+        reviewing: growth.reviewing(),
+      }),
+      write(about, text) {
+        const before = notesIn(memory.texts()[about]);
+        memory.write(about, text);
+        const after = notesIn(text);
+        const removed = before.filter((note) => !after.includes(note));
+        const added = after.filter((note) => !before.includes(note));
+
+        if (remembers()) {
+          material.tookOut(removed);
+        }
+
+        log.record("memory-changed", {
+          by: "the user",
+          changes: [{ about, add: added, remove: removed }],
+        });
+      },
+      review: growth.reviewNow,
+      async openFolder() {
+        mkdirSync(memory.directory, { recursive: true });
+        await shell.openPath(memory.directory);
+      },
+      onChange(listener) {
+        memory.onChange(listener);
+        growth.onChange(listener);
       },
     });
 
@@ -579,6 +630,7 @@ if (!app.requestSingleInstanceLock()) {
     appEvents.on("seien:talk", () => coach?.openTalk());
     appEvents.on("seien:open-settings", () => openSettings());
     appEvents.on("seien:open-tasks", () => openTasks());
+    appEvents.on("seien:open-memory", () => openMemory());
     appEvents.on("seien:open-extensions", () => openExtensions());
     appEvents.on("seien:check-updates", () => void updater.check());
     appEvents.on("seien:open-logs", () => {
@@ -591,6 +643,7 @@ if (!app.requestSingleInstanceLock()) {
 
     win.on("closed", () => {
       coach?.stop();
+      growth.stop();
       updater.stop();
       void toolbox.close();
       clearInterval(noticing);
@@ -628,6 +681,7 @@ if (!app.requestSingleInstanceLock()) {
     appEvents.on("seien:open-menu", () => menu.popup({ window: win }));
     createTray(menu);
     coach.start();
+    growth.start();
 
     if (canUpdate()) {
       updater.start();

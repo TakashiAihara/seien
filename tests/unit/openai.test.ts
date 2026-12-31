@@ -73,7 +73,6 @@ test("asks for the line with the instructions first, and drops a model's thinkin
     task,
     locale: "en",
     now: new Date(),
-    facts: [],
   });
 
   expect(line).toBe("Go!");
@@ -87,7 +86,7 @@ test("asks for the line with the instructions first, and drops a model's thinkin
 
 test("sends no key when there is none", async () => {
   const { sent, fetch } = server(says("hello"));
-  await writeReply({ ...talk, fetch, facts: undefined });
+  await writeReply({ ...talk, fetch, notes: undefined });
   expect(sent[0]!.headers).not.toHaveProperty("authorization");
   expect(sent[0]!.body).not.toHaveProperty("tools");
 });
@@ -97,9 +96,13 @@ test("lets the model change the memory with its tools, and answers each call", a
     calls(["remember", '{"fact":"Likes tea"}', "c1"], ["forget", "not json"]),
     says("Noted!"),
   );
-  const answer = await writeReply({ ...talk, fetch, facts: ["Likes coffee"] });
+  const answer = await writeReply({ ...talk, fetch, notes: { user: "- Likes coffee", self: "" } });
 
-  expect(answer).toEqual({ line: "Noted!", memory: { add: ["Likes tea"], remove: [] }, tasks: [] });
+  expect(answer).toMatchObject({
+    line: "Noted!",
+    memory: [{ about: "user", add: ["Likes tea"], remove: [] }],
+    tasks: [],
+  });
   expect(sent[0]!.body.tools).toMatchObject([
     { type: "function", function: { name: "remember", parameters: { type: "object" } } },
     { type: "function", function: { name: "forget" } },
@@ -123,7 +126,7 @@ test("talks without the memory tools when the model cannot call any", async () =
     Response.json({ error: { message: "m does not support tools" } }, { status: 400 }),
     says("Hi!"),
   );
-  const answer = await writeReply({ ...talk, fetch, facts: [] });
+  const answer = await writeReply({ ...talk, fetch, notes: { user: "", self: "" } });
   expect(answer.line).toBe("Hi!");
   expect(sent[1]!.body).not.toHaveProperty("tools");
   expect(JSON.stringify(sent[1]!.body)).not.toContain("Call remember");
@@ -132,7 +135,7 @@ test("talks without the memory tools when the model cannot call any", async () =
 describe("failures", () => {
   const failing = async (answer: object | Response) => {
     try {
-      await writeReply({ ...talk, fetch: server(answer).fetch, facts: undefined });
+      await writeReply({ ...talk, fetch: server(answer).fetch, notes: undefined });
     } catch (error) {
       return failureOf(error).reason;
     }

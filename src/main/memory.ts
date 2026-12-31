@@ -1,29 +1,190 @@
-import { maxFactLength } from "../shared/settings-api";
-import { readJsonFile, writeJsonFile } from "./json-file";
+import { existsSync, mkdirSync, readFileSync, renameSync, watch } from "node:fs";
+import { join } from "node:path";
 
-/** More than this would crowd every request; the oldest facts make room. */
-export const maxFacts = 100;
+import { type Notebook, notebooks, noteLimits } from "../shared/memory-api";
+import { readJsonFile, writeWholeFile } from "./json-file";
 
-/** What seien keeps in mind about the user across restarts: one short sentence per fact. */
-export type Memory = {
-  /** Oldest first. */
-  facts(): readonly string[];
-  /** Removes and adds facts and writes the result to disk; throws, changing nothing, when that fails. */
-  change(change: MemoryChange): void;
+/** The most characters of one note, so that no single one fills the file. */
+export const maxNoteLength = 200;
+
+export const noteFiles: Record<Notebook, string> = { user: "USER.md", self: "SEIEN.md" };
+
+const headings: Record<Notebook, string> = {
+  user: "# About the user",
+  self: "# What seien learned",
 };
 
-export type MemoryChange = { add: readonly string[]; remove: readonly string[] };
+/** The text of each file. */
+export type Notes = Record<Notebook, string>;
 
-/** One line without surrounding space, short enough to keep. */
-export function toFact(text: string): string {
-  return text.replaceAll(/\s+/g, " ").trim().slice(0, maxFactLength);
+/** Notes that take the place of others in one file; either list may be empty. */
+export type NoteChange = {
+  about: Notebook;
+  add: readonly string[];
+  remove: readonly string[];
+  /** What the change rests on, such as the user's own words. */
+  why?: string;
+};
+
+export type NoteAuthor = "talk" | "review" | "user";
+
+/** What seien keeps in mind across restarts: two files the user can read and edit as they like. */
+export type Memory = {
+  /** The files as the model gets them: at most as long as they may be. Never throws. */
+  known(): Notes;
+  /** The whole files, for the user. */
+  texts(): Notes;
+  /** Makes the changes; throws, changing nothing, when a file cannot be read or written. */
+  change(changes: readonly NoteChange[], by: NoteAuthor): void;
+  /** Writes what the user made of a file. */
+  write(about: Notebook, text: string): void;
+  /** Called after every change, also one the user made in an editor. */
+  onChange(listener: () => void): void;
+  directory: string;
+};
+
+/** Directional and invisible characters, which could show a note as something it is not. */
+const hidden = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+
+/** One line without its bullet, short enough to keep. */
+export function toNote(text: string): string {
+  return text
+    .replace(hidden, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[-*+] /, "")
+    .trim()
+    .slice(0, maxNoteLength)
+    .trim();
 }
 
-export function changeFacts(facts: readonly string[], { add, remove }: MemoryChange): string[] {
-  const removed = new Set(remove.map(toFact));
-  const added = add.map(toFact).filter((fact) => fact !== "");
+const noteIn = (line: string) => /^\s*[-*+]\s+(.*\S)\s*$/.exec(line)?.[1];
 
-  return [...new Set([...facts.filter((fact) => !removed.has(fact)), ...added])].slice(-maxFacts);
+/** The notes of a file: its bullets. Headings and paragraphs are the user's own. */
+export function notesIn(text: string): string[] {
+  return text.split("\n").flatMap((line) => noteIn(line) ?? []);
+}
+
+/** Leaves everything but the changed notes as it stands. */
+export function applyChange(text: string, change: NoteChange): string {
+  const removed = new Set(change.remove);
+  const kept = text
+    .replaceAll("\r\n", "\n")
+    .split("\n")
+    .filter((line) => !removed.has(noteIn(line) ?? ""))
+    .join("\n")
+    .trimEnd();
+  const there = new Set(notesIn(kept));
+  const added = [...new Set(change.add)].filter((note) => !there.has(note));
+
+  if (added.length === 0) {
+    return kept === "" ? "" : `${kept}\n`;
+  }
+
+  const start = kept.trim() === "" ? `${headings[change.about]}\n` : kept;
+  // A bullet right after a paragraph would become part of it.
+  const gap = noteIn(start.split("\n").at(-1)!) === undefined && !start.endsWith("\n") ? "\n" : "";
+
+  return `${start}${gap}\n${added.map((note) => `- ${note}`).join("\n")}\n`;
+}
+
+/** Whether a card number could be made of these digits. */
+function isCardNumber(digits: string): boolean {
+  const sum = [...digits]
+    .toReversed()
+    .map((digit, index) => Number(digit) * (index % 2 === 0 ? 1 : 2))
+    .reduce((total, value) => total + (value > 9 ? value - 9 : value), 0);
+
+  return sum % 10 === 0;
+}
+
+const secretForms = [
+  /\b(sk|pk|rk|ghp|gho|ghs|ghu|github_pat|glpat|xox[abprs]|hf|npm)[-_][A-Za-z0-9_-]{12,}/,
+  /\bAKIA[0-9A-Z]{12,}/,
+  /\bAIza[0-9A-Za-z_-]{20,}/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
+  /-----BEGIN [A-Z ]*KEY-----/,
+];
+
+/** Whether the text holds something that looks like a key or a card number. */
+export function looksSecret(text: string): boolean {
+  const longWords = text.match(/[A-Za-z0-9+/_=-]{32,}/g) ?? [];
+  const numbers = text.match(/\d(?:[ -]?\d){12,18}/g) ?? [];
+
+  return (
+    secretForms.some((form) => form.test(text)) ||
+    longWords.some((word) => /\d/.test(word) && /[a-z]/i.test(word)) ||
+    numbers.some((number) => isCardNumber(number.replaceAll(/\D/g, "")))
+  );
+}
+
+/**
+ * Collects changes to the notes and tells for each whether it can be made, so that the model hears of
+ * a full file or a wrong copy while it can still do something about it.
+ */
+export function draftOf(notes: Notes) {
+  const texts = { ...notes };
+  const changes: NoteChange[] = [];
+
+  return {
+    notes: (about: Notebook) => notesIn(texts[about]),
+    changes: () => changes,
+
+    /** Makes a change in the draft; returns what is wrong with it, for the model. */
+    make(change: NoteChange): string | undefined {
+      const { about } = change;
+      const there = notesIn(texts[about]);
+      const add = change.add.map(toNote).filter((note) => note !== "");
+      const remove = change.remove.map((note) => (there.includes(note) ? note : toNote(note)));
+      const missing = remove.find((note) => !there.includes(note));
+
+      if (missing !== undefined) {
+        return `There is no such note: "${missing}". Copy it exactly, without the bullet.`;
+      }
+
+      if (add.some(looksSecret)) {
+        return "This looks like a key or a card number, which must not be kept.";
+      }
+
+      if (add.length > 0 && add.every((note) => there.includes(note)) && remove.length === 0) {
+        return "This is there already.";
+      }
+
+      const next = applyChange(texts[about], { about, add, remove });
+      const over = next.trim().length - noteLimits[about];
+
+      // A change that makes a full file shorter is a step in the right direction.
+      if (over > 0 && next.length >= texts[about].length) {
+        return `There is no room: this would be ${over} characters too long. Put notes that belong together into one shorter note, or remove one that no longer matters, and then try again.`;
+      }
+
+      texts[about] = next;
+      changes.push({
+        about,
+        add,
+        remove,
+        ...(change.why === undefined ? {} : { why: change.why }),
+      });
+
+      return undefined;
+    },
+  };
+}
+
+export type NoteDraft = ReturnType<typeof draftOf>;
+
+/** At most `limit` characters, ending with a whole line. */
+function clip(text: string, limit: number): string {
+  const trimmed = text.trim();
+
+  if (trimmed.length <= limit) {
+    return trimmed;
+  }
+
+  const cut = trimmed.slice(0, limit + 1);
+  const end = cut.lastIndexOf("\n");
+
+  return (end > 0 ? cut.slice(0, end) : cut.slice(0, limit)).trimEnd();
 }
 
 function factsIn(value: unknown): string[] {
@@ -33,19 +194,147 @@ function factsIn(value: unknown): string[] {
     throw new TypeError("The memory file holds no facts");
   }
 
-  return changeFacts([], { add: facts.filter((fact) => typeof fact === "string"), remove: [] });
+  return facts.filter((fact) => typeof fact === "string");
 }
 
-export function createMemory(file: string): Memory {
-  let facts = readJsonFile(file, factsIn, []);
+export function createMemory(directory: string, options: { formerFile?: string } = {}): Memory {
+  const fileOf = (about: Notebook) => join(directory, noteFiles[about]);
+  const listeners: (() => void)[] = [];
+  let lastSeen = "";
+
+  function read(about: Notebook): string {
+    try {
+      return readFileSync(fileOf(about), "utf8").replace(/^\uFEFF/, "");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return "";
+      }
+
+      throw error;
+    }
+  }
+
+  /** What can be read; a file that cannot must not keep the avatar from talking. */
+  function texts(): Notes {
+    const text = (about: Notebook) => {
+      try {
+        return read(about);
+      } catch (error) {
+        console.warn(`Failed to read ${noteFiles[about]}`, error);
+        return "";
+      }
+    };
+
+    return { user: text("user"), self: text("self") };
+  }
+
+  function announce(): void {
+    lastSeen = JSON.stringify(texts());
+
+    for (const listener of listeners) {
+      listener();
+    }
+  }
+
+  /** Brings in what an earlier version kept, and puts its file aside. */
+  function adopt(file: string): void {
+    if (!existsSync(file)) {
+      return;
+    }
+
+    const add = readJsonFile(file, factsIn, [])
+      .map(toNote)
+      .filter((note) => note !== "");
+
+    try {
+      if (add.length > 0) {
+        writeWholeFile(
+          fileOf("user"),
+          applyChange(read("user"), { about: "user", add, remove: [] }),
+        );
+      }
+
+      if (existsSync(file)) {
+        renameSync(file, `${file}.imported`);
+      }
+    } catch (error) {
+      // It stays where it is, and the next start tries again.
+      console.warn("Failed to bring in the earlier memory", error);
+    }
+  }
+
+  if (options.formerFile !== undefined) {
+    adopt(options.formerFile);
+  }
 
   return {
-    facts: () => facts,
+    directory,
+    texts,
 
-    change(change) {
-      const next = changeFacts(facts, change);
-      writeJsonFile(file, { facts: next });
-      facts = next;
+    known() {
+      const { user, self } = texts();
+      const clean = (about: Notebook, text: string) =>
+        clip(text.replace(hidden, "").replace(headings[about], ""), noteLimits[about]);
+
+      return { user: clean("user", user), self: clean("self", self) };
+    },
+
+    change(changes) {
+      const before: Notes = { user: read("user"), self: read("self") };
+      const after = { ...before };
+
+      for (const change of changes) {
+        after[change.about] = applyChange(after[change.about], change);
+      }
+
+      const written: Notebook[] = [];
+
+      try {
+        for (const about of notebooks) {
+          if (after[about] !== before[about]) {
+            writeWholeFile(fileOf(about), after[about]);
+            written.push(about);
+          }
+        }
+      } catch (error) {
+        for (const about of written) {
+          writeWholeFile(fileOf(about), before[about]);
+        }
+
+        throw error;
+      }
+
+      announce();
+    },
+
+    write(about, text) {
+      const clean = text.replaceAll("\r\n", "\n").trimEnd();
+      writeWholeFile(fileOf(about), clean === "" ? "" : `${clean}\n`);
+      announce();
+    },
+
+    onChange(listener) {
+      if (listeners.length === 0) {
+        lastSeen = JSON.stringify(texts());
+
+        try {
+          mkdirSync(directory, { recursive: true });
+          // Editors save in several steps, and seien's own changes show up here as well.
+          let soon: NodeJS.Timeout | undefined;
+          watch(directory, { persistent: false }, () => {
+            clearTimeout(soon);
+            soon = setTimeout(() => {
+              if (JSON.stringify(texts()) !== lastSeen) {
+                announce();
+              }
+            }, 200);
+          }).on("error", (error) => console.warn("Stopped watching the memory", error));
+        } catch (error) {
+          console.warn("Failed to watch the memory", error);
+        }
+      }
+
+      listeners.push(listener);
     },
   };
 }

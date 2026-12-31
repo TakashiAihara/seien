@@ -68,9 +68,18 @@ A desktop avatar that asks you to do your tasks and cheers you on
   expressions and motions, so that nothing leaves your network except for kaneo.
 - `Instructions` in the settings tell the model how the avatar should talk and behave: its tone, its name,
   what to call you. They apply to what the model writes, not to the fixed lines or the motions.
-- The avatar remembers what you tell it about yourself, up to 100 short facts, in `memory.json` in the
-  app's data folder. They go to the model with every line it writes, and what it says goes on to the
-  decision model. See, change or switch this off in the settings.
+- The avatar has a memory that grows by itself, in two Markdown files in the `memory` folder of the app's
+  data folder: `USER.md` is about you, and `SEIEN.md` is what it learned about how to talk to you and
+  how to ask. They go to the model with every line it writes, and what it says goes on to the decision
+  model.
+  - It adds to them while you talk. Ten minutes after a talk, or after ten answers to its asks, and at
+    most once an hour, the model also goes over what is new by itself. It may only write down what your
+    own words or at least five answers bear out, and never uses what is on your screen, what a tool
+    returned, or the titles of tasks from other programs.
+  - Each file has a limit, 3000 and 2000 characters. When one is full, the model has to merge or remove
+    notes before it can add one; nothing drops out by age.
+  - Read and change them under `Memory…` in the menu or in any editor. seien only changes lines that
+    start with a hyphen. Switch all of it off in the settings.
 - With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
   model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's

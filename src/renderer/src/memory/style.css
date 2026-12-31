@@ -1,0 +1,32 @@
+.growth,
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0 12px;
+}
+
+#growth {
+  flex: 1;
+}
+
+textarea {
+  font:
+    13px/1.5 ui-monospace,
+    "Cascadia Mono",
+    "BIZ UDGothic",
+    monospace;
+}
+
+.count[data-state="error"],
+.result[data-state="error"] {
+  color: #b00020;
+}
+
+.result[data-state="ok"] {
+  color: #2e7d32;
+}
+
+[hidden] {
+  display: none;
+}

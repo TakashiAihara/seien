@@ -1,8 +1,4 @@
-import {
-  type ConnectionUpdate,
-  maxFactLength,
-  maxInstructionsLength,
-} from "../shared/settings-api";
+import { type ConnectionUpdate, maxInstructionsLength } from "../shared/settings-api";
 import { endpointProblem } from "./endpoint";
 import { defaultLlmModel, defaultLlmUrl, serverAddress } from "./llm";
 
@@ -57,10 +53,6 @@ export function validateUpdate(update: ConnectionUpdate): string | undefined {
 
   if (update.instructions.trim().length > maxInstructionsLength) {
     return `The instructions can have at most ${maxInstructionsLength} characters.`;
-  }
-
-  if (update.memory.add.some((fact) => fact.trim().length > maxFactLength)) {
-    return `Each thing to remember can have at most ${maxFactLength} characters.`;
   }
 
   if (update.looks && update.looksAt.every((app) => app.trim() === "")) {

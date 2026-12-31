@@ -10,7 +10,6 @@ const valid: ConnectionUpdate = {
   llmModel: "claude-opus-5-5",
   instructions: "",
   remembers: true,
-  memory: { add: [], remove: [] },
   decidesItself: false,
   deciderUrl: "https://api.typesafe.ai/v1/systemone",
   deciderModel: "jev-latest",
@@ -58,10 +57,6 @@ test.each([
   [{ kaneoProjectId: " " }, "Enter the kaneo project ID."],
   [{ deciderUrl: "ftp://x" }, "The decision model address must start with https:// or http://."],
   [{ deciderUrl: "" }, "The decision model address is not a valid URL."],
-  [
-    { memory: { add: ["x".repeat(201)], remove: [] } },
-    "Each thing to remember can have at most 200 characters.",
-  ],
   [{ instructions: "x".repeat(4001) }, "The instructions can have at most 4000 characters."],
   [{ intervalMinutes: 0 }, "The interval must be a whole number of minutes from 1 to 1440."],
   [{ intervalMinutes: 1.5 }, "The interval must be a whole number of minutes from 1 to 1440."],

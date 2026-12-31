@@ -532,58 +532,81 @@ test("looks at the window behind it when the user asks", async ({}, testInfo) =>
   }
 });
 
-test("remembers across a restart, and lets the user edit what it remembers", async ({}, testInfo) => {
-  const claude = await fakeClaude("覚えました！", {
-    told: "覚えて",
-    name: "remember",
-    input: { fact: "コーヒーが好き。" },
-  });
+async function openMemory(app: ElectronApplication): Promise<Page> {
+  await app.evaluate(({ app }) => app.emit("seien:open-memory"));
+  const page = await pageAt(app, "memory");
+  await expect(page.locator("#growth")).not.toBeEmpty();
+
+  return page;
+}
+
+test("keeps its memory in files that grow by themselves and that the user can edit", async ({}, testInfo) => {
+  const claude = await fakeClaude(
+    "覚えました！",
+    // The review comes with everything that was said, so it has to be told first.
+    {
+      told: "takenOutByTheUser",
+      name: "learn",
+      input: { about: "self", note: "短く話す。", quote: "短く話して" },
+    },
+    { told: "Call finish now", name: "finish", input: {} },
+    { told: "覚えて", name: "remember", input: { about: "user", fact: "コーヒーが好き。" } },
+  );
   fakes = [claude];
   const userData = testInfo.outputPath("user-data");
   seed(userData, undefined);
+  // What an earlier version kept.
+  writeFileSync(join(userData, "memory.json"), JSON.stringify({ facts: ["猫が 2 匹いる。"] }));
+  const userFile = join(userData, "memory", "USER.md");
   const first = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
 
   try {
+    expect(readFileSync(userFile, "utf8")).toContain("- 猫が 2 匹いる。");
     const settings = await openSettings(first.app);
     await settings.locator('input[name="llmKey"]').fill(claudeKey);
     await settings.locator('button[type="submit"]').click();
     await expect(settings.locator("#status")).toHaveText("Saved.");
 
-    // The settings stay open while the avatar learns something; saving them must not lose it.
+    const memory = await openMemory(first.app);
+    const about = memory.locator('form[data-about="user"] textarea');
+    await expect(about).toHaveValue("# About the user\n\n- 猫が 2 匹いる。\n");
+
     await first.app.evaluate(({ app }) => app.emit("seien:talk"));
     const bubble = await pageAt(first.app, "bubble");
-    await bubble.getByPlaceholder("話しかける").fill("コーヒーが好きって覚えてね");
+    await bubble
+      .getByPlaceholder("話しかける")
+      .fill("コーヒーが好きって覚えてね。もっと短く話して");
     await bubble.getByRole("button", { name: "送る" }).click();
     await expect(bubble.locator("#text")).toHaveText("覚えました！");
-    await expect(settings.locator('textarea[name="facts"]')).toHaveValue("");
-    await settings.locator('textarea[name="facts"]').fill("朝は苦手。");
-    await settings.locator('button[type="submit"]').click();
-    await expect(settings.locator('textarea[name="facts"]')).toHaveValue(
-      "コーヒーが好き。\n朝は苦手。",
-    );
-    await settings.screenshot({ path: testInfo.outputPath("settings.png"), fullPage: true });
+    await expect(about).toHaveValue(/- コーヒーが好き。\n$/);
+
+    await memory.locator("#review").click();
+    await expect(memory.locator("#status")).toHaveText("seien went over it and made 1 change.");
+    await expect(memory.locator('form[data-about="self"] textarea')).toHaveValue(/- 短く話す。\n$/);
+
+    // An editor of the user's own counts just as well.
+    writeFileSync(userFile, "朝は苦手。\n");
+    await expect(about).toHaveValue("朝は苦手。\n");
+    await about.fill("朝は苦手。\n- 紅茶が好き。");
+    await memory.locator('form[data-about="user"] button').click();
+    await expect(memory.locator('form[data-about="user"] .result')).toHaveText("Saved.");
+    await memory.screenshot({ path: testInfo.outputPath("memory.png"), fullPage: true });
   } finally {
     await quit(first.app);
   }
 
+  expect(readFileSync(userFile, "utf8")).toBe("朝は苦手。\n- 紅茶が好き。\n");
   const second = await start(userData, { ANTHROPIC_BASE_URL: claude.url });
 
   try {
-    const settings = await openSettings(second.app);
-    const facts = settings.locator('textarea[name="facts"]');
-    await expect(facts).toHaveValue("コーヒーが好き。\n朝は苦手。");
-    await facts.fill("朝は苦手。");
-    await settings.locator('button[type="submit"]').click();
-    await expect(settings.locator("#status")).toHaveText("Saved.");
-    await expect(facts).toHaveValue("朝は苦手。");
-
     await second.app.evaluate(({ app }) => app.emit("seien:talk"));
     const bubble = await pageAt(second.app, "bubble");
     await bubble.getByPlaceholder("話しかける").fill("おはよう");
     await bubble.getByRole("button", { name: "送る" }).click();
     await expect(bubble.locator("#text")).toHaveText("覚えました！");
     const { system } = claude.requests.at(-1)!.body as { system: string };
-    expect(system).toContain("朝は苦手。");
+    expect(system).toContain("紅茶が好き。");
+    expect(system).toContain("短く話す。");
     expect(system).not.toContain("コーヒー");
   } finally {
     await quit(second.app);

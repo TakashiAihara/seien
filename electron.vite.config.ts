@@ -12,6 +12,7 @@ export default defineConfig({
           settings: resolve(import.meta.dirname, "src/preload/settings.ts"),
           tasks: resolve(import.meta.dirname, "src/preload/tasks.ts"),
           extensions: resolve(import.meta.dirname, "src/preload/extensions.ts"),
+          memory: resolve(import.meta.dirname, "src/preload/memory.ts"),
         },
         output: {
           format: "cjs",
@@ -29,6 +30,7 @@ export default defineConfig({
           settings: resolve(import.meta.dirname, "src/renderer/settings.html"),
           tasks: resolve(import.meta.dirname, "src/renderer/tasks.html"),
           extensions: resolve(import.meta.dirname, "src/renderer/extensions.html"),
+          memory: resolve(import.meta.dirname, "src/renderer/memory.html"),
         },
       },
     },

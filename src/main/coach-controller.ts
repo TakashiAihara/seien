@@ -33,6 +33,7 @@ import {
   failureOf,
   describeLook,
   type Llm,
+  logName,
   type OtherTools,
   pickMoment,
   pickPerformance,
@@ -44,7 +45,8 @@ import {
   writeStep,
 } from "./llm";
 import type { Look } from "./look";
-import type { Memory, MemoryChange } from "./memory";
+import type { MaterialStore, ReactionAnswer } from "./material";
+import type { Memory, NoteChange, Notes } from "./memory";
 import type { Presence } from "./presence";
 import type { Secrets } from "./secrets";
 import type { CoachSettings, Settings } from "./settings";
@@ -54,6 +56,21 @@ import type { McpTool, Toolbox, ToolResult } from "./mcp";
 import { type CoachTask, combineSources, type TaskSource } from "./tasks";
 import type { UsableSkill } from "./plugin-host";
 import { isToolId, type Reading, type ToolTasks } from "./tool-tasks";
+
+/** The model the user set up to write what the avatar says. */
+export function writerOf(coach: CoachSettings | undefined, secrets: Secrets): Llm | undefined {
+  const apiKey = secrets.llm;
+
+  return apiKey || coach?.llmUrl
+    ? {
+        api: coach?.llmApi,
+        url: coach?.llmUrl,
+        apiKey,
+        model: coach?.llmModel ?? defaultLlmModel,
+        instructions: coach?.instructions,
+      }
+    : undefined;
+}
 
 export const defaultIntervalMinutes = 60;
 export const defaultTogetherMinutes = 25;
@@ -139,6 +156,10 @@ type Question = {
   episode: Episode;
   /** The tiny steps asked for since the task was too much at once. */
   steps: Step[];
+  /** When it was asked, or last asked for a step. */
+  at: number;
+  /** The model saw the user's screen when it wrote the line. */
+  saw: boolean;
 };
 
 /**
@@ -157,6 +178,8 @@ export function createCoachController(options: {
   /** Writes the settings to disk; throws when that fails. */
   persist: () => void;
   memory: Memory;
+  /** What the memory grows from. */
+  material: Pick<MaterialStore, "heard" | "reacted">;
   /** The tasks seien keeps itself. */
   tasks: TaskList;
   /** The tools of other programs, and which of them need no question first. */
@@ -212,29 +235,34 @@ export function createCoachController(options: {
   let timer: NodeJS.Timeout | undefined;
   let firstTimer: NodeJS.Timeout | undefined;
 
+  const remembers = () => options.settings.coach?.remembers !== false;
+
+  /** Notes how the user answered an ask, for the memory to grow from. */
+  function learnFrom(asked: Question, answer: ReactionAnswer): void {
+    if (!remembers()) {
+      return;
+    }
+
+    const step = asked.steps.at(-1);
+    // The user wrote the tasks on seien's own list. Any other may hold someone else's words, and so
+    // may a line that came from looking at the screen.
+    const own = isOwnId(asked.task.id) && !asked.saw;
+    options.material.reacted({
+      at: new Date().toISOString(),
+      asked: step ? "step" : "task",
+      answer,
+      minutesUntilAnswer: Math.max(0, Math.round((Date.now() - asked.at) / 60_000)),
+      ...(own ? { task: asked.task.title, line: step?.text ?? asked.line } : {}),
+    });
+  }
+
   /** What the avatar remembers, or undefined when the user turned that off. */
-  function facts(): readonly string[] | undefined {
-    return options.settings.coach?.remembers === false ? undefined : options.memory.facts();
+  function notes(): Notes | undefined {
+    return remembers() ? options.memory.known() : undefined;
   }
 
   /** The model that writes what the avatar says, or undefined when none is set up. */
-  function llm(): Llm | undefined {
-    const coach = options.settings.coach;
-    const apiKey = options.secrets().llm;
-
-    return apiKey || coach?.llmUrl
-      ? {
-          api: coach?.llmApi,
-          url: coach?.llmUrl,
-          apiKey,
-          model: coach?.llmModel ?? defaultLlmModel,
-          instructions: coach?.instructions,
-        }
-      : undefined;
-  }
-
-  /** The name the log gives to the exchanges with that model. */
-  const logName = (model: Llm) => (model.url === undefined ? "claude" : "own model");
+  const llm = () => writerOf(options.settings.coach, options.secrets());
 
   /** Everywhere the tasks come from: seien's own list, and the programs the user connected. */
   function source(episode: Episode, reading: Reading): TaskSource {
@@ -592,7 +620,7 @@ export function createCoachController(options: {
         line = await writeAsk({
           ...model,
           task,
-          facts: facts() ?? [],
+          notes: notes(),
           locale: options.locale,
           now,
           look: seen,
@@ -611,7 +639,15 @@ export function createCoachController(options: {
       episode.record("default-line", { reason: "no model is set up" });
     }
 
-    question = { task, line, source: tasks, episode, steps: [] };
+    question = {
+      task,
+      line,
+      source: tasks,
+      episode,
+      steps: [],
+      at: Date.now(),
+      saw: seen !== undefined,
+    };
     say(episode, line, answerButtons(), undefined, seen?.app);
     options.history.add("asked");
 
@@ -670,7 +706,15 @@ export function createCoachController(options: {
     const added = options.tasks.open().at(-1)!;
     const task: CoachTask = { ...added, description: null, order: 0 };
     const line = words.planned(title);
-    question = { task, line, source: options.tasks, episode, steps: [] };
+    question = {
+      task,
+      line,
+      source: options.tasks,
+      episode,
+      steps: [],
+      at: Date.now(),
+      saw: false,
+    };
     say(episode, line, answerButtons());
     options.history.add("asked");
 
@@ -903,7 +947,7 @@ export function createCoachController(options: {
           steps,
           locale: options.locale,
           now: new Date(),
-          facts: facts() ?? [],
+          notes: notes(),
           fetch: episode.fetch(logName(model)),
         });
       } catch (error) {
@@ -918,6 +962,7 @@ export function createCoachController(options: {
 
     steps.push({ text: line });
     asked.line = line;
+    asked.at = Date.now();
     say(episode, line, answerButtons());
 
     // The step can repeat what the task's description says.
@@ -925,19 +970,19 @@ export function createCoachController(options: {
   }
 
   /** Changes the memory; false when that could not be written down. */
-  function keep(episode: Episode, change: MemoryChange): boolean {
-    if (change.add.length === 0 && change.remove.length === 0) {
+  function keep(episode: Episode, changes: readonly NoteChange[]): boolean {
+    if (changes.length === 0) {
       return true;
     }
 
     // The user may have turned the memory off while Claude was writing.
-    if (facts() === undefined) {
+    if (!remembers()) {
       return true;
     }
 
     try {
-      options.memory.change(change);
-      episode.record("memory-changed", { by: "the avatar", ...change });
+      options.memory.change(changes, "talk");
+      episode.record("memory-changed", { by: "the avatar", changes });
       return true;
     } catch (error) {
       console.warn("Failed to write the memory", error);
@@ -1155,7 +1200,6 @@ export function createCoachController(options: {
     }
 
     let usedTools = false;
-    const known = facts();
     let answered: Awaited<ReturnType<typeof writeReply>>;
 
     try {
@@ -1168,9 +1212,9 @@ export function createCoachController(options: {
           asking: question?.task,
           said,
           now: new Date(),
-          facts: known,
+          notes: notes(),
         }),
-        facts: known,
+        notes: remembers() ? options.memory.texts() : undefined,
         ownTasks: options.tasks.open().map(({ id }) => id),
         skills: skillsFor(episode),
         toolbox:
@@ -1211,6 +1255,16 @@ export function createCoachController(options: {
 
     const { line, memory, saw } = answered;
     conversation.add(text, line);
+
+    if (remembers()) {
+      const own = saw === undefined && !usedTools;
+      options.material.heard({
+        at: new Date().toISOString(),
+        user: text,
+        ...(own ? { avatar: line } : {}),
+      });
+    }
+
     const kept = [
       line,
       ...(keep(episode, memory) ? [] : [words.memoryFailed]),
@@ -1382,7 +1436,7 @@ export function createCoachController(options: {
           ...model,
           look: seen,
           locale,
-          facts: facts() ?? [],
+          notes: notes(),
           fetch,
         });
 
@@ -1603,6 +1657,11 @@ export function createCoachController(options: {
 
       if (action === "start" || action === "more") {
         const minutes = options.settings.coach?.togetherMinutes ?? defaultTogetherMinutes;
+
+        if (action === "start") {
+          learnFrom(answered, "start");
+        }
+
         answered.episode.record("answered", { answer: action, task: answered.task.title });
         await workTogether(answered, action === "more" ? moreMinutes : minutes);
         return;
@@ -1611,6 +1670,10 @@ export function createCoachController(options: {
       togetherUntil = undefined;
 
       if (action === "smaller" || action === "next-step") {
+        if (action === "smaller") {
+          learnFrom(answered, answered.steps.length > 0 ? "too-much" : "smaller");
+        }
+
         answered.episode.record("answered", { answer: action, task: answered.task.title });
         await exclusively(answered.episode, (stale) => shrink(answered, stale));
         return;
@@ -1621,6 +1684,7 @@ export function createCoachController(options: {
 
         if (step) {
           step.outcome = "done";
+          learnFrom(answered, "step-done");
         }
 
         answered.episode.record("answered", { answer: action, task: answered.task.title });
@@ -1639,6 +1703,7 @@ export function createCoachController(options: {
       }
 
       question = undefined;
+      learnFrom(answered, action);
       answered.episode.record("answered", { answer: action, task: answered.task.title });
       await exclusively(answered.episode, (stale) => record(answered, action, stale));
     },

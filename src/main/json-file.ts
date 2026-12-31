@@ -2,12 +2,12 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname } from "node:path";
 
 /** Writes the whole file or, when that fails, throws and leaves the old one as it was. */
-export function writeJsonFile(file: string, value: unknown): void {
+export function writeWholeFile(file: string, text: string): void {
   const temporary = `${file}.tmp`;
   mkdirSync(dirname(file), { recursive: true });
 
   try {
-    writeFileSync(temporary, JSON.stringify(value));
+    writeFileSync(temporary, text);
     renameSync(temporary, file);
   } catch (error) {
     try {
@@ -18,6 +18,10 @@ export function writeJsonFile(file: string, value: unknown): void {
 
     throw error;
   }
+}
+
+export function writeJsonFile(file: string, value: unknown): void {
+  writeWholeFile(file, JSON.stringify(value));
 }
 
 /** Reads a file that `check` understands. One it does not is set aside, so that nothing is lost. */

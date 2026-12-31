@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/settings/style.css" />
+    <link rel="stylesheet" href="/src/memory/style.css" />
+    <title>seien memory</title>
+  </head>
+  <body>
+    <h1>Memory</h1>
+    <p id="off" class="note" hidden>
+      Remembering is turned off in the settings. Nothing here is used, and nothing is added.
+    </p>
+
+    <section class="growth">
+      <p id="growth" class="note"></p>
+      <button id="review" type="button">Go over it now</button>
+      <button id="folder" type="button">Open folder</button>
+    </section>
+    <p id="status" role="status"></p>
+
+    <form data-about="user">
+      <label>
+        About you <span class="note">USER.md</span>
+        <textarea rows="11" spellcheck="false"></textarea>
+      </label>
+      <p class="row">
+        <button type="submit">Save</button>
+        <span class="count note"></span>
+        <span class="result note" role="status"></span>
+      </p>
+    </form>
+
+    <form data-about="self">
+      <label>
+        What seien learned about its own part <span class="note">SEIEN.md</span>
+        <textarea rows="9" spellcheck="false"></textarea>
+      </label>
+      <p class="row">
+        <button type="submit">Save</button>
+        <span class="count note"></span>
+        <span class="result note" role="status"></span>
+      </p>
+    </form>
+
+    <p class="note">
+      seien adds to this while you talk. Some time after a talk, and after every ten answers to its
+      asks, it also goes over them by itself and keeps what will still help in a month. It only
+      changes lines that start with a hyphen; headings and paragraphs are yours. Both files stay on
+      this computer and go to the model with every line it writes.
+    </p>
+    <script type="module" src="/src/memory/main.ts"></script>
+  </body>
+</html>

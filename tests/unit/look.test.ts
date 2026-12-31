@@ -78,7 +78,7 @@ const task = {
   dueDate: null,
   order: 0,
 };
-const ask = { task, locale: "en" as const, now: new Date(), facts: [] };
+const ask = { task, locale: "en" as const, now: new Date() };
 
 test("asks with the picture, and without it when the model cannot see", async () => {
   const seeing = server(says("Go!"));
@@ -95,7 +95,7 @@ test("asks with the picture, and without it when the model cannot see", async ()
 });
 
 test("stays quiet when the model finds nothing to cheer on", async () => {
-  const cheer = { look, locale: "en" as const, facts: [] };
+  const cheer = { look, locale: "en" as const };
   expect(await writeCheer({ ...server(says("NONE.")).options, ...cheer })).toBeUndefined();
   expect(await writeCheer({ ...server(says("Nice pace!")).options, ...cheer })).toBe("Nice pace!");
 });
@@ -108,7 +108,7 @@ test("puts the picture into words without the user's instructions", async () => 
 });
 
 describe("a conversation about the screen", () => {
-  const talk = { history: [], text: "What do you see?", context: "ctx", facts: undefined };
+  const talk = { history: [], text: "What do you see?", context: "ctx", notes: undefined };
   const wantsToLook = {
     choices: [
       {

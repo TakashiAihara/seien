@@ -21,7 +21,6 @@ const keep: ConnectionUpdate = {
   llmModel: "claude-opus-5-5",
   instructions: "",
   remembers: true,
-  memory: { add: [], remove: [] },
   decidesItself: false,
   deciderUrl: jev,
   deciderModel: "jev-latest",
