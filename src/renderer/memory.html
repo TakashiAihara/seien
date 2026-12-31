@@ -45,6 +45,23 @@
       </p>
     </form>
 
+    <form data-about="days">
+      <label>
+        Days you told seien about, for the diary <span class="note">DAYS.md</span>
+        <textarea rows="6" spellcheck="false"></textarea>
+      </label>
+      <p class="note">
+        Hard days, and what you got through. seien uses them only to find the right tone, and speaks
+        of one only when you do. After 60 days a day is no longer on its mind, and it makes room
+        when the file is full. You can switch this off under Diary in the settings.
+      </p>
+      <p class="row">
+        <button type="submit">Save</button>
+        <span class="count note"></span>
+        <span class="result note" role="status"></span>
+      </p>
+    </form>
+
     <section id="ways" hidden>
       <h2>Ways that work</h2>
       <p class="note">
@@ -78,8 +95,9 @@
     <p class="note">
       seien adds to this while you talk. Some time after a talk, and after every ten answers to its
       asks, it also goes over them by itself and keeps what will still help in a month. It only
-      changes lines that start with a hyphen; headings and paragraphs are yours. Both files stay on
-      this computer and go to the model with every line it writes.
+      changes lines that start with a hyphen; headings and paragraphs are yours. The files stay on
+      this computer. The first two go to the model with every line it writes, the third when you
+      talk, when you ask for a smaller step, and otherwise at most once a day.
     </p>
     <script type="module" src="/src/memory/main.ts"></script>
   </body>

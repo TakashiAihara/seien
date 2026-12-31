@@ -17,7 +17,8 @@ export type CoachEvent =
   | "step-done"
   | "together"
   | "check-in"
-  | "diary";
+  | "diary"
+  | "care";
 
 const priorityRank: Record<CoachTask["priority"], number> = {
   urgent: 0,
@@ -119,6 +120,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   "check-in": { emotion: "relaxed", gesture: "wave" },
   "step-done": { emotion: "happy", gesture: "cheer" },
   diary: { emotion: "relaxed", gesture: "nod" },
+  care: { emotion: "relaxed", gesture: "none" },
 };
 
 const words = {
@@ -200,7 +202,14 @@ const words = {
       failed:
         "更新できませんでした。いまの版のまま使えます。くわしい理由は、トレイの「Open log folder」のログにあります。",
     },
+    care: {
+      alone:
+        "話してくれて、ありがとうございます。とても心配しています。いま、ひとりですか？近くの人か、下の番号の人に、そのまま話してみてください。",
+      // From the list of the Ministry of Health: mhlw.go.jp/mamorouyokokoro/soudan/tel
+      help: "今すぐ危ないときは 119 へ。\n24 時間、無料で話せます。\n0120-279-338 よりそいホットライン\n0120-061-338 #いのちSOS",
+    },
     diary: {
+      goOn: "次へ",
       offer: "今日もおつかれさまでした。今日のこと、いっしょにまとめませんか？",
       begin: "まとめる",
       skip: "今日はいいです",
@@ -324,7 +333,13 @@ const words = {
       failed:
         "The update didn't work, so this version stays. The log has the reason: Open log folder in the tray menu.",
     },
+    care: {
+      alone:
+        "Thank you for telling me. I'm really worried about you. Are you alone right now? Please tell someone near you, or one of the people below, just how you feel.",
+      help: "If you are in danger right now, call your local emergency number.\nfindahelpline.com lists free lines in your country.",
+    },
     diary: {
+      goOn: "Go on",
       offer: "Good work today. Shall we look back at the day together?",
       begin: "Let's do it",
       skip: "Not today",

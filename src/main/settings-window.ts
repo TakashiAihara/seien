@@ -43,6 +43,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.diary === "boolean" &&
     typeof v.diaryAt === "string" &&
     typeof v.diaryFolder === "string" &&
+    typeof v.learnsFromDiary === "boolean" &&
     typeof v.forgetHistory === "boolean" &&
     typeof keys === "object" &&
     keys !== null &&

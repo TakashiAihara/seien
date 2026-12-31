@@ -25,7 +25,8 @@ import {
   defaultDeciderUrl,
   judgeMoment,
 } from "./decider";
-import { type Deeds, defaultDiaryAt, type Diary, diaryDay, isPast } from "./diary";
+import { soundsUnsafe } from "./care";
+import { type Deeds, defaultDiaryAt, type Diary, diaryDay, isPast, nextDayStart } from "./diary";
 import { createDiaryTalk } from "./diary-talk";
 import type { Foreground } from "./foreground";
 import { type History, summarize } from "./history";
@@ -244,6 +245,8 @@ export function createCoachController(options: {
   let reactions = 0;
   let lastAskAt = 0;
   let lastCheerAt = 0;
+  /** The day a line by seien itself last came with the days from the diary. */
+  let thoughtOfDaysOn: string | undefined;
   /** The user is working on the open question's task, and the avatar keeps quiet until then. */
   let togetherUntil: number | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -259,6 +262,16 @@ export function createCoachController(options: {
     tasks: options.tasks,
     model: () => llm(),
     notes: () => notes(),
+    learn(said) {
+      if (!learnsFromDiary() || resting()) {
+        return;
+      }
+
+      for (const entry of said.filter(({ user }) => !soundsUnsafe(user))) {
+        options.talks.add(entry);
+        options.material.heard(entry);
+      }
+    },
     exclusively: (episode, work) => exclusively(episode, work),
     think: () => think(),
     hide: () => options.bubble().hide(),
@@ -311,10 +324,40 @@ export function createCoachController(options: {
     });
   }
 
+  const learnsFromDiary = () => remembers() && options.settings.coach?.learnsFromDiary !== false;
+
   /** What the avatar remembers, or undefined when the user turned that off. */
   function notes(): Notes | undefined {
-    return remembers() ? options.memory.known() : undefined;
+    return remembers() ? withoutDiary(options.memory.known()) : undefined;
   }
+
+  /** Leaves out the days the user told of for the diary, unless they may be used. */
+  const withoutDiary = (known: Notes): Notes =>
+    learnsFromDiary() ? known : { ...known, days: "" };
+
+  /**
+   * The same for a line that seien says by itself. It gets those days for one line a day at most, so
+   * that they do not color everything it says.
+   */
+  function notesForLine(): Notes | undefined {
+    const known = notes();
+    const today = diaryDay(new Date());
+
+    if (!known || known.days === "") {
+      return known;
+    }
+
+    if (thoughtOfDaysOn === today) {
+      return { ...known, days: "" };
+    }
+
+    thoughtOfDaysOn = today;
+
+    return known;
+  }
+
+  /** Whether seien leaves the user alone until the next day, after they told it of danger. */
+  const resting = () => Date.parse(options.settings.coach?.quietUntil ?? "") > Date.now();
 
   /** The model that writes what the avatar says, or undefined when none is set up. */
   const llm = () => writerOf(options.settings.coach, options.secrets());
@@ -423,6 +466,12 @@ export function createCoachController(options: {
         episode.record("performed", performance);
       }
     };
+
+    // No model should have a chance to celebrate here, and none needs to know.
+    if (event === "care") {
+      perform(defaultPerformance.care);
+      return;
+    }
 
     if (options.settings.coach?.decidesItself) {
       const model = llm();
@@ -696,7 +745,7 @@ export function createCoachController(options: {
         line = await writeAsk({
           ...model,
           task,
-          notes: notes(),
+          notes: notesForLine(),
           locale: options.locale,
           now,
           look: seen,
@@ -1275,6 +1324,7 @@ export function createCoachController(options: {
     model: Llm,
     text: string,
     said: string | undefined,
+    worried: boolean,
     stale: () => boolean,
   ): Promise<Reaction | undefined> {
     think();
@@ -1314,7 +1364,8 @@ export function createCoachController(options: {
           now: new Date(),
           notes: notes(),
         }),
-        notes: remembers() ? options.memory.texts() : undefined,
+        notes: remembers() ? withoutDiary(options.memory.texts()) : undefined,
+        worried,
         ownTasks: options.tasks.open().map(({ id }) => id),
         skills: skillsFor(episode),
         talks:
@@ -1347,6 +1398,10 @@ export function createCoachController(options: {
         return undefined;
       }
 
+      if (worried) {
+        return careFor(episode, words.care.alone);
+      }
+
       const failure = failureOf(error);
       const why =
         failure.reason === "limit"
@@ -1362,10 +1417,17 @@ export function createCoachController(options: {
       return undefined;
     }
 
-    const { line, memory, saw } = answered;
+    const { memory, saw } = answered;
+    // A model that missed what this is about could say anything here, even something cheerful.
+    const line = worried && !answered.worried ? words.care.alone : answered.line;
     conversation.add(text, line);
 
-    if (remembers()) {
+    if (worried || answered.worried) {
+      return careFor(episode, line);
+    }
+
+    // On a day like that, nothing of the talks is kept.
+    if (remembers() && !resting()) {
       const at = new Date().toISOString();
       const own = saw === undefined && !usedTools;
       options.material.heard({ at, user: text, ...(own ? { avatar: line } : {}) });
@@ -1385,6 +1447,27 @@ export function createCoachController(options: {
     const about = saw === undefined ? (usedTools ? words.told : line) : words.saw(saw);
 
     return { event: "talk", task: undefined, line: about };
+  }
+
+  /**
+   * Shows the user whom they can reach right now, and leaves them alone with tasks until the next
+   * day. Nothing they said is remembered.
+   */
+  function careFor(episode: Episode, line: string): Reaction {
+    question?.episode.record("withdrawn", { reason: "the user may be in danger" });
+    question = undefined;
+    togetherUntil = undefined;
+    (options.settings.coach ??= {}).quietUntil = nextDayStart(new Date()).toISOString();
+    saveQuietly();
+    const text = `${line}\n\n${words.care.help}`;
+
+    if (llm()) {
+      sayAndListen(episode, text);
+    } else {
+      say(episode, text, closeOnly());
+    }
+
+    return { event: "care", task: undefined, line: "" };
   }
 
   /** Whether seien may speak up at all: the user is there, and the bubble is not in use. */
@@ -1436,6 +1519,11 @@ export function createCoachController(options: {
     diary.expire(new Date());
     // Read every time, because it also learns from it when the user came back.
     const present = options.presence();
+
+    if (resting()) {
+      return;
+    }
+
     const model = judgeOf();
     const minutes = options.settings.coach?.intervalMinutes ?? defaultIntervalMinutes;
     const sinceLastAsk = Date.now() - lastAskAt;
@@ -1582,7 +1670,7 @@ export function createCoachController(options: {
           ...model,
           look: seen,
           locale,
-          notes: notes(),
+          notes: notesForLine(),
           fetch,
         });
 
@@ -1735,7 +1823,8 @@ export function createCoachController(options: {
 
     async announce(text, { button, manual = false }) {
       if (!manual) {
-        const quiet = togetherUntil !== undefined || judging || !free(options.presence());
+        const quiet =
+          resting() || togetherUntil !== undefined || judging || !free(options.presence());
 
         if (quiet || covered(await options.foreground()) || !free(options.presence())) {
           return false;
@@ -1906,18 +1995,26 @@ export function createCoachController(options: {
     },
 
     async talk(answeredView, text) {
-      if (diary.started()) {
-        if (answeredView === viewId && !busy) {
-          await diary.heard(text);
-        }
-
+      if (answeredView !== viewId || busy) {
         return;
       }
 
-      const model = llm();
       const planned = answeredView === planView;
+      let worried = soundsUnsafe(text);
 
-      if (answeredView !== viewId || busy || !(model || planned)) {
+      if (diary.started()) {
+        worried ||= await diary.heard(text);
+
+        if (!worried) {
+          return;
+        }
+
+        diary.giveWay();
+      }
+
+      const model = llm();
+
+      if (!(model || planned || worried)) {
         return;
       }
 
@@ -1925,7 +2022,11 @@ export function createCoachController(options: {
       episode.record("heard", { text });
       const said = planned ? words.plan : undefined;
       await exclusively(episode, async (stale) =>
-        model ? reply(episode, model, text, said, stale) : writeDown(episode, text),
+        model
+          ? reply(episode, model, text, said, worried, stale)
+          : worried
+            ? careFor(episode, words.care.alone)
+            : writeDown(episode, text),
       );
     },
 
@@ -1947,7 +2048,7 @@ export function createCoachController(options: {
     start() {
       firstTimer = setTimeout(() => {
         // The user may have asked from the tray or connected kaneo in the meantime.
-        if (lastAskAt === 0 && !options.bubbleVisible() && !options.presence().away) {
+        if (lastAskAt === 0 && !resting() && !options.bubbleVisible() && !options.presence().away) {
           void askNow("timer");
         }
       }, firstAskDelayMs);

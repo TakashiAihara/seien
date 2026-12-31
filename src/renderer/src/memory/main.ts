@@ -90,6 +90,7 @@ const causes: Record<JournalRow["by"], string> = {
 const files: Record<JournalRow["about"], string> = {
   user: "About you",
   self: "About its own part",
+  days: "From your diary",
   ways: "A way that works",
 };
 

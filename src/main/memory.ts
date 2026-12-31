@@ -8,12 +8,32 @@ import { readJsonFile, writeWholeFile } from "./json-file";
 /** The most characters of one note, so that no single one fills the file. */
 export const maxNoteLength = 200;
 
-export const noteFiles: Record<Notebook, string> = { user: "USER.md", self: "SEIEN.md" };
+export const noteFiles: Record<Notebook, string> = {
+  user: "USER.md",
+  self: "SEIEN.md",
+  days: "DAYS.md",
+};
 
 const headings: Record<Notebook, string> = {
   user: "# About the user",
   self: "# What seien learned",
+  days: "# Days you told seien about",
 };
+
+/** After this, a day is no longer on seien's mind. It stays in the file. */
+const daysOnMind = 60;
+
+/** The day a note begins with, such as "2027-01-31". */
+export const dayOf = (note: string) => /^(\d{4}-\d{2}-\d{2})\b/.exec(note)?.[1];
+
+/** Whether the note is about a day that is long past. */
+export function isLongPast(note: string, now: Date): boolean {
+  const day = dayOf(note);
+
+  return (
+    day !== undefined && now.getTime() - Date.parse(`${day}T12:00:00`) > daysOnMind * 86_400_000
+  );
+}
 
 /** The text of each file. */
 export type Notes = Record<Notebook, string>;
@@ -32,7 +52,7 @@ export type NoteAuthor = JournalEntry["by"];
 /** What seien keeps in mind across restarts: two files the user can read and edit as they like. */
 export type Memory = {
   /** The files as the model gets them: at most as long as they may be. Never throws. */
-  known(): Notes;
+  known(now?: Date): Notes;
   /** The whole files, for the user. */
   texts(): Notes;
   /** Makes the changes; throws, changing nothing, when a file cannot be read or written. */
@@ -262,8 +282,11 @@ export function createMemory(
       }
     };
 
-    return { user: text("user"), self: text("self") };
+    return { user: text("user"), self: text("self"), days: text("days") };
   }
+
+  /** All files; throws when one cannot be read. */
+  const readAll = (): Notes => ({ user: read("user"), self: read("self"), days: read("days") });
 
   /** The files as seien last wrote or saw them, to notice what the user does in an editor. */
   let last = texts();
@@ -291,7 +314,7 @@ export function createMemory(
 
   /** Makes a change of the user's, or says why it cannot be made. */
   function make(change: NoteChange): NoteChange {
-    const draft = draftOf({ user: read("user"), self: read("self") });
+    const draft = draftOf(readAll());
     const problem = draft.make(change);
 
     if (problem !== undefined) {
@@ -340,16 +363,20 @@ export function createMemory(
     directory,
     texts,
 
-    known() {
-      const { user, self } = texts();
+    known(now = new Date()) {
+      const { user, self, days } = texts();
+      const onMind = days
+        .split("\n")
+        .filter((line) => !isLongPast(noteIn(line) ?? "", now))
+        .join("\n");
       const clean = (about: Notebook, text: string) =>
         clip(text.replace(hidden, "").replace(headings[about], ""), noteLimits[about]);
 
-      return { user: clean("user", user), self: clean("self", self) };
+      return { user: clean("user", user), self: clean("self", self), days: clean("days", onMind) };
     },
 
     change(changes, by) {
-      const before: Notes = { user: read("user"), self: read("self") };
+      const before = readAll();
       const after = { ...before };
 
       for (const change of changes) {

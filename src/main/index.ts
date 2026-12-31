@@ -507,6 +507,7 @@ if (!app.requestSingleInstanceLock()) {
           diary: coachSettings.diary !== false,
           diaryAt: coachSettings.diaryAt ?? defaultDiaryAt,
           diaryFolder: coachSettings.diaryFolder ?? "",
+          learnsFromDiary: coachSettings.learnsFromDiary !== false,
           seenApps: [...seenApps],
           saved: {
             kaneo: keyState(keys, "kaneo"),
@@ -543,6 +544,8 @@ if (!app.requestSingleInstanceLock()) {
 
         if (!update.remembers) {
           material.clear();
+        } else if (!update.learnsFromDiary) {
+          material.forgetDiary();
         }
 
         const {
@@ -551,6 +554,7 @@ if (!app.requestSingleInstanceLock()) {
           plannedOn: _plannedOn,
           diaryOn: _diaryOn,
           startSmall: _startSmall,
+          quietUntil: _quietUntil,
           ...connections
         } = after.coach;
         log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });

@@ -79,9 +79,16 @@ A desktop avatar that asks you to do your tasks and cheers you on
   - Each day is one Markdown file, in the `diary` folder of the app's data folder or a folder you choose, such
     as an Obsidian vault. A file that is there already is kept, and the diary goes below. Diaries are never
     deleted.
-  - What you say goes to the model that writes for the avatar, but never into its memory or its record of
-    talks. Like everything else, it is in the activity log. You can change the time or switch the offer off
-    in the settings.
+  - It remembers days that were hard and things you got through, each with its date, in `DAYS.md` next to
+    the memory. It uses them to find the right tone and speaks of one only when you do. Asks and cheers by
+    itself get them at most once a day, and after 60 days a day is no longer on its mind. Tell it that
+    something is behind you, or change the notes under `Memory…`. It can also look up what you said for a
+    diary you kept. Switch this off in the settings. What you say goes to the model that writes for the
+    avatar either way.
+- When you speak of wanting to die or of hurting yourself, seien leaves the diary and the tasks, says that it
+  is worried, and shows whom you can reach right now. This works without a model too. It remembers nothing of
+  it and does not ask for tasks until the next day. The activity log still holds what was said. seien is no
+  replacement for people who can help.
 - The avatar has a memory that grows by itself, in two Markdown files in the `memory` folder of the app's
   data folder: `USER.md` is about you, and `SEIEN.md` is what it learned about how to talk to you and
   how to ask. They go to the model with every line it writes, and what it says goes on to the decision

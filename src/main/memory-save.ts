@@ -19,7 +19,11 @@ export function journalRows(
   texts: Notes,
   wayText: (file: string) => string | undefined = () => undefined,
 ): JournalRow[] {
-  const there = { user: new Set(notesIn(texts.user)), self: new Set(notesIn(texts.self)) };
+  const there = {
+    user: new Set(notesIn(texts.user)),
+    self: new Set(notesIn(texts.self)),
+    days: new Set(notesIn(texts.days)),
+  };
 
   return entries.toReversed().map(({ added, removed, file, before, after, ...entry }) => {
     if (entry.about === "ways") {

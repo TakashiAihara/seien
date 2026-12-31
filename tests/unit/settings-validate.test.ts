@@ -24,6 +24,7 @@ const valid: ConnectionUpdate = {
   diary: true,
   diaryAt: "21:00",
   diaryFolder: "",
+  learnsFromDiary: true,
   forgetHistory: false,
   keys: { kaneo: "", llm: null, decider: "" },
 };

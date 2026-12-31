@@ -36,6 +36,8 @@ export type ConnectionForm = {
   diary: boolean;
   diaryAt: string;
   diaryFolder: string;
+  /** Whether seien remembers what the user says for it. */
+  learnsFromDiary: boolean;
   /** Apps that were in front since seien started, to pick from. */
   seenApps: string[];
   /** Which keys are already saved, and which of those the system cannot decrypt right now. */
@@ -77,6 +79,8 @@ export type ConnectionUpdate = {
   diary: boolean;
   diaryAt: string;
   diaryFolder: string;
+  /** Whether seien remembers what the user says for it. */
+  learnsFromDiary: boolean;
   /** Forget when the user was asked and how they answered. */
   forgetHistory: boolean;
   keys: { kaneo: string | null; llm: string | null; decider: string | null };

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import type { Notebook } from "../shared/memory-api";
+import { type Notebook, notebooks } from "../shared/memory-api";
 import { writeWholeFile } from "./json-file";
 
 /** One change to the memory: when, by whom, and what it rested on. */
@@ -45,7 +45,7 @@ function entryIn(line: string): JournalEntry[] {
     return typeof entry?.id === "string" &&
       typeof entry.at === "string" &&
       !Number.isNaN(Date.parse(entry.at)) &&
-      (["user", "self", "ways"] as unknown[]).includes(entry.about) &&
+      ([...notebooks, "ways"] as unknown[]).includes(entry.about) &&
       isTexts(entry.added) &&
       isTexts(entry.removed)
       ? [entry as JournalEntry]

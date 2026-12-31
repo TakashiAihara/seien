@@ -138,6 +138,12 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     coach.diary = false;
   }
 
+  if (update.learnsFromDiary) {
+    delete coach.learnsFromDiary;
+  } else {
+    coach.learnsFromDiary = false;
+  }
+
   if (update.diaryAt === defaultDiaryAt) {
     delete coach.diaryAt;
   } else {

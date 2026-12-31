@@ -85,7 +85,7 @@ describe("a way", () => {
     const { ways, journal, directory, removed } = setup();
     ways.learn(taxes);
     ways.learn({ ...taxes, body: "Better." });
-    const rows = () => journalRows(journal.entries(), { user: "", self: "" }, ways.text);
+    const rows = () => journalRows(journal.entries(), { user: "", self: "", days: "" }, ways.text);
     expect(rows().map(({ undoable, changed }) => [undoable, changed])).toEqual([
       [true, true],
       [false, false],
@@ -140,7 +140,7 @@ describe("a review", () => {
   const input = { name: "Taxes", description: "Paperwork", text: "Envelope first." };
 
   test("writes a way only with the user's words or steps they did", async () => {
-    const { toolbox, ways } = reviewTools({ user: "", self: "" }, material);
+    const { toolbox, ways } = reviewTools({ user: "", self: "", days: "" }, material);
     const failed = async (more: object) =>
       (await toolbox.use("write_way", { ...input, ...more })).failed;
     expect(await failed({})).toBe(true);
@@ -164,7 +164,7 @@ describe("a review", () => {
   test("reads a way before it writes it anew, and leaves the user's alone", async () => {
     const { ways } = setup();
     ways.learn(taxes);
-    const { toolbox } = reviewTools({ user: "", self: "" }, material, [
+    const { toolbox } = reviewTools({ user: "", self: "", days: "" }, material, [
       ...waysToReview(ways),
       { name: "Mine", description: "d", text: "t", byTheUser: true },
     ]);

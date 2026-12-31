@@ -12,7 +12,13 @@ export type Talks = {
   /** Never throws: the talk goes on even when it cannot be written down. */
   add(entry: TalkEntry): void;
   /** What fits best, with what was said right before and after it, oldest first. */
-  search(query: TalkQuery): { at: string; user: string; you?: string }[];
+  search(query: TalkQuery): {
+    at: string;
+    user: string;
+    you?: string;
+    /** What the avatar had asked, when it was said for the diary. */
+    forDiaryAsked?: string;
+  }[];
   summary(): { count: number; since?: string };
   clear(): void;
 };
@@ -121,12 +127,13 @@ export function createTalks(directory: string): Talks {
       return [...found]
         .sort((a, b) => a - b)
         .map((index) => {
-          const { at, user, avatar } = entries[index]!;
+          const { at, user, avatar, diary, asked } = entries[index]!;
 
           return {
             at: localTime(new Date(at)).slice(0, 16),
             user: clip(user),
             ...(avatar === undefined ? {} : { you: clip(avatar) }),
+            ...(diary === undefined ? {} : { forDiaryAsked: clip(asked ?? "") }),
           };
         });
     },

@@ -108,6 +108,8 @@ describe("what the model writes", () => {
     );
     expect(change).toEqual({
       reply: "Nice.",
+      stay: false,
+      worried: false,
       done: [{ text: "ジムに行った" }],
       undone: [{ text: "請求書", task: "own-1" }],
       words: [],

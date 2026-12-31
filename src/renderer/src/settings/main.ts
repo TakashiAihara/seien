@@ -66,6 +66,7 @@ function render(current: ConnectionForm): void {
   field("diary").checked = current.diary;
   field("diaryAt").value = current.diaryAt;
   field("diaryFolder").value = current.diaryFolder;
+  field("learnsFromDiary").checked = current.learnsFromDiary;
   seenApps.textContent =
     current.seenApps.length > 0 ? `Used since seien started: ${current.seenApps.join(", ")}` : "";
   field("forgetHistory").checked = false;
@@ -123,6 +124,7 @@ form.addEventListener("submit", (event) => {
       diary: field("diary").checked,
       diaryAt: field("diaryAt").value,
       diaryFolder: field("diaryFolder").value,
+      learnsFromDiary: field("learnsFromDiary").checked,
       forgetHistory: field("forgetHistory").checked,
       keys: {
         kaneo: keyUpdate("kaneo"),

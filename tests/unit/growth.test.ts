@@ -82,7 +82,7 @@ describe("what a review may write", () => {
     takenOut: ["猫が好き。"],
   };
   const tools = (user = "", self = "") => {
-    const { toolbox, changes } = reviewTools({ user, self }, material);
+    const { toolbox, changes } = reviewTools({ user, self, days: "" }, material);
     return { use: async (name: string, input: object) => await toolbox.use(name, input), changes };
   };
 
@@ -130,6 +130,66 @@ describe("what a review may write", () => {
     expect(changes()[0]!.why).toBe("6 answers: later, smaller");
   });
 
+  describe("about single days", () => {
+    const told = {
+      at: talk("").at,
+      user: "発表で頭が真っ白になった。悔しい",
+      diary: "2026-12-30",
+      asked: "ほかにもありますか？",
+    };
+    const days = (file = "", takenOut: string[] = []) => {
+      const { toolbox, changes } = reviewTools(
+        { user: "", self: "", days: file },
+        { ...material, talks: [...material.talks, told], takenOut },
+        [],
+        new Date("2027-01-01T12:00:00"),
+      );
+      return { use: async (input: object) => await toolbox.use("learn", input), changes };
+    };
+    const note = { about: "days", note: "発表がうまくいかず悔しかった。", quote: "悔しい" };
+    const dated = "2026-12-30: 発表がうまくいかず悔しかった。";
+
+    test("puts the day of the diary in front, whatever the model wrote", async () => {
+      const { use, changes } = days();
+      const wrong = { ...note, note: `2020-01-01: ${note.note}`, quote: "頭が真っ白" };
+      expect(await use(wrong)).toMatchObject({ failed: false });
+      expect(changes()).toEqual([{ about: "days", add: [dated], remove: [], why: "頭が真っ白" }]);
+    });
+
+    test("needs words said for the diary, and never what must not be kept", async () => {
+      const { use } = days("", [dated]);
+      expect(await use(note)).toMatchObject({ failed: true });
+      expect(await use({ ...note, quote: "頭が真っ白" })).toMatchObject({ failed: true });
+      expect(await use({ ...note, quote: "毎週 火曜は在宅" })).toMatchObject({ failed: true });
+      expect(
+        await use({ ...note, note: "死にたいと言っていた。", quote: "頭が真っ白" }),
+      ).toMatchObject({ failed: true });
+    });
+
+    test("lets days that are long past make room", async () => {
+      const old = Array.from(
+        { length: 12 },
+        (_, index) => `- 2026-0${(index % 9) + 1}-10: ${"あ".repeat(150)}${index}`,
+      );
+      const { use, changes } = days(`${old.join("\n")}\n- 2026-12-29: 最近のこと。\n`);
+      expect(await use({ ...note, quote: "頭が真っ白" })).toMatchObject({ failed: false });
+      expect(changes()[0]!.remove).toHaveLength(12);
+    });
+
+    test("shows the model which words were for the diary", () => {
+      const prompt = reviewPrompt(
+        { user: "", self: "", days: "" },
+        { ...material, talks: [told] },
+        at(0),
+      );
+      expect(JSON.parse(prompt).talks[0]).toMatchObject({
+        diary: "2026-12-30",
+        youAsked: "ほかにもありますか？",
+      });
+      expect(JSON.parse(prompt).talks[0].you).toBeUndefined();
+    });
+  });
+
   test("merges only into something shorter, and drops only with a quote", async () => {
     const { use, changes } = tools("- likes tea\n- likes coffee\n");
     const old = { about: "user", notes: ["likes tea", "likes coffee"] };
@@ -153,7 +213,11 @@ describe("what a review may write", () => {
 
   test("tells the model where an answer was left out", () => {
     const { avatar: _avatar, ...unseen } = talk("what is on my screen?");
-    const prompt = reviewPrompt({ user: "", self: "" }, { ...material, talks: [unseen] }, at(0));
+    const prompt = reviewPrompt(
+      { user: "", self: "", days: "" },
+      { ...material, talks: [unseen] },
+      at(0),
+    );
     expect(prompt).toContain("left out");
   });
 });

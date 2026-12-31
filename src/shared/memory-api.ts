@@ -1,9 +1,14 @@
-/** What the avatar knows about the user, and what it learned about its own part. */
-export const notebooks = ["user", "self"] as const;
+/** What the avatar knows about the user, what it learned about its own part, and the days the user
+ * told it about for the diary. */
+export const notebooks = ["user", "self", "days"] as const;
 export type Notebook = (typeof notebooks)[number];
 
 /** The most characters of each file. All of it goes to the model with every line the avatar writes. */
-export const noteLimits: Record<Notebook, number> = { user: 3000, self: 2000 };
+export const noteLimits: Record<Notebook, number> = {
+  user: 3000,
+  self: 2000,
+  days: 2000,
+};
 
 /** One change to the memory, for the user to look over. */
 export type JournalRow = {

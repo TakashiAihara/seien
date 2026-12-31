@@ -63,7 +63,7 @@ test("tells keys and card numbers from ordinary words", () => {
 
 describe("draftOf", () => {
   test("says what is wrong with a change, and leaves it out", () => {
-    const draft = draftOf({ user: "- a\n", self: "" });
+    const draft = draftOf({ user: "- a\n", self: "", days: "" });
     expect(draft.make({ about: "user", add: [], remove: ["b"] })).toContain("no such note");
     expect(draft.make(adding("a"))).toContain("already");
     expect(draft.make(adding(`sk-ant-${"a1".repeat(10)}`))).toContain("must not");
@@ -72,7 +72,7 @@ describe("draftOf", () => {
 
   test("keeps a full file from growing until something makes room", () => {
     const long = Array.from({ length: 16 }, (_, i) => `- ${String(i).padEnd(185, "x")}`);
-    const draft = draftOf({ user: `${long.join("\n")}\n`, self: "" });
+    const draft = draftOf({ user: `${long.join("\n")}\n`, self: "", days: "" });
     expect(draft.make(adding("y".repeat(100)))).toContain("no room");
     const [first, second] = draft.notes("user");
     expect(draft.make({ about: "user", add: ["both"], remove: [first!, second!] })).toBeUndefined();
@@ -80,16 +80,30 @@ describe("draftOf", () => {
   });
 
   test("lets a file that is too long already get shorter", () => {
-    const draft = draftOf({ user: `- a\n- ${"b".repeat(4000)}\n`, self: "" });
+    const draft = draftOf({ user: `- a\n- ${"b".repeat(4000)}\n`, self: "", days: "" });
     expect(draft.make({ about: "user", add: [], remove: ["a"] })).toBeUndefined();
   });
 });
 
 describe("createMemory", () => {
+  test("has a day on its mind for 60 days, and keeps it in the file", () => {
+    const memory = createMemory(folder());
+    const text = "- 2026-10-01: old\n- 2026-12-01: recent\n- no day\n";
+    memory.write("days", text);
+    expect(memory.known(new Date("2026-12-31T12:00:00")).days).toBe(
+      "- 2026-12-01: recent\n- no day",
+    );
+    expect(memory.texts().days).toBe(text);
+  });
+
   test("finds the notes again after a restart, in files the user can read", () => {
     const directory = folder();
     createMemory(directory).change([adding("コーヒーが好き")], "talk");
-    expect(createMemory(directory).known()).toEqual({ user: "- コーヒーが好き", self: "" });
+    expect(createMemory(directory).known()).toEqual({
+      user: "- コーヒーが好き",
+      self: "",
+      days: "",
+    });
     expect(readFileSync(join(directory, "USER.md"), "utf8")).toBe(
       "# About the user\n\n- コーヒーが好き\n",
     );

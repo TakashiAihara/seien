@@ -6,6 +6,10 @@ export type TalkEntry = {
   user: string;
   /** Absent when the answer came from the user's screen or another program. */
   avatar?: string;
+  /** The day of the diary it was said for. */
+  diary?: string;
+  /** What the avatar had asked, for the diary. */
+  asked?: string;
 };
 
 export const reactionAnswers = [
@@ -87,6 +91,8 @@ export type MaterialStore = {
   clear(): void;
   /** Lets go of what the user said, and keeps how they answered. */
   forgetTalks(): void;
+  /** Lets go of what the user said for the diary. */
+  forgetDiary(): void;
 };
 
 export function createMaterial(file: string): MaterialStore {
@@ -154,6 +160,8 @@ export function createMaterial(file: string): MaterialStore {
     },
 
     clear: () => save(empty),
+    forgetDiary: () =>
+      save({ ...state, talks: state.talks.filter(({ diary }) => diary === undefined) }),
     forgetTalks: () => save({ ...state, talks: [] }),
   };
 }

@@ -13,6 +13,7 @@ import {
   sectionsOf,
 } from "./diary";
 import { changeDiary, type DiaryChange, toLine, writeDiary } from "./diary-writer";
+import type { TalkEntry } from "./material";
 import { type Llm, logName } from "./llm";
 import type { Notes } from "./memory";
 import { isOwnId, type TaskList, toTitle } from "./task-list";
@@ -40,6 +41,8 @@ type Evening = {
   answered: boolean;
   /** An answer that has not found its place yet. */
   pending?: string;
+  /** What the user said, for the memory once the diary is kept. */
+  said: (TalkEntry & { diary: string })[];
   lastAt: number;
 };
 
@@ -73,6 +76,8 @@ export type DiaryHost = {
   putOff(id: string, until: Date, how: { first: boolean; small: boolean }): void;
   /** Opens the file in the user's editor. */
   open(file: string): void;
+  /** Remembers what the user said, if they want that. */
+  learn(said: readonly (TalkEntry & { diary: string })[]): void;
 };
 
 export type DiaryTalk = {
@@ -84,9 +89,12 @@ export type DiaryTalk = {
   /** Whether the user took up the offer. */
   started(): boolean;
   answer(action: BubbleAction): Promise<void>;
-  heard(text: string): Promise<void>;
+  /** True when the user may be in danger. Then the diary has ended, and the talk has to go on. */
+  heard(text: string): Promise<boolean>;
   /** Ends the talk and keeps what the user said so far. */
   end(reason: string): void;
+  /** Ends it because the user may be in danger: nothing of their last words or the talk is remembered. */
+  giveWay(): void;
   /** Ends a talk that the user left alone. */
   expire(now: Date): void;
 };
@@ -269,6 +277,17 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
     return choices.slice(0, mostChoices);
   }
 
+  /** Stays with what the user just said. The next question waits until they want to go on. */
+  function stayWith(now: Evening, line: string): Reaction {
+    now.question = line;
+    now.lastAt = Date.now();
+    host.ask(now.episode, line, [button("diary-next", words.goOn), close], {
+      placeholder: words.field,
+    });
+
+    return reaction(words.askDone);
+  }
+
   /** Goes on to the next question that is still open. */
   function goOn(now: Evening, lead = ""): Reaction {
     const { part, draft, settled } = now;
@@ -413,6 +432,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
     }
 
     evening = undefined;
+    host.learn(now.said);
     let line = draft.first ? words.kept(draft.first.text) : words.keptOnly;
 
     try {
@@ -443,6 +463,8 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
 
     if (now.pending !== undefined) {
       putDown(now, now.pending);
+      const { day, question, pending } = now;
+      now.said.push({ at: new Date().toISOString(), diary: day, asked: question, user: pending });
     }
 
     if (!now.answered || isEmpty(now.draft)) {
@@ -453,6 +475,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
     // The tasks stay as they are: the user has not looked over what the diary says about them.
     try {
       write(now);
+      host.learn(now.said);
       now.episode.record("diary-left", { reason, kept: true });
     } catch (error) {
       console.warn("Failed to write the diary", error);
@@ -481,6 +504,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
         part: "done",
         question: "",
         settled: new Set(),
+        said: [],
         choices: [],
         answered: false,
         lastAt: Date.now(),
@@ -494,6 +518,15 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
     active: () => evening !== undefined || offered !== undefined,
     started: () => evening !== undefined,
     end,
+
+    giveWay() {
+      if (evening) {
+        delete evening.pending;
+        evening.said = [];
+        end("the user may be in danger");
+      }
+    },
+
     start: () => start(diaryDay(new Date())),
 
     offer() {
@@ -555,6 +588,10 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
       now.answered = true;
       await host.exclusively(episode, async () => {
         if (part === "review") {
+          if (action === "diary-next") {
+            return askFor(now, "review");
+          }
+
           return action === "diary-keep" || action === "diary-edit"
             ? keep(now, action === "diary-edit")
             : undefined;
@@ -583,10 +620,11 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
       const now = evening;
 
       if (!now) {
-        return;
+        return false;
       }
 
-      const { episode, part } = now;
+      const { episode, part, question: asked } = now;
+      let worried = false;
       const model = host.model();
       episode.record("heard", { text, part });
       now.answered = true;
@@ -622,7 +660,20 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
           }
         }
 
+        if (change?.worried) {
+          worried = true;
+
+          return undefined;
+        }
+
         delete now.pending;
+        now.said.push({
+          at: new Date().toISOString(),
+          diary: now.day,
+          asked,
+          user: text,
+          ...(change ? { avatar: change.reply } : {}),
+        });
 
         // What the model made up is not in the diary, but what the user said has to be.
         if (change && !(change.invented && holdsNothing(change))) {
@@ -633,8 +684,10 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
 
         now.lastAt = Date.now();
 
-        return goOn(now, change?.reply);
+        return change?.stay ? stayWith(now, change.reply) : goOn(now, change?.reply);
       });
+
+      return worried;
     },
   };
 }

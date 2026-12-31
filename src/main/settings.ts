@@ -40,6 +40,10 @@ export type CoachSettings = {
   diaryAt?: string;
   /** The folder of the diary; one of seien's own when absent. */
   diaryFolder?: string;
+  /** False when what the user says for the diary should not be remembered; it is by default. */
+  learnsFromDiary?: boolean;
+  /** Until then (ISO 8601) seien does not ask for tasks by itself, because the user needs rest. */
+  quietUntil?: string;
   /** The last day whose diary it offered to write. */
   diaryOn?: string;
   /** Ids of tasks to begin with a tiny step the next time they come up. */
@@ -153,6 +157,14 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (nonEmptyString(source.diaryFolder)) {
     coach.diaryFolder = source.diaryFolder;
+  }
+
+  if (source.learnsFromDiary === false) {
+    coach.learnsFromDiary = false;
+  }
+
+  if (nonEmptyString(source.quietUntil) && !Number.isNaN(Date.parse(source.quietUntil))) {
+    coach.quietUntil = source.quietUntil;
   }
 
   if (nonEmptyString(source.diaryOn)) {

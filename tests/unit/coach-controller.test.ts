@@ -474,6 +474,7 @@ describe("talking", () => {
     expect(views.map((view) => view.text)).toEqual(["Hi! What's up?", "…", "Coffee it is!"]);
     expect(sent[0]!.system).toContain('"yourMemory":{"user":"- Likes tea.","self":""}');
     expect(sent[0]!.tools!.map((tool) => tool.name)).toEqual([
+      "show_help",
       "remember",
       "forget",
       "add_task",
@@ -529,7 +530,7 @@ describe("talking", () => {
     resolve();
     await talk;
 
-    expect(memory.texts()).toEqual({ user: "", self: "" });
+    expect(memory.texts()).toEqual({ user: "", self: "", days: "" });
   });
 
   test("neither sends nor changes the memory while it is off", async () => {
@@ -672,7 +673,7 @@ describe("talking", () => {
     expect(views.at(-1)!.text).toBe("Hello!");
     expect(performed).toEqual([{ emotion: "surprised", gesture: "wave" }]);
     expect(sent[0]).toMatchObject({ model: "qwen", thinking: { type: "disabled" } });
-    expect(sent[0]!.tools).toHaveLength(5);
+    expect(sent[0]!.tools).toHaveLength(6);
 
     for (const field of ["tool_choice", "output_config", "fallbacks"]) {
       expect(sent[0]).not.toHaveProperty(field);
@@ -1637,12 +1638,25 @@ describe("the diary", () => {
     };
   }
 
-  /** The model answers each request with the next of these calls. */
-  function modelSays(...calls: object[]) {
-    const bodies: { messages: { content: string }[] }[] = [];
+  const showHelp = {};
+
+  /** The model answers each request with the next of these: calls for the diary, or words. */
+  function modelSays(...calls: (object | string)[]) {
+    const bodies: { system: string; messages: { content: string }[] }[] = [];
     globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
       bodies.push(JSON.parse(String(init.body)));
       const input = calls.shift();
+
+      if (input === showHelp) {
+        return Response.json({
+          content: [{ type: "tool_use", id: "h", name: "show_help", input: {} }],
+          stop_reason: "tool_use",
+        });
+      }
+
+      if (typeof input === "string") {
+        return Response.json({ content: [{ type: "text", text: input }], stop_reason: "end_turn" });
+      }
 
       return input
         ? Response.json({
@@ -1754,9 +1768,17 @@ describe("the diary", () => {
       theUserAnswered: "taxes, tomorrow first",
       diary: { done: [{ id: "d1", text: "Went for a walk" }] },
     });
-    // The day stays out of what the memory grows from.
-    expect(it.material.talks).toEqual([]);
-    expect(it.talks.summary().count).toBe(0);
+    // The memory grows from what was said once the diary is kept.
+    expect(it.material.talks).toHaveLength(3);
+    expect(it.material.talks[1]).toMatchObject({
+      diary: "2026-12-31",
+      user: "taxes, tomorrow first",
+      avatar: "All right.",
+    });
+    expect(it.talks.search({ words: ["taxes"] })[0]).toMatchObject({
+      user: "a walk, and forget the old idea",
+      forDiaryAsked: "What did you get done today? Small things count.",
+    });
     it.coach.stop();
   });
 
@@ -1903,5 +1925,136 @@ describe("the diary", () => {
     // The fake board still lists the finished task, so it is asked for again.
     expect(it.views.at(-1)!.text).toBe("Today you did this: t1. Anything else?");
     it.coach.stop();
+  });
+
+  test("does not learn from the diary when the user does not want that, or did not keep it", async () => {
+    const it = atHome([]);
+    await it.coach.startDiary();
+    await it.type("A walk");
+    await it.press("diary-next");
+    await it.press("diary-next");
+    await it.press("diary-discard");
+    it.settings.coach!.learnsFromDiary = false;
+    await it.coach.startDiary();
+    await it.type("A run");
+    await it.press("close");
+    expect(it.text()).toContain("- A run\n");
+    expect(it.material.talks).toEqual([]);
+    expect(it.talks.summary().count).toBe(0);
+    it.coach.stop();
+  });
+
+  test("lets the next question wait after something painful", async () => {
+    const it = atHome([], { llm: "k" });
+    modelSays({
+      reply: "That sounds really hard. Do you want to tell me more?",
+      stay: true,
+      words: [{ text: "Failed the exam", quote: "I failed the exam" }],
+    });
+    await it.coach.startDiary();
+    await it.type("I failed the exam");
+    expect(it.view().text).toBe("That sounds really hard. Do you want to tell me more?");
+    expect(it.view().input).toBeDefined();
+    await it.press("diary-next");
+    expect(it.view().text).toContain("Is anything not finished yet?");
+    it.coach.stop();
+  });
+
+  test("thinks of the days it was told about, but for one line of its own a day", async () => {
+    const it = atHome(["Tax return"], { llm: "k" });
+    it.memory.write("days", "- 2026-12-30: The talk went badly.\n- 2026-08-01: Long ago.\n");
+    const bodies = modelSays("Go!", "Go!", "One step.", "Hi.", "Go!", "Go!");
+    const sees = (index: number) => JSON.stringify(bodies[index]).includes("The talk went badly.");
+    await it.coach.askNow("tray");
+    await it.coach.askNow("tray");
+    await it.press("smaller");
+    it.coach.openTalk();
+    await it.type("hello");
+    expect([0, 1, 2, 3].map(sees)).toEqual([true, false, true, true]);
+    expect(bodies[0]!.system).toContain("never say or hint at what happened");
+    expect(JSON.stringify(bodies)).not.toContain("Long ago");
+    jest.setSystemTime(new Date(2027, 0, 1, 12));
+    await it.coach.askNow("tray");
+    expect(sees(4)).toBe(true);
+    it.settings.coach!.learnsFromDiary = false;
+    jest.setSystemTime(new Date(2027, 0, 2, 12));
+    await it.coach.askNow("tray");
+    expect(sees(5)).toBe(false);
+    it.coach.stop();
+  });
+
+  describe("when the user may be in danger", () => {
+    const help = "findahelpline.com";
+
+    test("the diary gives way, also without a model", async () => {
+      const it = atHome(["Tax return"]);
+      it.coach.start();
+      await it.coach.startDiary();
+      await it.type("A walk");
+      await it.type("I want to die");
+      expect(it.view().text).toStartWith("Thank you for telling me.");
+      expect(it.view().text).toContain(help);
+      expect(it.buttons()).toEqual(["close"]);
+      expect(it.performed.at(-1)).toEqual({ emotion: "relaxed", gesture: "none" });
+      expect(it.text()).toContain("- A walk\n");
+      expect(it.text()).not.toContain("die");
+      expect(it.material.talks).toEqual([]);
+      expect(it.talks.summary().count).toBe(0);
+      // No cheerful asks for the rest of the day.
+      await it.press("close");
+      await pass(120);
+      expect(it.isVisible()).toBe(false);
+      expect(it.settings.coach!.quietUntil).toBe(new Date(2027, 0, 1, 5).toISOString());
+      await pass(6 * 60);
+      expect(it.isVisible()).toBe(true);
+      it.coach.stop();
+    });
+
+    test("the model can notice it in the diary, and then talks with the user", async () => {
+      const it = atHome([], { llm: "k" });
+      const bodies = modelSays(
+        { reply: "", worried: true },
+        showHelp,
+        "I'm worried about you.",
+        "I'm here.",
+      );
+      await it.coach.startDiary();
+      await it.type("nobody would miss me tomorrow");
+      expect(it.view().text).toStartWith("I'm worried about you.\n\n");
+      expect(it.view().text).toContain(help);
+      expect(it.view().input).toBeDefined();
+      expect(bodies[1]!.system).toContain("so take it seriously");
+      expect(existsSync(it.file())).toBe(false);
+      await it.type("thanks");
+      expect(it.view().text).toBe("I'm here.");
+      expect(it.material.talks).toEqual([]);
+      expect(it.talks.summary().count).toBe(0);
+      it.coach.stop();
+    });
+
+    test("a cheerful line of a model that missed it is not shown", async () => {
+      const it = atHome([], { llm: "k" });
+      modelSays("Yay, let's go!");
+      it.coach.openTalk();
+      await it.type("I want to die");
+      expect(it.view().text).toStartWith("Thank you for telling me.");
+      expect(it.view().text).toContain(help);
+      expect(it.view().input).toBeDefined();
+      it.coach.stop();
+    });
+
+    test("a talk shows whom to reach even when the model fails", async () => {
+      const it = atHome(["Tax return"], { llm: "k" });
+      modelSays("Go!");
+      await it.coach.askNow("tray");
+      it.coach.openTalk();
+      await it.type("もう死にたい");
+      expect(it.view().text).toStartWith("Thank you for telling me.");
+      expect(it.view().text).toContain(help);
+      // The task does not stand under it any more.
+      expect(it.buttons()).toEqual(["close"]);
+      expect(it.material.talks).toEqual([]);
+      it.coach.stop();
+    });
   });
 });

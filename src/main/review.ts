@@ -3,7 +3,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { maxWayLength, type Notebook, notebooks, noteLimits } from "../shared/memory-api";
 import { type Llm, type OtherTools, workWithTools } from "./llm";
 import { goodAnswers, type Material } from "./material";
-import { draftOf, type NoteChange, type Notes, toNote } from "./memory";
+import { soundsUnsafe } from "./care";
+import { draftOf, isLongPast, type NoteChange, type Notes, toNote } from "./memory";
 import type { NewWay, Ways } from "./ways";
 
 /** How many steps the user did it takes to write down how a kind of work gets done. */
@@ -13,15 +14,18 @@ const patternFrom = 5;
 
 const system = `You are seien, a small avatar that lives on the user's desktop, asks them to do their tasks one at a time, and cheers them on. The user is not here right now. You go over what happened since the last time and decide what is worth keeping in your memory. Nobody reads what you write here, except for the notes.
 
-You have two files of short notes. All of both goes to you with every line you say later.
+You have three files of short notes, which go to you when you speak to the user later.
 - "user" is about the user: their name, their work, what they like, habits, goals, people and things in their life.
 - "self" is about your own part: how they want you to talk, and which ways of asking work with them and which do not.
+- "days" is about single days, from the diary you write with them in the evening. Only entries of "talks" with "diary" can lead to it.
 
 Keep something only when it will still help in a month and is not there already. Most times there is nothing new; then call finish right away. Never guess at reasons, moods, health, or character, and do not note that something happened once. Never keep passwords, keys, card numbers, or what the user said about other people in confidence.
 
 Every new note needs evidence. For something the user said, copy their exact words from "talks" into "quote"; what you said yourself is no evidence. For which ways of asking work, name the ids of at least ${patternFrom} "answers" that all point the same way; look at the others too, and note it only when they do not say otherwise. Such a note belongs in "self". "done", "start" and "step-done" mean that the ask worked; "later", "smaller" and "too-much" mean that it did not.
 
-When a new note changes an old one, name the old one in "replaces". When a file is nearly full, first use merge to put notes that belong together into one shorter note without losing what matters. Use drop only when the user's words show that a note no longer holds. Never bring back what is in "takenOutByTheUser".
+For "days", keep at most two notes from one diary, and none from an ordinary day: something that was hard for them, or something they got through or are proud of. You will use it to be gentle with them, and to remind them of what they managed before. Say what happened, close to their words, and how it was for them only if they said so. Do not write what kind of person they are or what state they are in, and leave out the names and secrets of others. The day is put in front by itself. When they tell you later that something hard turned out well, write that and name the old note in "replaces". Never note, in any file, that they want to die or to hurt themselves.
+
+When a new note changes an old one, name the old one in "replaces". When a file is nearly full, first use merge to put notes of "user" or "self" that belong together into one shorter note without losing what matters. Use drop only when the user's words show that a note no longer holds. Never bring back what is in "takenOutByTheUser".
 
 You also keep "ways": short instructions to yourself for asking this user through one kind of work that comes up again, such as which small steps got them going, in which order, and what was too much at once. Write one only when the user said how they do such work, or when at least ${stepsFrom} "step-done" answers show it; a single task that will not come back needs none. Keep it general enough for the next task of that kind, without names or numbers of this one. Look at the list of ways first, and make an existing one better instead of adding one beside it: read it with read_way, and then write it anew under the same name. Those marked "byTheUser" stay as they are.
 
@@ -130,17 +134,20 @@ const finish: Anthropic.Beta.BetaTool = {
 
 const plain = (text: string) => text.normalize("NFKC").replaceAll(/\s+/g, "").toLowerCase();
 
-/** Whether the user really said this, as far as spaces and letter forms go. */
-export function wasSaid(words: string, material: Material): boolean {
+/** Where the user really said this, as far as spaces and letter forms go. */
+const whereSaid = (words: string, material: Material) => {
   const said = plain(words);
 
-  return material.talks.some(({ user }) => {
+  return material.talks.filter(({ user }) => {
     const all = plain(user);
 
     // A word or two would be found in almost anything.
     return all === said || (said.length >= 4 && all.includes(said));
   });
-}
+};
+
+export const wasSaid = (words: string, material: Material): boolean =>
+  whereSaid(words, material).length > 0;
 
 const answersOf = (ids: readonly string[], material: Material) =>
   [...new Set(ids)].map((id) => material.reactions[Number(/^a(\d+)$/.exec(id)?.[1]) - 1]);
@@ -177,7 +184,12 @@ export const waysToReview = (ways: Pick<Ways, "all">): WayToReview[] =>
   }));
 
 /** The tools of a review. They change a draft, and only what the evidence bears out. */
-export function reviewTools(notes: Notes, material: Material, ways: readonly WayToReview[] = []) {
+export function reviewTools(
+  notes: Notes,
+  material: Material,
+  ways: readonly WayToReview[] = [],
+  now: Date = new Date(),
+) {
   const draft = draftOf(notes);
   const written: NewWay[] = [];
   const read = new Set<string>();
@@ -246,7 +258,7 @@ export function reviewTools(notes: Notes, material: Material, ways: readonly Way
     const file = notebooks.find((notebook) => notebook === input.about);
 
     if (!file) {
-      return 'Say which file it is about: "user" or "self".';
+      return 'Say which file it is about: "user", "self" or "days".';
     }
 
     const words = typeof input.quote === "string" ? input.quote.trim() : "";
@@ -254,6 +266,10 @@ export function reviewTools(notes: Notes, material: Material, ways: readonly Way
 
     if (words !== "" && !quoted) {
       return "The user did not say this. Copy their exact words from one entry of talks.";
+    }
+
+    if (name === "merge" && file === "days") {
+      return "Each note there is about one day, so leave them apart.";
     }
 
     if (name === "merge") {
@@ -280,6 +296,14 @@ export function reviewTools(notes: Notes, material: Material, ways: readonly Way
       return "There was no note in the call.";
     }
 
+    if (soundsUnsafe(note) || soundsUnsafe(words)) {
+      return "This must not be kept.";
+    }
+
+    if (file === "days") {
+      return addDay(note, words, texts(input.replaces));
+    }
+
     if (tookOut(note)) {
       return "The user took this out themselves.";
     }
@@ -290,6 +314,33 @@ export function reviewTools(notes: Notes, material: Material, ways: readonly Way
     return why === undefined
       ? `There is no evidence for this. Quote the user's words or, for a note in "self", name at least ${patternFrom} answers that all point the same way.`
       : draft.make({ about: file, add: [note], remove: texts(input.replaces), why });
+  }
+
+  /** Notes what a day was like. The day comes from the diary, never from the model. */
+  function addDay(note: string, words: string, replaces: string[]): string | undefined {
+    const day = whereSaid(words, material).find(({ diary }) => diary !== undefined)?.diary;
+
+    if (words === "" || day === undefined) {
+      return 'Quote what the user said for the diary, from an entry with "diary".';
+    }
+
+    const dated = toNote(`${day}: ${toNote(note).replace(/^\d{4}-\d{2}-\d{2}:?\s*/, "")}`);
+
+    if (tookOut(dated)) {
+      return "The user took this out themselves.";
+    }
+
+    const add = { about: "days" as const, add: [dated], why: words };
+    const problem = draft.make({ ...add, remove: replaces });
+
+    if (problem === undefined) {
+      return undefined;
+    }
+
+    // Days that are long past make room. The diary itself still tells of them.
+    const past = draft.notes("days").filter((old) => isLongPast(old, now));
+
+    return past.length > 0 ? draft.make({ ...add, remove: [...replaces, ...past] }) : problem;
   }
 
   return {
@@ -344,11 +395,14 @@ export function reviewPrompt(
 
   return JSON.stringify({
     now: time(now.toISOString()),
-    files: { user: file("user"), self: file("self") },
-    talks: material.talks.map(({ at, user, avatar }) => ({
+    files: { user: file("user"), self: file("self"), days: file("days") },
+    talks: material.talks.map(({ at, user, avatar, diary, asked }) => ({
       at: time(at),
+      ...(diary === undefined ? {} : { diary, youAsked: asked }),
       user,
-      you: avatar ?? "(left out, because it came from the screen or another program)",
+      ...(avatar === undefined && diary !== undefined
+        ? {}
+        : { you: avatar ?? "(left out, because it came from the screen or another program)" }),
     })),
     answers: material.reactions.map(({ at, ...reaction }, index) => ({
       id: `a${index + 1}`,
@@ -369,7 +423,7 @@ export async function reviewMemory(options: {
   now: Date;
 }): Promise<{ changes: readonly NoteChange[]; ways: readonly NewWay[] }> {
   const { model, notes, material, ways, now } = options;
-  const { toolbox, changes, ways: written } = reviewTools(notes, material, ways);
+  const { toolbox, changes, ways: written } = reviewTools(notes, material, ways, now);
   // How the user wants the avatar to talk has no say in what is true.
   const { instructions: _instructions, ...plainModel } = model;
   await workWithTools({

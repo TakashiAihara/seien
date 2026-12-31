@@ -1038,6 +1038,12 @@ test("writes the day's diary with the user, in the folder they chose", async ({}
   const claude = await fakeClaude(
     "はい！",
     {
+      told: '"takenOutByTheUser"',
+      name: "learn",
+      input: { about: "days", note: "眠い一日だった。", quote: "眠かった。" },
+    },
+    { told: "Call finish now", name: "finish", input: {} },
+    {
       told: '"theUserAnswered":"散歩もした',
       name: "write_diary",
       input: {
@@ -1102,7 +1108,7 @@ test("writes the day's diary with the user, in the folder they chose", async ({}
     await bubble.getByPlaceholder("話す").fill("散歩もした");
     await press("送る");
     await expect(line).toContainText("散歩、気持ちよさそうですね。\nまだ終わっていない");
-    await bubble.getByPlaceholder("話す").fill("確定申告がまだ。眠かった");
+    await bubble.getByPlaceholder("話す").fill("確定申告がまだ。眠かった。");
     await press("送る");
     await expect(line).toContainText("「確定申告の準備」は、どうしましょう？");
     await bubble.screenshot({ path: testInfo.outputPath("diary-fate.png") });
@@ -1141,6 +1147,29 @@ test("writes the day's diary with the user, in the folder they chose", async ({}
 `);
     const saved = JSON.parse(readFileSync(join(userData, "settings.json"), "utf8"));
     expect(Object.keys(saved.coach.promises)).toEqual(["own-tax"]);
+
+    // What was said for the diary is remembered with its day.
+    const memory = await openMemory(app);
+    const days = memory.locator('form[data-about="days"] textarea');
+    await memory.locator("#review").click();
+    await expect(memory.locator("#status")).toHaveText("seien went over it and made 1 change.");
+    await expect(days).toHaveValue(
+      `# Days you told seien about\n\n- ${name!.slice(0, 10)}: 眠い一日だった。\n`,
+    );
+    await expect(memory.locator("#journal")).toContainText("From your diary");
+    await memory.screenshot({ path: testInfo.outputPath("diary-memory.png"), fullPage: true });
+    await memory.getByRole("button", { name: "Forget" }).click();
+    await expect(days).not.toHaveValue(/眠い一日/);
+
+    // Something else matters more than all of that.
+    await app.evaluate(({ app }) => app.emit("seien:talk"));
+    await bubble.getByPlaceholder("話しかける").fill("もう消えてしまいたい");
+    await press("送る");
+    // The model answers with a cheerful line, which has no place here.
+    await expect(line).toContainText("とても心配しています。");
+    await expect(line).toContainText("0120-279-338 よりそいホットライン");
+    await bubble.waitForTimeout(3_000);
+    await bubble.screenshot({ path: testInfo.outputPath("care.png") });
   } finally {
     await quit(app);
   }

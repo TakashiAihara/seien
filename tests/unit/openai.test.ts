@@ -96,7 +96,11 @@ test("lets the model change the memory with its tools, and answers each call", a
     calls(["remember", '{"fact":"Likes tea"}', "c1"], ["forget", "not json"]),
     says("Noted!"),
   );
-  const answer = await writeReply({ ...talk, fetch, notes: { user: "- Likes coffee", self: "" } });
+  const answer = await writeReply({
+    ...talk,
+    fetch,
+    notes: { user: "- Likes coffee", self: "", days: "" },
+  });
 
   expect(answer).toMatchObject({
     line: "Noted!",
@@ -104,6 +108,7 @@ test("lets the model change the memory with its tools, and answers each call", a
     tasks: [],
   });
   expect(sent[0]!.body.tools).toMatchObject([
+    { type: "function", function: { name: "show_help" } },
     { type: "function", function: { name: "remember", parameters: { type: "object" } } },
     { type: "function", function: { name: "forget" } },
   ]);
@@ -126,7 +131,7 @@ test("talks without the memory tools when the model cannot call any", async () =
     Response.json({ error: { message: "m does not support tools" } }, { status: 400 }),
     says("Hi!"),
   );
-  const answer = await writeReply({ ...talk, fetch, notes: { user: "", self: "" } });
+  const answer = await writeReply({ ...talk, fetch, notes: { user: "", self: "", days: "" } });
   expect(answer.line).toBe("Hi!");
   expect(sent[1]!.body).not.toHaveProperty("tools");
   expect(JSON.stringify(sent[1]!.body)).not.toContain("Call remember");
