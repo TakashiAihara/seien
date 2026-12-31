@@ -14,6 +14,7 @@ export const bubbleActions = [
   "in-an-hour",
   "today",
   "in-the-morning",
+  "update",
   "close",
 ] as const;
 export type BubbleAction = (typeof bubbleActions)[number];

@@ -38,6 +38,7 @@ import { defaultLlmModel, defaultLlmUrl } from "./llm";
 import { createForegroundReader } from "./foreground";
 import { pictureOf } from "./screen";
 import { createHistory } from "./history";
+import { createUpdater } from "./updater";
 import { createLook } from "./look";
 import { createMemory } from "./memory";
 import { awayAfterSeconds, createPresence } from "./presence";
@@ -247,6 +248,9 @@ async function chooseAvatar(
 }
 
 /** The menu of the tray icon and of a right click on the avatar. */
+/** Only the copy that the installer put on Windows can replace itself. */
+const canUpdate = () => app.isPackaged && process.platform === "win32";
+
 function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings): Menu {
   return Menu.buildFromTemplate([
     { label: "Talk", click: () => app.emit("seien:talk") },
@@ -273,6 +277,9 @@ function createMenu(win: BrowserWindow, settingsFile: string, settings: Settings
     },
     { label: "Settings…", click: () => app.emit("seien:open-settings") },
     { label: "Open log folder", click: () => app.emit("seien:open-logs") },
+    ...(canUpdate()
+      ? [{ label: "Check for updates…", click: () => app.emit("seien:check-updates") }]
+      : []),
     { type: "separator" },
     { label: "Quit", click: () => app.quit() },
   ]);
@@ -379,6 +386,15 @@ if (!app.requestSingleInstanceLock()) {
       locale: localeOf(app.getLocale()),
     });
 
+    const updater = createUpdater({
+      running: { version: app.getVersion(), electron: process.versions.electron },
+      directory: join(app.getPath("userData"), "update"),
+      locale: localeOf(app.getLocale()),
+      log,
+      announce: coach.announce,
+      enabled: () => settings.looksForUpdates !== false,
+    });
+
     const openSettings = createSettingsWindowOpener({
       form(): ConnectionForm {
         const coachSettings = settings.coach ?? {};
@@ -397,6 +413,7 @@ if (!app.requestSingleInstanceLock()) {
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,
           togetherMinutes: coachSettings.togetherMinutes ?? defaultTogetherMinutes,
+          looksForUpdates: settings.looksForUpdates !== false,
           judges: coachSettings.judges !== false,
           sharesApp: coachSettings.sharesApp === true,
           looks: coachSettings.looks === true,
@@ -430,12 +447,14 @@ if (!app.requestSingleInstanceLock()) {
         saveSecrets(secretsFile, after.keys, safeStorage);
 
         try {
-          saveSettings(settingsFile, { ...settings, coach: after.coach });
+          const { looksForUpdates } = update;
+          saveSettings(settingsFile, { ...settings, looksForUpdates, coach: after.coach });
         } catch (error) {
           saveSecrets(secretsFile, before.keys, safeStorage);
           throw error;
         }
 
+        settings.looksForUpdates = update.looksForUpdates;
         settings.coach = after.coach;
         keys = after.keys;
         const { snoozes: _snoozes, promises: _promises, ...connections } = after.coach;
@@ -457,6 +476,7 @@ if (!app.requestSingleInstanceLock()) {
     appEvents.on("seien:ask-now", () => void coach?.askNow("tray"));
     appEvents.on("seien:talk", () => coach?.openTalk());
     appEvents.on("seien:open-settings", () => openSettings());
+    appEvents.on("seien:check-updates", () => void updater.check());
     appEvents.on("seien:open-logs", () => {
       void shell.openPath(logDirectory).then((problem) => {
         if (problem) {
@@ -467,6 +487,7 @@ if (!app.requestSingleInstanceLock()) {
 
     win.on("closed", () => {
       coach?.stop();
+      updater.stop();
       clearInterval(noticing);
       foreground.stop();
     });
@@ -502,5 +523,9 @@ if (!app.requestSingleInstanceLock()) {
     appEvents.on("seien:open-menu", () => menu.popup({ window: win }));
     createTray(menu);
     coach.start();
+
+    if (canUpdate()) {
+      updater.start();
+    }
   });
 }

@@ -22,6 +22,8 @@ export type ConnectionForm = {
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
+  /** Whether seien looks for a new version once a day. */
+  looksForUpdates: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;
   /** Whether the decision model chooses the moment to ask, and not only the clock. */
@@ -59,6 +61,8 @@ export type ConnectionUpdate = {
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
+  /** Whether seien looks for a new version once a day. */
+  looksForUpdates: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;
   /** Whether the decision model chooses the moment to ask, and not only the clock. */

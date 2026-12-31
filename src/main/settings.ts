@@ -38,6 +38,8 @@ export type CoachSettings = {
 };
 
 export type Settings = {
+  /** False when seien should not look for new versions by itself. */
+  looksForUpdates?: boolean;
   window?: { x: number; y: number };
   avatarPath?: string;
   /** How big the avatar is, in percent; 100 when absent. */
@@ -187,6 +189,10 @@ export function loadSettings(file: string): Settings {
   if (isBubbleSpot(source.bubble)) {
     const { x, y, edge } = source.bubble;
     settings.bubble = { x, y, edge };
+  }
+
+  if (source.looksForUpdates === false) {
+    settings.looksForUpdates = false;
   }
 
   const coach = loadCoach(source.coach);

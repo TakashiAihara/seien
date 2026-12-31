@@ -89,6 +89,15 @@ export type CoachController = {
   openTalk(): void;
   /** Answers what the user said in the view with this id. */
   talk(viewId: number, text: string): Promise<void>;
+  /**
+   * Says something that has nothing to do with tasks, with a button if there is something to agree to.
+   * False when the bubble is in use, the user is away or something fills the screen; `manual` says it
+   * all the same, because the user is waiting for it.
+   */
+  announce(
+    text: string,
+    options: { button?: { label: string; press: () => void }; manual?: boolean },
+  ): Promise<boolean>;
   /** Drops the open question and any ask under way, because tasks now come from another place. */
   reset(): void;
   /** Starts the periodic asks. */
@@ -134,6 +143,8 @@ export function createCoachController(options: {
   const words = wordsFor(options.locale);
   const createSource = options.createSource ?? createKaneoSource;
   let question: Question | undefined;
+  /** What the button of an announcement does, and in which view it is. */
+  let announced: { viewId: number; press: () => void } | undefined;
   /** Put off, while the user may still choose until when; kaneo gets its comment after that. */
   let deferred:
     | { question: Question; times: ReturnType<typeof laterChoices>; timer: NodeJS.Timeout }
@@ -1168,8 +1179,33 @@ export function createCoachController(options: {
   return {
     askNow,
 
+    async announce(text, { button, manual = false }) {
+      if (!manual) {
+        const quiet = togetherUntil !== undefined || judging || !free(options.presence());
+
+        if (quiet || covered(await options.foreground()) || !free(options.presence())) {
+          return false;
+        }
+      } else if (busy) {
+        return false;
+      }
+
+      const buttons = button ? [{ action: "update" as const, label: button.label }] : [];
+      say(options.log.episode(), text, [...buttons, ...closeOnly()], button ? undefined : 15_000);
+      announced = button && { viewId, press: button.press };
+
+      return true;
+    },
+
     async answer(answeredView, action) {
       if (answeredView !== viewId) {
+        return;
+      }
+
+      if (action === "update") {
+        const press = announced?.viewId === answeredView ? announced.press : undefined;
+        announced = undefined;
+        press?.();
         return;
       }
 

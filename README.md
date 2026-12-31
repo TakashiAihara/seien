@@ -64,6 +64,16 @@ A desktop avatar that asks you to do your tasks and cheers you on
 
 See [which model is used when](docs/models.md) (in Japanese) for a diagram.
 
+## New versions
+
+On Windows, seien looks once a day for a new version on GitHub, and `Check for updates…` in the menu
+looks right away. It asks you before it downloads anything and says how large it is: about 0.5 MB when
+only seien changed, or the whole installer when Electron did. It checks the download against the hash in
+the release, but the files are not signed. Switch the daily look off in the settings.
+
+To publish a version, raise `version` in `package.json`, merge that, and push a tag with the same number,
+such as `v0.1.0`. The Release workflow builds and tests it and creates the GitHub release.
+
 ## Development
 
 - `mise install` installs the tool versions from `.mise.toml`.

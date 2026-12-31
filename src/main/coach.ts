@@ -175,6 +175,16 @@ const words = {
       other:
         "返事を作れませんでした。くわしい理由は、トレイの「Open log folder」のログにあります。",
     },
+    update: {
+      offer: (version: string, size: string) =>
+        `seien の新しい版 ${version} があります。${size} を落として、入れ直してもいいですか？すぐ戻ってきます。`,
+      button: "更新する",
+      downloading: "新しい版を落としています。終わったら、いったん閉じて、また出てきますね。",
+      lookFailed: "新しい版があるか確かめられませんでした。接続を確かめてください。",
+      none: (version: string) => `いまの ${version} が最新です。`,
+      failed:
+        "更新できませんでした。いまの版のまま使えます。くわしい理由は、トレイの「Open log folder」のログにあります。",
+    },
     noteDone: "seien: 「やった」と返事がありました。",
     noteLater: (at: string) => `seien: 「あとで」と返事がありました。${at} にまた頼みます。`,
   },
@@ -234,6 +244,16 @@ const words = {
         "I couldn't reach the model. Check the connection and the address in the settings.",
       slow: "The model took too long to answer. Send it again, or try a smaller model.",
       other: "I couldn't answer. The log has the reason: Open log folder in the tray menu.",
+    },
+    update: {
+      offer: (version: string, size: string) =>
+        `There's a new version of me, ${version}. May I download ${size} and install it? I'll be right back.`,
+      button: "Update",
+      downloading: "Downloading the new version. I'll close for a moment and come back.",
+      lookFailed: "I couldn't look for a new version. Check the connection.",
+      none: (version: string) => `${version} is the latest version.`,
+      failed:
+        "The update didn't work, so this version stays. The log has the reason: Open log folder in the tray menu.",
     },
     noteDone: 'seien: the user answered "done".',
     noteLater: (at: string) => `seien: the user answered "later". seien will ask again on ${at}.`,

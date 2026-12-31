@@ -39,6 +39,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.deciderModel === "string" &&
     typeof v.intervalMinutes === "number" &&
     typeof v.togetherMinutes === "number" &&
+    typeof v.looksForUpdates === "boolean" &&
     typeof v.judges === "boolean" &&
     typeof v.sharesApp === "boolean" &&
     typeof v.looks === "boolean" &&

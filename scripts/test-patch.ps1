@@ -22,7 +22,7 @@ $new = Hash "dist/win-unpacked/resources/app.asar"
 
 Assert ((Patch) -eq 2) "refuses when seien is not installed"
 
-Start-Process (Get-Item "dist/seien Setup *.exe").FullName -ArgumentList "/S" -Wait
+Start-Process (Get-Item "dist/seien-setup-*.exe").FullName -ArgumentList "/S" -Wait
 Assert ((Hash $asar) -eq $new) "the full installer put seien where the patch looks for it"
 
 # An older version, running.

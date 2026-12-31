@@ -1,0 +1,54 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 publishes that version. Installed copies offer it to their users.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+
+      - run: bun install --frozen-lockfile
+      - run: node node_modules/electron/install.js
+
+      - name: Check that the tag is the version in package.json
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "package.json says $version" }
+
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run e2e
+      - run: bun run dist
+      - run: bun run dist:patch
+      - run: ./scripts/test-patch.ps1
+        shell: pwsh
+
+      # The updater looks for these names: see src/main/updates.ts.
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $electron = (Get-Content node_modules/electron/package.json | ConvertFrom-Json).version
+          $patch = "dist/seien-patch-electron-$electron.exe"
+          Copy-Item dist/seien-patch.exe $patch
+          $setup = (Get-Item dist/seien-setup-*.exe).FullName
+          gh release create $env:GITHUB_REF_NAME $setup $patch --verify-tag --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw "the release failed" }

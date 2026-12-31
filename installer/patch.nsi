@@ -61,7 +61,8 @@ Section
   ${Next}
   Call IsRunning
   ${If} $0 == 0
-    nsExec::Exec 'taskkill /F /T /IM seien.exe'
+    ; Without /T: seien itself may have started this patch, which must not end with it.
+    nsExec::Exec 'taskkill /F /IM seien.exe'
     Pop $0
     Sleep 1000
   ${EndIf}
