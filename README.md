@@ -48,4 +48,7 @@ A desktop avatar that asks you to do your tasks and cheers you on
 - `bun run dev`
 - `bun run test`
 - `bun run e2e` needs a display on Linux; use `xvfb-run -a bun run e2e`.
-- `bun run dist`
+- `bun run dist` builds the Windows installer.
+- `bun run dist:patch`, on Windows after that, builds `dist/seien-patch.exe`. It replaces only seien's own
+  code in an installed copy, about 1 MB instead of a full installer. It refuses to run on a copy with
+  another version of Electron.
