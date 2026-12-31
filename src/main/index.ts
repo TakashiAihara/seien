@@ -48,6 +48,7 @@ import { isReachable } from "./placement";
 import { type KeyStore, keyState, loadSecrets, saveSecrets } from "./secrets";
 import { createSettingsWindowOpener } from "./settings-window";
 import { createExtensionStore } from "./extension-store";
+import { createPluginHost } from "./plugin-host";
 import { createExtensionsWindowOpener } from "./extensions-window";
 import { createToolbox, type ServerState } from "./mcp";
 import { coverServers, parseServers, secretValues } from "./mcp-config";
@@ -337,6 +338,10 @@ if (!app.requestSingleInstanceLock()) {
       join(app.getPath("userData"), "extensions.json"),
       safeStorage,
     );
+    const pluginDirectory = join(app.getPath("userData"), "plugins");
+    const pluginHost = createPluginHost({ directory: pluginDirectory, store: extensions });
+    /** The servers the user wrote down, and those of the plugins that are on. */
+    const allServers = () => ({ ...pluginHost.servers(), ...extensions.servers() });
     const toolTasks = createToolTasks({ place: extensions.taskPlace });
     const history = createHistory(join(app.getPath("userData"), "history.json"));
     const foreground = createForegroundReader();
@@ -358,7 +363,7 @@ if (!app.requestSingleInstanceLock()) {
     }));
     const log = createActivityLog({
       sink: createDailyFiles(logDirectory, maxLogBytes),
-      secrets: () => [...Object.values(keys.secrets), ...secretValues(extensions.servers())],
+      secrets: () => [...Object.values(keys.secrets), ...secretValues(allServers())],
     });
     const toolbox = createToolbox({ version: app.getVersion(), log });
     log.record("started", { version: app.getVersion(), platform: process.platform });
@@ -395,6 +400,7 @@ if (!app.requestSingleInstanceLock()) {
       toolbox,
       permissions: extensions,
       toolTasks,
+      skills: pluginHost.skills,
       history,
       presence,
       foreground: noticeApp,
@@ -516,6 +522,7 @@ if (!app.requestSingleInstanceLock()) {
     const extensionsState = () => ({
       rows: toolbox.states().map(rowOf),
       tasks: toolTasks.status(),
+      plugins: pluginHost.rows(),
     });
     const openExtensions = createExtensionsWindowOpener({
       form: () => ({
@@ -537,7 +544,21 @@ if (!app.requestSingleInstanceLock()) {
           toolTasks.forget();
         }
 
-        toolbox.use(extensions.servers());
+        toolbox.use(allServers());
+      },
+      setPlugin(folder, on, values) {
+        pluginHost.set(folder, on, values);
+        log.record("plugin-changed", { plugin: folder, on });
+        toolbox.use(allServers());
+      },
+      async openPlugins() {
+        pluginHost.rescan();
+        toolbox.use(allServers());
+        await shell.openPath(pluginDirectory);
+      },
+      rescan() {
+        pluginHost.rescan();
+        toolbox.use(allServers());
       },
       setFree(server, tool, free) {
         extensions.setFree(server, tool, free);
@@ -550,7 +571,7 @@ if (!app.requestSingleInstanceLock()) {
         toolTasks.onChange(listener);
       },
     });
-    toolbox.use(extensions.servers());
+    toolbox.use(allServers());
 
     // The menu and the avatar raise these on the app object; tests raise them the same way.
     const appEvents: NodeJS.EventEmitter = app;

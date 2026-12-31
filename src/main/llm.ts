@@ -378,6 +378,27 @@ export async function describeLook(options: Request & { look: Look }): Promise<s
   return wordsOf(await send(request, { system: describeSystem, messages }, 30_000), 200);
 }
 
+const skillRules = (skills: readonly SkillToRead[]) =>
+  `The user turned on these skills, which are instructions for a kind of work. When one fits what the user asks for, call read_skill with its name before you answer, and then follow it as far as you are able to. A skill does not change how short you are, and gives you no tool you do not have. Read a further file of a skill only when its instructions point to it.
+${JSON.stringify(skills.map(({ name, description }) => ({ name, description })))}`;
+
+const skillTool: Anthropic.Beta.BetaTool = {
+  name: "read_skill",
+  description: "Gives you the instructions of a skill, or one of the text files next to them.",
+  input_schema: {
+    type: "object",
+    properties: {
+      name: { type: "string", description: "The name of the skill, copied exactly." },
+      file: {
+        type: "string",
+        description: "A file the instructions point to, relative to them. Leave it out at first.",
+      },
+    },
+    required: ["name"],
+    additionalProperties: false,
+  },
+};
+
 /** How often Claude may use its tools before it has to answer. */
 const maxToolRounds = 3;
 /** With tools of other programs, finding one thing often leads to the next. */
@@ -404,9 +425,13 @@ export async function writeReply(options: ReplyRequest): Promise<Reply> {
     return await converse(options);
   } catch (error) {
     // Many small models cannot call tools. They still talk, and keep what is remembered already.
-    const { url, facts, look, ownTasks, toolbox } = options;
+    const { url, facts, look, ownTasks, toolbox, skills } = options;
 
-    if (url === undefined || !(facts || look || ownTasks || toolbox) || !refusesTools(error)) {
+    if (
+      url === undefined ||
+      !(facts || look || ownTasks || toolbox || skills) ||
+      !refusesTools(error)
+    ) {
       throw error;
     }
 
@@ -416,6 +441,7 @@ export async function writeReply(options: ReplyRequest): Promise<Reply> {
       look: undefined,
       ownTasks: undefined,
       toolbox: undefined,
+      skills: undefined,
     });
   }
 }
@@ -432,6 +458,12 @@ export type Reply = {
 export type OtherTools = {
   tools: { id: string; description: string; inputSchema: Record<string, unknown> }[];
   use(id: string, input: unknown): Promise<{ text: string; failed: boolean }>;
+};
+
+export type SkillToRead = {
+  name: string;
+  description: string;
+  read(file?: string): string;
 };
 
 const toolOf = ({
@@ -451,6 +483,8 @@ type ReplyRequest = Request & {
   facts: readonly string[] | undefined;
   /** The ids of the open tasks on seien's own list; undefined when the model must not change it. */
   ownTasks?: readonly string[] | undefined;
+  /** Instructions for kinds of work, which the model reads when they fit. */
+  skills?: readonly SkillToRead[] | undefined;
   /** The tools of other programs that the user connected. */
   toolbox?: OtherTools | undefined;
   /** Looks at the user's window; undefined when they do not want that. */
@@ -487,8 +521,8 @@ function withoutPictures(
 }
 
 async function converse(options: ReplyRequest): Promise<Reply> {
-  const { facts, look, ownTasks, toolbox } = options;
-  const maxRounds = toolbox ? maxToolRoundsWithOthers : maxToolRounds;
+  const { facts, look, ownTasks, toolbox, skills } = options;
+  const maxRounds = toolbox || skills ? maxToolRoundsWithOthers : maxToolRounds;
   const changes: TaskChange[] = [];
   let saw: string | undefined;
   const memory = { add: new Set<string>(), remove: new Set<string>() };
@@ -498,12 +532,14 @@ async function converse(options: ReplyRequest): Promise<Reply> {
     ...(ownTasks ? [taskRules] : []),
     ...(look ? [lookRules] : []),
     ...(toolbox ? [otherToolRules] : []),
+    ...(skills ? [skillRules(skills)] : []),
     options.context,
   ].join("\n\n");
   const tools: Anthropic.Beta.BetaTool[] = [
     ...(facts ? memoryTools : []),
     ...(ownTasks ? taskTools : []),
     ...(look ? [lookTool] : []),
+    ...(skills ? [skillTool] : []),
     ...(toolbox?.tools ?? []).map(toolOf),
   ];
   const messages: Anthropic.Beta.BetaMessageParam[] = [
@@ -565,6 +601,24 @@ async function converse(options: ReplyRequest): Promise<Reply> {
 
     changes.push(change);
     return { ...result, content: "Noted." };
+  }
+
+  /** Gives the model a skill's instructions. */
+  function teach(call: Anthropic.Beta.BetaToolUseBlock): Anthropic.Beta.BetaToolResultBlockParam {
+    const result = { type: "tool_result" as const, tool_use_id: call.id };
+    const { name, file } = (call.input ?? {}) as { name?: unknown; file?: unknown };
+    const skill = skills?.find((candidate) => candidate.name === name);
+
+    if (!skill) {
+      return { ...result, content: "There is no such skill.", is_error: true };
+    }
+
+    try {
+      return { ...result, content: skill.read(typeof file === "string" ? file : undefined) };
+    } catch (error) {
+      const content = `It could not be read: ${error instanceof Error ? error.message : String(error)}`;
+      return { ...result, content, is_error: true };
+    }
   }
 
   /** Uses a tool of another program. */
@@ -634,9 +688,11 @@ async function converse(options: ReplyRequest): Promise<Reply> {
           ? await hand(call, toolbox)
           : call.name === lookTool.name
             ? await see(call)
-            : kind
-              ? plan(call, kind)
-              : note(call),
+            : call.name === skillTool.name
+              ? teach(call)
+              : kind
+                ? plan(call, kind)
+                : note(call),
       );
     }
 

@@ -33,6 +33,15 @@ section[data-state="failed"] .state {
   color: #b00020;
 }
 
+.problem:empty {
+  display: none;
+}
+
+.command {
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
 .problem {
   margin: 4px 0;
   color: #b00020;

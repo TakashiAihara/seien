@@ -54,6 +54,10 @@ A desktop avatar that asks you to do your tasks and cheers you on
     your own words. The model collects them about once an hour, using only tools that read, and marks a
     task as finished there when you press `Done`. This needs a model that can use tools, and costs a
     few of its calls each time.
+  - A plugin is a folder that brings servers and skills, in the form
+    [Claude Code](https://code.claude.com/docs/en/plugins) uses. Put it in the plugins folder, which
+    the window opens, and turn it on there. seien uses its MCP servers and its skills, which are
+    instructions the model reads when they fit; hooks, commands and agents are ignored.
   - The servers and their keys are saved in `extensions.json` in the app's data folder, encrypted where
     the system allows it. A program you add runs with your rights, so add only ones you trust.
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.

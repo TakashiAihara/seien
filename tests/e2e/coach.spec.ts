@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type ElectronApplication, type Page, expect, test } from "@playwright/test";
 import { makeVrm } from "../fixtures/make-vrm";
@@ -808,6 +808,59 @@ test("uses the tools of an MCP server, after asking in the bubble", async ({}, t
       text: "Added.",
     });
     expect(text).not.toContain("notes-test-key");
+  } finally {
+    await quit(app);
+  }
+});
+
+test("turns on a plugin from its folder, with the key it needs", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const root = join(userData, "plugins", "notes");
+  mkdirSync(join(root, ".claude-plugin"), { recursive: true });
+  mkdirSync(join(root, "skills", "tidy"), { recursive: true });
+  cpSync(resolve(import.meta.dirname, "../fixtures/mcp-server.mjs"), join(root, "server.mjs"));
+  writeFileSync(
+    join(root, ".claude-plugin", "plugin.json"),
+    JSON.stringify({ name: "notes", version: "1.0.0", description: "Keeps notes." }),
+  );
+  writeFileSync(
+    join(root, ".mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        local: {
+          command: process.execPath,
+          args: ["${CLAUDE_PLUGIN_ROOT}/server.mjs"],
+          env: { NOTES_KEY: "${NOTES_KEY}" },
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(root, "skills", "tidy", "SKILL.md"),
+    "---\nname: tidy\ndescription: Tidies notes.\n---\nSort them.",
+  );
+  const { app } = await start(userData);
+
+  try {
+    await app.evaluate(({ app }) => app.emit("seien:open-extensions"));
+    const page = await pageAt(app, "extensions");
+    const plugin = page.locator("#plugins section");
+    await expect(plugin.locator(".state")).toHaveText("1.0.0, off");
+    await expect(plugin).toContainText("Skills: tidy");
+    await expect(page.locator("#servers section")).toHaveCount(0);
+
+    await plugin.getByRole("button", { name: "Turn on" }).click();
+    await expect(plugin.locator(".problem")).toHaveText("Enter NOTES_KEY.");
+    await plugin.getByLabel("NOTES_KEY").fill("notes-test-key");
+    await page.screenshot({ path: testInfo.outputPath("plugins.png"), fullPage: true });
+    await plugin.getByRole("button", { name: "Turn on" }).click();
+    await expect(plugin.locator(".state")).toHaveText("1.0.0, on");
+    await expect(page.locator("#servers section h3")).toHaveText("notes/local3 tools");
+
+    await plugin.getByRole("button", { name: "Turn off" }).click();
+    await expect(page.locator("#servers section")).toHaveCount(0);
+    expect(readLog(userData).text).not.toContain("notes-test-key");
   } finally {
     await quit(app);
   }

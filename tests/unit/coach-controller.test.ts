@@ -17,6 +17,7 @@ import type { Permissions } from "../../src/main/extension-store";
 import type { McpTool } from "../../src/main/mcp";
 import { createTaskList } from "../../src/main/task-list";
 import type { CoachTask, TaskSource } from "../../src/main/tasks";
+import type { UsableSkill } from "../../src/main/plugin-host";
 import { createToolTasks } from "../../src/main/tool-tasks";
 import type { BubbleView } from "../../src/shared/bubble-api";
 
@@ -105,6 +106,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const own = createTaskList(join(mkdtempSync(join(tmpdir(), "seien-tasks-")), "tasks.json"));
   const place = { is: "" };
   const tools: McpTool[] = [];
+  const skills: UsableSkill[] = [];
   const permissions: Permissions = {};
   const history: HistoryEntry[] = [];
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
@@ -127,6 +129,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
       },
     },
     toolTasks: createToolTasks({ place: () => place.is }),
+    skills: () => skills,
     permissions: {
       taskPlace: () => place.is,
       permissions: () => permissions,
@@ -164,6 +167,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     settings,
     own,
     tools,
+    skills,
     place,
     permissions,
     memory,
@@ -846,6 +850,24 @@ describe("talking", () => {
     await coach.answer(views.at(-1)!.id, "done");
 
     expect(views.at(-1)!.text).toBe("I couldn't record that. Please try again later.");
+  });
+
+  test("reads a skill when the model asks for it", async () => {
+    const { coach, skills, views, episodes } = setup(undefined, { llm: "c" });
+    skills.push({ name: "tea", description: "How to make tea.", read: () => "Boil water first." });
+    answer = () =>
+      sent.length === 1
+        ? claudeCalls(["read_skill", { name: "tea" }], ["read_skill", { name: "beer" }])
+        : claudeSays("Boil water.");
+    coach.openTalk();
+    await coach.talk(views[0]!.id, "how do I make tea?");
+
+    expect(sent[0]!.system).toContain('{"name":"tea","description":"How to make tea."}');
+    expect(sent[0]!.system).not.toContain("Boil water first.");
+    expect(sent[1]!.messages.at(-1)).toMatchObject({
+      content: [{ content: "Boil water first." }, { is_error: true }],
+    });
+    expect(episodes().at(-1)).toContain("skill-read");
   });
 
   test("uses no tool after the user closed the question", async () => {

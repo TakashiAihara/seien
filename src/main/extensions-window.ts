@@ -9,9 +9,22 @@ export type Extensions = {
   /** Applies what the user typed; throws with a message for them when it is not usable. */
   save(servers: string, taskPlace: string): void;
   setFree(server: string, tool: string, free: boolean): void;
+  setPlugin(folder: string, on: boolean, values: Record<string, string>): void;
+  openPlugins(): Promise<void>;
+  rescan(): void;
   retry(server: string): void;
   onChange(listener: () => void): void;
 };
+
+function resultOf(work: () => void): ExtensionsResult {
+  try {
+    work();
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+
+  return { ok: true };
+}
 
 /** Opens the window with the servers that give the avatar tools, or focuses it when it is open. */
 export function createExtensionsWindowOpener(extensions: Extensions): () => BrowserWindow {
@@ -28,17 +41,19 @@ export function createExtensionsWindowOpener(extensions: Extensions): () => Brow
   }
 
   handle("seien:extensions-load", () => extensions.form());
-  handle("seien:extensions-save", (update): ExtensionsResult => {
+  handle("seien:extensions-save", (update) => {
     const { servers, taskPlace } = (update ?? {}) as Record<string, unknown>;
 
-    try {
-      extensions.save(String(servers), String(taskPlace));
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    }
-
-    return { ok: true };
+    return resultOf(() => extensions.save(String(servers), String(taskPlace)));
   });
+  handle("seien:extensions-plugin", (folder, on, values) => {
+    const entered = Object.entries((values ?? {}) as Record<string, unknown>);
+    const texts = Object.fromEntries(entered.map(([name, value]) => [name, String(value)]));
+
+    return resultOf(() => extensions.setPlugin(String(folder), on === true, texts));
+  });
+  handle("seien:extensions-open-plugins", () => extensions.openPlugins());
+  handle("seien:extensions-rescan", () => extensions.rescan());
   handle("seien:extensions-free", (server, tool, free) =>
     extensions.setFree(String(server), String(tool), free === true),
   );

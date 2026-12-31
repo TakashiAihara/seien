@@ -1,6 +1,7 @@
 import {
   type ExtensionsState,
   maxPlaceLength,
+  type PluginRow,
   type ServerRow,
   type ToolRow,
 } from "../../../shared/extensions-api";
@@ -22,6 +23,9 @@ const example = `{
     }
   }
 }`;
+
+const plugins = document.getElementById("plugins") as HTMLDivElement;
+const noPlugins = document.getElementById("noPlugins") as HTMLParagraphElement;
 
 const states: Record<ServerRow["state"], (row: ServerRow) => string> = {
   connecting: () => "connecting…",
@@ -76,7 +80,69 @@ function serverRow(row: ServerRow): HTMLElement {
   return section;
 }
 
-function render({ rows, tasks }: ExtensionsState): void {
+function line(className: string, text: string): HTMLParagraphElement {
+  const element = document.createElement("p");
+  element.className = className;
+  element.textContent = text;
+
+  return element;
+}
+
+function pluginRow(plugin: PluginRow): HTMLElement {
+  const section = document.createElement("section");
+  const title = document.createElement("h3");
+  const version = document.createElement("span");
+  const change = document.createElement("button");
+  const problem = line("problem", plugin.problem ?? "");
+  const fields = plugin.needs.map(({ name, label, saved }) => {
+    const row = document.createElement("label");
+    const field = document.createElement("input");
+    field.type = "password";
+    field.name = name;
+    field.placeholder = saved ? "(saved)" : "";
+    row.append(label, field);
+
+    return { row, field };
+  });
+  section.ariaLabel = plugin.name;
+  section.dataset.state = plugin.problem === undefined ? "ready" : "failed";
+  version.className = "state";
+  version.textContent = [plugin.version, plugin.on ? "on" : "off"].filter(Boolean).join(", ");
+  title.append(plugin.name, version);
+  change.type = "button";
+  change.textContent = plugin.on ? "Turn off" : "Turn on";
+  change.disabled = !plugin.usable;
+  change.addEventListener("click", () => {
+    const values = Object.fromEntries(fields.map(({ field }) => [field.name, field.value]));
+    void window.seienExtensions.setPlugin(plugin.folder, !plugin.on, values).then((result) => {
+      if (!result.ok) {
+        problem.textContent = result.error;
+      }
+    });
+  });
+  section.append(
+    title,
+    ...(plugin.description === "" ? [] : [line("note", plugin.description)]),
+    ...plugin.starts.map((command) => line("note command", command)),
+    ...(plugin.skills.length === 0 ? [] : [line("note", `Skills: ${plugin.skills.join(", ")}`)]),
+    ...(plugin.on ? [] : fields.map(({ row }) => row)),
+    problem,
+    change,
+  );
+
+  return section;
+}
+
+let shownPlugins = "";
+
+function render({ rows, tasks, plugins: all }: ExtensionsState): void {
+  // Left alone while nothing changed, so that a value the user is typing stays.
+  if (JSON.stringify(all) !== shownPlugins) {
+    shownPlugins = JSON.stringify(all);
+    plugins.replaceChildren(...all.map(pluginRow));
+    noPlugins.hidden = all.length > 0;
+  }
+
   taskStatus.textContent = tasks;
   list.replaceChildren(...rows.map(serverRow));
   none.hidden = rows.length > 0;
@@ -106,6 +172,12 @@ form.addEventListener("submit", (event) => {
     });
 });
 
+document.getElementById("openPlugins")!.addEventListener("click", () => {
+  void window.seienExtensions.openPlugins();
+});
+document.getElementById("rescan")!.addEventListener("click", () => {
+  void window.seienExtensions.rescan();
+});
 field.placeholder = example;
 place.maxLength = maxPlaceLength;
 window.seienExtensions.onChange(render);

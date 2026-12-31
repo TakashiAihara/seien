@@ -52,6 +52,7 @@ import { isOwnId, type TaskList, toTitle } from "./task-list";
 import type { ExtensionStore } from "./extension-store";
 import type { McpTool, Toolbox, ToolResult } from "./mcp";
 import { type CoachTask, combineSources, type TaskSource } from "./tasks";
+import type { UsableSkill } from "./plugin-host";
 import { isToolId, type Reading, type ToolTasks } from "./tool-tasks";
 
 export const defaultIntervalMinutes = 60;
@@ -163,6 +164,8 @@ export function createCoachController(options: {
   permissions: Pick<ExtensionStore, "permissions" | "setFree" | "taskPlace">;
   /** The tasks that are read with those tools. */
   toolTasks: ToolTasks;
+  /** Instructions for kinds of work, from the plugins that are on. */
+  skills: () => UsableSkill[];
   history: History;
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
@@ -1063,6 +1066,21 @@ export function createCoachController(options: {
     return answer !== "refuse";
   }
 
+  /** The skills of the plugins, recording each that is read. */
+  function skillsFor(episode: Episode): UsableSkill[] | undefined {
+    const skills = options.skills().map((skill) => ({
+      ...skill,
+      read(file?: string) {
+        const text = skill.read(file);
+        episode.record("skill-read", { skill: skill.name, ...(file ? { file } : {}) });
+
+        return text;
+      },
+    }));
+
+    return skills.length > 0 ? skills : undefined;
+  }
+
   /** What the model may do with the tools of other programs in this talk. */
   function handsFor(
     episode: Episode,
@@ -1154,6 +1172,7 @@ export function createCoachController(options: {
         }),
         facts: known,
         ownTasks: options.tasks.open().map(({ id }) => id),
+        skills: skillsFor(episode),
         toolbox:
           others.length > 0
             ? handsFor(episode, others, stale, () => (usedTools = true))

@@ -10,6 +10,18 @@
   </head>
   <body>
     <h1>Extensions</h1>
+    <fieldset>
+      <legend>Plugins</legend>
+      <p class="note">
+        A plugin is a folder that brings servers and skills, in the form Claude Code uses. Put it in
+        the plugins folder, then turn it on here. seien uses its MCP servers and skills, and nothing
+        else in it. Its programs run with your rights, so turn on only plugins you trust.
+      </p>
+      <div id="plugins"></div>
+      <p class="note" id="noPlugins" hidden>No plugins yet.</p>
+      <button type="button" id="openPlugins">Open the plugins folder</button>
+      <button type="button" id="rescan">Look again</button>
+    </fieldset>
     <form id="form" novalidate>
       <fieldset>
         <legend>Servers (MCP)</legend>

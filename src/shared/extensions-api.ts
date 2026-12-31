@@ -16,7 +16,22 @@ export type ServerRow = {
   tools: ToolRow[];
 };
 
+export type PluginRow = {
+  folder: string;
+  name: string;
+  version: string;
+  description: string;
+  /** The commands and addresses it uses when it is on. */
+  starts: string[];
+  skills: string[];
+  needs: { name: string; label: string; saved: boolean }[];
+  on: boolean;
+  usable: boolean;
+  problem?: string;
+};
+
 export type ExtensionsState = {
+  plugins: PluginRow[];
   rows: ServerRow[];
   /** What came of reading the tasks with the tools; empty when that is off. */
   tasks: string;
@@ -41,6 +56,12 @@ export type ExtensionsApi = {
   save(update: { servers: string; taskPlace: string }): Promise<ExtensionsResult>;
   /** Lets the avatar use a tool without asking, or makes it ask. */
   setFree(server: string, tool: string, free: boolean): Promise<void>;
+  /** Turns a plugin on or off, with the values the user entered for it. */
+  setPlugin(folder: string, on: boolean, values: Record<string, string>): Promise<ExtensionsResult>;
+  /** Opens the folder the plugins go in. */
+  openPlugins(): Promise<void>;
+  /** Looks for plugins again. */
+  rescan(): Promise<void>;
   /** Tries again to connect to a server that failed. */
   retry(server: string): Promise<void>;
   onChange(listener: (state: ExtensionsState) => void): void;
