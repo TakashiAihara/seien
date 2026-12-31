@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { isAvatarPercent } from "./avatar-size";
+import type { Today } from "./day-picks";
 import { isStrength, type Strength } from "./pace";
 import type { QuietHours } from "./quiet";
 import { isClock } from "./diary";
@@ -42,6 +43,12 @@ export type CoachSettings = {
   looksAt?: string[];
   /** False when it should not speak up just to cheer the user on. */
   cheers?: boolean;
+  /** False when seien should not ask in the morning what the day is for. */
+  picks?: boolean;
+  /** The last day it asked that. */
+  pickedOn?: string;
+  /** What the user chose for a day. */
+  today?: Today;
   /** The day seien last asked by itself what the user wants to do, such as "2027-01-31". */
   plannedOn?: string;
   /** False when seien should not offer to write the diary; it can still be asked to. */
@@ -173,6 +180,21 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (source.judges === false) {
     coach.judges = false;
+  }
+
+  if (source.picks === false) {
+    coach.picks = false;
+  }
+
+  if (nonEmptyString(source.pickedOn)) {
+    coach.pickedOn = source.pickedOn;
+  }
+
+  const today = source.today as Partial<Today> | null | undefined;
+
+  if (nonEmptyString(today?.day) && Array.isArray(today.left)) {
+    const left = today.left.filter(nonEmptyString);
+    coach.today = { day: today.day, left, ...(today.over === true ? { over: true } : {}) };
   }
 
   if (nonEmptyString(source.plannedOn)) {

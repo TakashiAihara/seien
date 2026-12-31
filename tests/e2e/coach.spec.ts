@@ -341,6 +341,52 @@ test("is quiet for the day when the user takes it off, and comes back when told"
   }
 });
 
+test("lets the user pick the tasks for today", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, undefined);
+  const titles = ["確定申告の準備", "本棚を片付ける", "皿洗い", "歯医者を予約する"];
+  writeFileSync(
+    join(userData, "tasks.json"),
+    JSON.stringify({
+      tasks: titles.map((title, index) => ({
+        id: `own-${index}`,
+        title,
+        dueDate: null,
+        priority: "none",
+      })),
+    }),
+  );
+  const { app } = await start(userData);
+
+  try {
+    await app.evaluate(({ app }) => app.emit("seien:pick-today"));
+    const bubble = await pageAt(app, "bubble");
+    const line = bubble.locator("#text");
+    const press = (name: string) => bubble.getByRole("button", { name, exact: true }).click();
+    await expect(line).toHaveText("今日やるものを、3 つまで選んでください。");
+    await press("皿洗い");
+    await expect(line).toHaveText("今日は「皿洗い」ですね。ほかにもありますか？");
+    await bubble.waitForTimeout(1_000);
+    await bubble.screenshot({ path: testInfo.outputPath("pick.png") });
+    await bubble.getByPlaceholder("ほかのこと").fill("本棚を片付ける");
+    await press("送る");
+    await expect(line).toContainText("「皿洗い」と「本棚を片付ける」");
+    await press("これで始める");
+    await expect(line).toContainText("「皿洗い」、いまやってみませんか？");
+    await press("やった");
+    await askNow(app);
+    await expect(line).toContainText("「本棚を片付ける」、いまやってみませんか？");
+    await press("やった");
+    await expect(line).toContainText("今日選んだ分は、全部終わりました！");
+    await press("今日はここまで");
+    await expect(line).toContainText("はい、今日はここまで！");
+    const saved = JSON.parse(readFileSync(join(userData, "settings.json"), "utf8"));
+    expect(saved.coach.today).toMatchObject({ left: [], over: true });
+  } finally {
+    await quit(app);
+  }
+});
+
 test("says it could not read the tasks when kaneo fails", async ({}, testInfo) => {
   const kaneo = await fakeKaneo({ apiKey: kaneoKey, tasks, failing: true });
   fakes = [kaneo];

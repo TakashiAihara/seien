@@ -42,6 +42,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.looks === "boolean" &&
     isTexts(v.looksAt) &&
     typeof v.cheers === "boolean" &&
+    typeof v.picks === "boolean" &&
     typeof v.diary === "boolean" &&
     typeof v.quietFrom === "string" &&
     typeof v.quietTo === "string" &&

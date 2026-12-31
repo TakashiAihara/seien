@@ -1,6 +1,6 @@
 import type { BubbleAction, BubbleView } from "../shared/bubble-api";
 import type { ActivityLog, Episode } from "./activity-log";
-import { type CoachEvent, type Locale, pickTask, wordsFor } from "./coach";
+import { type CoachEvent, type Locale, pickTask, shortTitle, wordsFor } from "./coach";
 import {
   type Deeds,
   type Diary,
@@ -114,12 +114,6 @@ const fateActions: Partial<Record<BubbleAction, Fate>> = {
 /** How long after the day's start the other tasks for tomorrow may come up: at 9, as after "later". */
 const morningHours = 4;
 
-const short = (text: string, most = 14) => {
-  const letters = [...text];
-
-  return letters.length > most ? `${letters.slice(0, most).join("")}…` : text;
-};
-
 /** The evening talk in which seien writes the user's diary with them. */
 export function createDiaryTalk(host: DiaryHost): DiaryTalk {
   const words = wordsFor(host.locale).diary;
@@ -185,7 +179,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
       now.choices = choicesOf(now);
       question = words.askFirst;
       buttons = [
-        ...now.choices.map(({ text }, index) => button(choiceActions[index]!, short(text))),
+        ...now.choices.map(({ text }, index) => button(choiceActions[index]!, shortTitle(text))),
         button("diary-next", words.undecided),
       ];
     } else {

@@ -25,6 +25,7 @@ import {
   judgeMoment,
 } from "./decider";
 import { soundsUnsafe } from "./care";
+import { createDayPicks, mostPicks, tasksNamed, type Today } from "./day-picks";
 import { type Deeds, defaultDiaryAt, type Diary, diaryDay, isPast, nextDayStart } from "./diary";
 import { createDiaryTalk } from "./diary-talk";
 import { asksPerDay, goesWell, laterMinutes, type Pace, paceOf } from "./pace";
@@ -148,6 +149,8 @@ export type CoachController = {
   ): Promise<boolean>;
   /** Writes the day's diary with the user. */
   startDiary(): Promise<void>;
+  /** Asks which tasks the user chooses for today. */
+  pickToday(): Promise<void>;
   /** Leaves the user in peace for an hour or until the next day. */
   pause(how: "hour" | "day"): Promise<void>;
   /** Ends that, and speaks up again. */
@@ -317,6 +320,64 @@ export function createCoachController(options: {
     },
   });
 
+  const picks = createDayPicks({
+    locale: options.locale,
+    snoozes: () => options.settings.coach?.snoozes ?? {},
+
+    ask(episode, text, buttons, field) {
+      show({ text, buttons, input: { ...field, send: words.sendButton } });
+      talking = true;
+      lastTalkAt = Date.now();
+      episode.record("said", { text, buttons: buttons.map((button) => button.label) });
+    },
+
+    choose: (tasks) => chooseToday(tasks.map(({ id }) => id)),
+  });
+
+  function chooseToday(left: string[]): void {
+    (options.settings.coach ??= {}).today = { day: diaryDay(new Date()), left };
+    saveQuietly();
+  }
+
+  /** What the user chose for this day, if they did. */
+  function today(): Today | undefined {
+    const chosen = options.settings.coach?.today;
+
+    return chosen?.day === diaryDay(new Date()) ? chosen : undefined;
+  }
+
+  /** Whether the next ask should be the question what the day is for: once a day, before noon. */
+  function picksDue(now: Date): boolean {
+    const coach = options.settings.coach;
+    const hour = now.getHours();
+
+    return (
+      coach?.picks !== false &&
+      coach?.pickedOn !== diaryDay(now) &&
+      hour >= 5 &&
+      hour < 12 &&
+      !today()
+    );
+  }
+
+  /** Takes a finished task off the choice for today. True when it was the last one. */
+  function finishPick(id: string): boolean {
+    const chosen = today();
+
+    if (!chosen?.left.includes(id)) {
+      return false;
+    }
+
+    const open = new Set(options.tasks.open().map((task) => task.id));
+    const left = chosen.left.filter(
+      (other) => other !== id && (!isOwnId(other) || open.has(other)),
+    );
+    chosen.left = left;
+    saveQuietly();
+
+    return left.length === 0;
+  }
+
   /** Notes how the user answered an ask, for the memory to grow from. */
   function learnFrom(asked: Question, answer: ReactionAnswer): void {
     if (!remembers()) {
@@ -446,7 +507,7 @@ export function createCoachController(options: {
   /** The task to ask for, recorded with what there was to pick from. */
   function pick(episode: Episode, open: CoachTask[], now: Date): CoachTask | undefined {
     const snoozes = activeSnoozes(options.settings.coach?.snoozes ?? {}, now);
-    const task = pickTask(open, snoozes, now, options.settings.coach?.promises);
+    const task = pickTask(open, snoozes, now, options.settings.coach?.promises, today()?.left);
     episode.record("picked", {
       task: task ?? null,
       from: open.map(({ id, title, priority, dueDate }) => ({
@@ -687,6 +748,7 @@ export function createCoachController(options: {
     stale: () => boolean,
   ): Promise<Reaction | undefined> {
     lastAskAt = Date.now();
+    picks.end();
     withdraw();
     const reading = manual ? "for the user" : "when old";
     const tasks = source(episode, reading);
@@ -718,6 +780,17 @@ export function createCoachController(options: {
     }
 
     const now = new Date();
+
+    if (!manual && picksDue(now) && open.length > 0) {
+      (options.settings.coach ??= {}).pickedOn = diaryDay(now);
+      saveQuietly();
+
+      // The evening before, the user already said what comes first.
+      if (!promiseDue(now.getTime()) && picks.offer(episode, open, { morning: true })) {
+        return { event: "pick", task: undefined, line: words.picks.morning };
+      }
+    }
+
     const task = pick(episode, open, now);
 
     keepPromises(open, task, now);
@@ -1074,6 +1147,18 @@ export function createCoachController(options: {
 
     const line = words.done;
 
+    const lastPick = finishPick(task.id);
+
+    if (noted && lastPick) {
+      say(episode, words.picks.allDone, [
+        { action: "pick-more", label: words.picks.goOn },
+        { action: "pick-enough", label: words.picks.enough },
+        ...closeOnly(),
+      ]);
+
+      return { event: "done", task, line: words.picks.allDone };
+    }
+
     // The answer itself took effect, so say so, and that only the comment is missing.
     if (noted) {
       say(episode, line, [], 8_000);
@@ -1358,6 +1443,8 @@ export function createCoachController(options: {
     worried: boolean,
     stale: () => boolean,
   ): Promise<Reaction | undefined> {
+    const pressed = picks.active() ? picks.chosen() : [];
+    picks.end();
     think();
     lastTalkAt = Date.now();
     let tasks: Parameters<typeof talkContext>[0]["tasks"];
@@ -1471,6 +1558,23 @@ export function createCoachController(options: {
       ...(keep(episode, memory) ? [] : [words.memoryFailed]),
       ...(keepTasks(episode, answered.tasks) ? [] : [words.listFailed]),
     ];
+
+    if (answered.today) {
+      // What was just added is only on seien's own list yet.
+      const known = Array.isArray(tasks) ? tasks : [];
+      const own = await options.tasks.openTasks();
+      const chosen = tasksNamed(
+        [...own, ...known.filter(({ id }) => !isOwnId(id))],
+        answered.today,
+      ).map(({ id }) => id);
+
+      if (chosen.length > 0) {
+        // Answering the question by word adds to what they already pressed.
+        chooseToday([...new Set([...pressed, ...chosen])].slice(0, mostPicks));
+        episode.record("day-picked", { tasks: answered.today });
+      }
+    }
+
     sayAndListen(episode, kept.join("\n"), { saw });
 
     // What was on the user's screen stays between them and the model that saw it.
@@ -1546,6 +1650,10 @@ export function createCoachController(options: {
   /** Whether seien asked by itself as often as it may today. */
   function askedEnough(now: Date): boolean {
     const { asked, strength } = options.settings.coach ?? {};
+
+    if (today()?.over) {
+      return true;
+    }
 
     return asked?.day === diaryDay(now) && asked.times >= asksPerDay(strength);
   }
@@ -1836,7 +1944,7 @@ export function createCoachController(options: {
 
     try {
       const open = await tasks.openTasks();
-      const task = pickTask(open, options.settings.coach?.snoozes ?? {}, now);
+      const task = pickTask(open, options.settings.coach?.snoozes ?? {}, now, {}, today()?.left);
 
       if (!task) {
         return "wait";
@@ -1862,6 +1970,37 @@ export function createCoachController(options: {
       episode.record("failed", { what: "judge the moment", error });
 
       return "unknown";
+    }
+  }
+
+  /** The choice for today is made, so the first task comes right away. */
+  async function askAfterPicks(): Promise<void> {
+    const episode = options.log.episode();
+    episode.record("ask", { trigger: "picked" });
+    await exclusively(episode, (stale) => ask(episode, false, stale));
+  }
+
+  /** Puts what the user typed on the list and into the choice, because no model can understand it. */
+  async function pickNew(text: string): Promise<void> {
+    const title = toTitle(text);
+
+    if (title === "") {
+      return;
+    }
+
+    const change = {
+      kind: "add" as const,
+      task: { title, dueDate: null, priority: "none" as const },
+    };
+
+    if (!keepTasks(options.log.episode(), [change])) {
+      return;
+    }
+
+    const added = (await options.tasks.openTasks()).at(-1)!;
+
+    if (picks.add(added) === "complete") {
+      await askAfterPicks();
     }
   }
 
@@ -1937,6 +2076,33 @@ export function createCoachController(options: {
         return;
       }
 
+      if (action === "pick-enough") {
+        const chosen = today();
+        const episode = options.log.episode();
+
+        if (chosen && !busy) {
+          chosen.over = true;
+          saveQuietly();
+          say(episode, words.picks.over, [], 8_000);
+          await react(episode, { event: "rest", task: undefined, line: words.picks.over });
+        }
+
+        return;
+      }
+
+      if (action === "pick-more") {
+        await askNow("tray");
+        return;
+      }
+
+      if (action.startsWith("pick-")) {
+        if (!busy && picks.answer(action)) {
+          await askAfterPicks();
+        }
+
+        return;
+      }
+
       if (action.startsWith("diary-")) {
         if (!busy) {
           await diary.answer(action);
@@ -1946,6 +2112,7 @@ export function createCoachController(options: {
       }
 
       if (action === "close") {
+        picks.end();
         diary.end("the user closed the bubble");
 
         if (talking && busy) {
@@ -2092,13 +2259,30 @@ export function createCoachController(options: {
 
       const model = llm();
 
+      if (picks.active() && !worried) {
+        const taken = picks.heard(text);
+
+        if (taken === "complete") {
+          await askAfterPicks();
+        }
+
+        if (taken !== "unknown") {
+          return;
+        }
+
+        if (!model) {
+          await pickNew(text);
+          return;
+        }
+      }
+
       if (!(model || planned || worried)) {
         return;
       }
 
       const episode = options.log.episode();
       episode.record("heard", { text });
-      const said = planned ? words.plan : undefined;
+      const said = planned ? words.plan : picks.question();
       await exclusively(episode, async (stale) =>
         model
           ? reply(episode, model, text, said, worried, stale)
@@ -2106,6 +2290,44 @@ export function createCoachController(options: {
             ? careFor(episode, words.care.alone)
             : writeDown(episode, text),
       );
+    },
+
+    async pickToday() {
+      if (busy) {
+        return;
+      }
+
+      diary.end("the user wanted to choose for today");
+      picks.end();
+      withdraw();
+      const episode = options.log.episode();
+      episode.record("pick-opened");
+      await exclusively(episode, async (stale) => {
+        const { openTasks } = source(episode, "for the user");
+        let open: CoachTask[];
+
+        try {
+          open = await openTasks();
+        } catch (error) {
+          console.warn("Failed to read tasks", error);
+          episode.record("failed", { what: "read the tasks", error });
+          open = await options.tasks.openTasks();
+        }
+
+        if (stale()) {
+          return undefined;
+        }
+
+        (options.settings.coach ??= {}).pickedOn = diaryDay(new Date());
+
+        if (picks.offer(episode, open, { morning: false })) {
+          saveQuietly();
+
+          return { event: "pick", task: undefined, line: words.picks.choose };
+        }
+
+        return askForPlan(episode, true, new Date());
+      });
     },
 
     async pause(how) {

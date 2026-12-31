@@ -24,6 +24,7 @@ const eventMeaning: Record<CoachEvent, string> = {
   later: "The user said they will do the task later.",
   nothing: "There is no task to ask for right now.",
   plan: "The user has no tasks yet, and the avatar asks what they want to do today.",
+  pick: "It is the start of the day, and the avatar asks the user which tasks they choose for today.",
   error: "Something went wrong, and the avatar is telling the user so.",
   cheer: "The avatar noticed what the user is working on and is cheering them on.",
   step: "The task is too much for the user right now, and the avatar is gently asking for one tiny first step instead.",

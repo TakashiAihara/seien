@@ -19,6 +19,14 @@ export const bubbleActions = [
   "always",
   "refuse",
   "update",
+  // Which tasks today is for, and whether to go on when they are done.
+  "pick-1",
+  "pick-2",
+  "pick-3",
+  "pick-ready",
+  "pick-any",
+  "pick-more",
+  "pick-enough",
   // The evening talk about the day, in which seien writes the diary.
   "diary-start",
   "diary-skip",

@@ -281,6 +281,7 @@ function createMenu(
   return Menu.buildFromTemplate([
     { label: "Talk", click: () => app.emit("seien:talk") },
     { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
+    { label: "Pick tasks for today…", click: () => app.emit("seien:pick-today") },
     { label: "Tasks…", click: () => app.emit("seien:open-tasks") },
     { label: "Diary…", click: () => app.emit("seien:write-diary") },
     { label: "Memory…", click: () => app.emit("seien:open-memory") },
@@ -537,6 +538,7 @@ if (!app.requestSingleInstanceLock()) {
           cheers: coachSettings.cheers !== false,
           quietFrom: coachSettings.quietHours?.from ?? "",
           quietTo: coachSettings.quietHours?.to ?? "",
+          picks: coachSettings.picks !== false,
           diary: coachSettings.diary !== false,
           diaryAt: coachSettings.diaryAt ?? defaultDiaryAt,
           diaryFolder: coachSettings.diaryFolder ?? "",
@@ -593,6 +595,8 @@ if (!app.requestSingleInstanceLock()) {
           quietUntil: _quietUntil,
           pausedUntil: _pausedUntil,
           asked: _asked,
+          pickedOn: _pickedOn,
+          today: _today,
           ...connections
         } = after.coach;
         log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });
@@ -746,6 +750,7 @@ if (!app.requestSingleInstanceLock()) {
     appEvents.on("seien:open-memory", () => openMemory());
     appEvents.on("seien:open-extensions", () => openExtensions());
     appEvents.on("seien:check-updates", () => void updater.check());
+    appEvents.on("seien:pick-today", () => void coach?.pickToday());
     appEvents.on("seien:write-diary", () => void coach?.startDiary());
     appEvents.on("seien:open-diary", () => {
       mkdirSync(diaryDirectory(), { recursive: true });

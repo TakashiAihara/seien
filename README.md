@@ -17,6 +17,10 @@ A desktop avatar that asks you to do your tasks and cheers you on
   ("the invoice, by Friday"), or open `Tasks…` in the menu to add, change, finish or delete tasks.
   While there is no task, it asks once a day what you are going to do. The list stays in
   `tasks.json` in the app's data folder; finished tasks can be reopened for 30 days.
+- In the morning it asks once what the day is for, instead of its first ask: pick up to three tasks, type
+  something new, or leave it to seien. It asks for those first, and when they are done, whether you want to go
+  on or call it a day. It skips the question when you chose tomorrow's first task in your diary the evening
+  before. `Pick tasks for today…` in the menu does it at any time, and the settings switch it off.
 - To also be asked for the tasks of a [kaneo](https://kaneo.app) project, enter its address, the
   project ID and an API key in `Settings…`.
 - seien asks you for one open task at a time in a speech bubble, most urgent first, and records your

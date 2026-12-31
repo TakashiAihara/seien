@@ -10,6 +10,7 @@ export type CoachEvent =
   | "later"
   | "nothing"
   | "plan"
+  | "pick"
   | "error"
   | "talk"
   | "cheer"
@@ -46,16 +47,25 @@ export function activeSnoozes(snoozes: Record<string, string>, now: Date): Recor
   );
 }
 
+/** A title that fits on a button. */
+export function shortTitle(title: string, most = 14): string {
+  const letters = [...title];
+
+  return letters.length > most ? `${letters.slice(0, most).join("")}…` : title;
+}
+
 /**
  * The task to ask for: most urgent priority first, then the earliest due date, then the order the
  * tool lists them in. Tasks the user put off are skipped until their snooze ends. A task the user
- * chose a time for comes before all others once that time has come.
+ * chose a time for comes before all others once that time has come, and then those they chose for
+ * today, in their order.
  */
 export function pickTask(
   tasks: readonly CoachTask[],
   snoozes: Record<string, string>,
   now: Date,
   promises: Record<string, string> = {},
+  today: readonly string[] = [],
 ): CoachTask | undefined {
   const active = activeSnoozes(snoozes, now);
   /** When the promise for this task came due; the longest ago comes first. */
@@ -65,11 +75,14 @@ export function pickTask(
     return time <= now.getTime() ? time : Number.POSITIVE_INFINITY;
   };
 
+  const chosen = ({ id }: CoachTask) => (today.includes(id) ? today.indexOf(id) : today.length);
+
   return tasks
     .filter((task) => active[task.id] === undefined)
     .toSorted(
       (a, b) =>
         Math.sign(promised(a) - promised(b)) ||
+        chosen(a) - chosen(b) ||
         priorityRank[a.priority] - priorityRank[b.priority] ||
         dueTime(a) - dueTime(b) ||
         a.order - b.order,
@@ -110,6 +123,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   later: { emotion: "relaxed", gesture: "nod" },
   nothing: { emotion: "relaxed", gesture: "bow" },
   plan: { emotion: "happy", gesture: "wave" },
+  pick: { emotion: "happy", gesture: "wave" },
   error: { emotion: "sad", gesture: "none" },
   talk: { emotion: "happy", gesture: "nod" },
   cheer: { emotion: "happy", gesture: "cheer" },
@@ -201,6 +215,19 @@ const words = {
       none: (version: string) => `いまの ${version} が最新です。`,
       failed:
         "更新できませんでした。いまの版のまま使えます。くわしい理由は、トレイの「Open log folder」のログにあります。",
+    },
+    picks: {
+      morning: "おはようございます！今日はどれをやりますか？3 つまで選べます。",
+      choose: "今日やるものを、3 つまで選んでください。",
+      more: (titles: readonly string[]) =>
+        `今日は「${titles.join("」と「")}」ですね。ほかにもありますか？`,
+      field: "ほかのこと",
+      ready: "これで始める",
+      any: "おまかせ",
+      allDone: "今日選んだ分は、全部終わりました！すごいです！もう少しやりますか？",
+      goOn: "もう少しやる",
+      enough: "今日はここまで",
+      over: "はい、今日はここまで！おつかれさまでした。ゆっくりしてくださいね。",
     },
     rest: {
       hour: (time: string) =>
@@ -339,6 +366,19 @@ const words = {
       none: (version: string) => `${version} is the latest version.`,
       failed:
         "The update didn't work, so this version stays. The log has the reason: Open log folder in the tray menu.",
+    },
+    picks: {
+      morning: "Good morning! What is today for? Pick up to three.",
+      choose: "Pick up to three things for today.",
+      more: (titles: readonly string[]) =>
+        `So today is for ${titles.map((title) => `"${title}"`).join(" and ")}. Anything else?`,
+      field: "Something else",
+      ready: "Let's start",
+      any: "You choose",
+      allDone: "You did everything you picked for today! Amazing! Shall we go on a little?",
+      goOn: "A little more",
+      enough: "That's it for today",
+      over: "That's it for today! Good work. Enjoy the rest of your day.",
     },
     rest: {
       hour: (time: string) => `OK, I'll be quiet until ${time}. Click me if you need me.`,

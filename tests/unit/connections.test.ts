@@ -33,6 +33,7 @@ const keep: ConnectionUpdate = {
   looks: false,
   looksAt: [],
   cheers: true,
+  picks: true,
   diary: true,
   quietFrom: "",
   quietTo: "",

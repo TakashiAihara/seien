@@ -40,6 +40,8 @@ export type ConnectionForm = {
   looksAt: string[];
   /** Whether it speaks up to cheer the user on about what it sees. */
   cheers: boolean;
+  /** Whether it asks in the morning what the day is for. */
+  picks: boolean;
   /** Whether it offers in the evening to write the diary, when, and the folder; empty for its own. */
   diary: boolean;
   diaryAt: string;
@@ -93,6 +95,8 @@ export type ConnectionUpdate = {
   looksAt: string[];
   /** Whether it speaks up to cheer the user on about what it sees. */
   cheers: boolean;
+  /** Whether it asks in the morning what the day is for. */
+  picks: boolean;
   /** Whether it offers in the evening to write the diary, when, and the folder; empty for its own. */
   diary: boolean;
   diaryAt: string;

@@ -109,7 +109,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const b = fakeSource("b", [task("t1")], calls);
   const settings: Settings = {
     // Off, so that the tests do not depend on the time of day.
-    coach: { kaneo: { url: "https://a", projectId: "p" }, diary: false },
+    coach: { kaneo: { url: "https://a", projectId: "p" }, diary: false, picks: false },
   };
   const avatar = {
     isDestroyed: () => false,
@@ -494,6 +494,7 @@ describe("talking", () => {
       "add_task",
       "change_task",
       "finish_task",
+      "choose_today",
     ]);
     expect(sent[1]!.messages.slice(1)).toMatchObject([
       { role: "assistant", content: [{ type: "tool_use" }, {}, {}, {}] },
@@ -687,7 +688,7 @@ describe("talking", () => {
     expect(views.at(-1)!.text).toBe("Hello!");
     expect(performed).toEqual([{ emotion: "surprised", gesture: "wave" }]);
     expect(sent[0]).toMatchObject({ model: "qwen", thinking: { type: "disabled" } });
-    expect(sent[0]!.tools).toHaveLength(6);
+    expect(sent[0]!.tools).toHaveLength(7);
 
     for (const field of ["tool_choice", "output_config", "fallbacks"]) {
       expect(sent[0]).not.toHaveProperty(field);
@@ -1623,7 +1624,7 @@ describe("the diary", () => {
   /** Without kaneo, and with these tasks on seien's own list. */
   function atHome(tasks: string[], keys: Secrets = {}) {
     const it = setup(() => {}, keys);
-    it.settings.coach = {};
+    it.settings.coach = { picks: false };
     it.own.change(tasks.map((title) => newTask(title)));
     const view = () => it.views.at(-1)!;
     const file = (day = "2026-12-31") => join(it.diaryFolder, `${day}.md`);
@@ -1862,7 +1863,7 @@ describe("the diary", () => {
 
   test("is offered once in the evening, while the user is there", async () => {
     const it = atHome([]);
-    it.settings.coach = { plannedOn: "2026-12-31", intervalMinutes: 600 };
+    it.settings.coach = { picks: false, plannedOn: "2026-12-31", intervalMinutes: 600 };
     jest.setSystemTime(new Date(2026, 11, 31, 20, 30));
     it.coach.start();
     await pass(25);
@@ -1885,7 +1886,12 @@ describe("the diary", () => {
 
   test("is not offered when the user turned that off", async () => {
     const it = atHome([]);
-    it.settings.coach = { plannedOn: "2026-12-31", intervalMinutes: 600, diary: false };
+    it.settings.coach = {
+      picks: false,
+      plannedOn: "2026-12-31",
+      intervalMinutes: 600,
+      diary: false,
+    };
     it.coach.start();
     await pass(60);
     expect(it.views).toHaveLength(0);
@@ -1894,7 +1900,7 @@ describe("the diary", () => {
 
   test("ends after a long silence, keeping what was said", async () => {
     const it = atHome([]);
-    it.settings.coach = { plannedOn: "2026-12-31", intervalMinutes: 600 };
+    it.settings.coach = { picks: false, plannedOn: "2026-12-31", intervalMinutes: 600 };
     it.coach.start();
     await it.coach.startDiary();
     await it.type("A walk");
@@ -2058,7 +2064,7 @@ describe("quiet", () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date(2026, 11, 31, hour, 0));
     const it = setup(() => {}, {});
-    it.settings.coach = { diary: false };
+    it.settings.coach = { diary: false, picks: false };
     it.own.change([newTask("Tax return")]);
 
     return { ...it, press: (action: BubbleAction) => it.coach.answer(it.views.at(-1)!.id, action) };
@@ -2165,7 +2171,7 @@ describe("how much seien asks", () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date(2026, 11, 31, 10, 0));
     const it = setup(() => {}, {});
-    it.settings.coach = { diary: false, ...(strength ? { strength } : {}) };
+    it.settings.coach = { diary: false, picks: false, ...(strength ? { strength } : {}) };
     it.own.change([newTask("Tax return"), newTask("Dishes"), newTask("Shopping")]);
     const press = (action: BubbleAction) => it.coach.answer(it.views.at(-1)!.id, action);
 
@@ -2227,6 +2233,186 @@ describe("how much seien asks", () => {
     expect(it.isVisible()).toBe(false);
     await pass(25);
     expect(it.views.at(-1)!.text).toContain("Shopping");
+    it.coach.stop();
+  });
+});
+
+describe("the choice for today", () => {
+  function morning(tasks: string[], keys: Secrets = {}) {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 31, 8, 0));
+    const it = setup(() => {}, keys);
+    it.settings.coach = { diary: false };
+    it.own.change(tasks.map((title) => newTask(title)));
+    const view = () => it.views.at(-1)!;
+
+    return {
+      ...it,
+      view,
+      press: (action: BubbleAction) => it.coach.answer(view().id, action),
+      type: (text: string) => it.coach.talk(view().id, text),
+      buttons: () => view().buttons.map(({ action, label }) => `${action}: ${label}`),
+      idOf: (title: string) => it.own.all().find((one) => one.title === title)!.id,
+    };
+  }
+
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  test("comes instead of the first ask in the morning, and is kept to", async () => {
+    const it = morning(["Tax return", "Dishes", "Shopping", "Call the bank"]);
+    it.coach.start();
+    await pass(1);
+    expect(it.view().text).toBe("Good morning! What is today for? Pick up to three.");
+    expect(it.buttons()).toEqual([
+      "pick-1: Tax return",
+      "pick-2: Dishes",
+      "pick-3: Shopping",
+      "pick-any: You choose",
+      "close: Close",
+    ]);
+    await it.press("pick-2");
+    expect(it.view().text).toBe('So today is for "Dishes". Anything else?');
+    expect(it.buttons()).toContain("pick-3: Call the bank");
+    // The name of an open task counts, too.
+    await it.type("call the BANK");
+    await it.press("pick-ready");
+    expect(it.view().text).toContain("Dishes");
+    expect(it.settings.coach!.today).toEqual({
+      day: "2026-12-31",
+      left: [it.idOf("Dishes"), it.idOf("Call the bank")],
+    });
+
+    await it.press("done");
+    expect(it.view().text).toStartWith("You did it!");
+    await it.coach.askNow("tray");
+    expect(it.view().text).toContain("Call the bank");
+    await it.press("done");
+    expect(it.view().text).toStartWith("You did everything you picked for today!");
+    await it.press("pick-enough");
+    await it.press("close");
+    await pass(8 * 60);
+    expect(it.isVisible()).toBe(false);
+    // The user can still ask for more.
+    await it.coach.askNow("tray");
+    expect(it.view().text).toContain("Tax return");
+    it.coach.stop();
+  });
+
+  test("goes on with the others when the user wants that", async () => {
+    const it = morning(["Tax return", "Dishes"]);
+    await it.coach.pickToday();
+    expect(it.view().text).toBe("Pick up to three things for today.");
+    await it.press("pick-2");
+    await it.press("pick-ready");
+    await it.press("done");
+    await it.press("pick-more");
+    expect(it.view().text).toContain("Tax return");
+    it.coach.stop();
+  });
+
+  test("is not asked twice, nor when the evening before said what comes first", async () => {
+    const it = morning(["Tax return", "Dishes"]);
+    it.coach.start();
+    await pass(1);
+    await it.press("close");
+    expect(it.settings.coach!.today).toBeUndefined();
+    await pass(61);
+    expect(it.view().text).toContain("Tax return");
+    it.coach.stop();
+
+    const other = morning(["Tax return", "Dishes"]);
+    const at = new Date(2026, 11, 31, 5).toISOString();
+    other.settings.coach!.promises = { [other.idOf("Dishes")]: at };
+    other.coach.start();
+    await pass(1);
+    expect(other.view().text).toContain("Dishes");
+    expect(other.view().input).toBeUndefined();
+    await other.press("close");
+    await pass(61);
+    expect(other.view().text).toContain("Tax return");
+    other.coach.stop();
+  });
+
+  test("is not asked after noon, for a single task, or when it is off", async () => {
+    const it = morning(["Tax return"]);
+    it.coach.start();
+    await pass(1);
+    expect(it.view().input).toBeUndefined();
+    it.coach.stop();
+
+    const off = morning(["Tax return", "Dishes"]);
+    off.settings.coach!.picks = false;
+    off.coach.start();
+    await pass(1);
+    expect(off.view().input).toBeUndefined();
+    off.coach.stop();
+
+    const late = morning(["Tax return", "Dishes"]);
+    jest.setSystemTime(new Date(2026, 11, 31, 13, 0));
+    late.coach.start();
+    await pass(1);
+    expect(late.view().input).toBeUndefined();
+    late.coach.stop();
+  });
+
+  test("puts something new on the list when no model can understand it", async () => {
+    const it = morning(["Tax return", "Dishes"]);
+    await it.coach.pickToday();
+    await it.type("Water the plants");
+    expect(it.view().text).toBe('So today is for "Water the plan…". Anything else?');
+    await it.press("pick-ready");
+    expect(it.view().text).toContain("Water the plants");
+    it.coach.stop();
+  });
+
+  test("lets the model choose from what the user says", async () => {
+    const it = morning(["Tax return", "Dishes", "Shopping"], { llm: "k" });
+    const answers = [
+      [
+        { type: "tool_use", id: "a", name: "add_task", input: { title: "Gym" } },
+        {
+          type: "tool_use",
+          id: "b",
+          name: "choose_today",
+          input: { titles: ["Gym", "tax return", "No such task"] },
+        },
+      ],
+      [{ type: "text", text: "Gym and taxes, got it!" }],
+    ];
+    const said: string[] = [];
+    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+      said.push(String(init.body));
+      const content = answers.shift()!;
+
+      return Response.json({
+        content,
+        stop_reason: content[0]!.type === "text" ? "end_turn" : "tool_use",
+      });
+    }) as unknown as typeof fetch;
+    await it.coach.pickToday();
+    await it.press("pick-2");
+    await it.type("the gym, and then the taxes");
+    expect(it.view().text).toBe("Gym and taxes, got it!");
+    expect(said[0]).toContain("So today is for");
+    expect(it.settings.coach!.today!.left).toEqual([
+      it.idOf("Dishes"),
+      it.idOf("Gym"),
+      it.idOf("Tax return"),
+    ]);
+    it.coach.stop();
+  });
+
+  test("gives way when the user may be in danger", async () => {
+    const it = morning(["Tax return", "Dishes"]);
+    await it.coach.pickToday();
+    await it.type("I want to die");
+    expect(it.view().text).toStartWith("Thank you for telling me.");
+    expect(it.own.open()).toHaveLength(2);
     it.coach.stop();
   });
 });

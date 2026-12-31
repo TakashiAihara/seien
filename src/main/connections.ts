@@ -159,6 +159,12 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     coach.cheers = false;
   }
 
+  if (update.picks) {
+    delete coach.picks;
+  } else {
+    coach.picks = false;
+  }
+
   if (update.diary) {
     delete coach.diary;
   } else {

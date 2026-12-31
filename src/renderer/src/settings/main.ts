@@ -70,6 +70,7 @@ function render(current: ConnectionForm): void {
   field("looks").checked = current.looks;
   looksAt.value = current.looksAt.join("\n");
   field("cheers").checked = current.cheers;
+  field("picks").checked = current.picks;
   field("diary").checked = current.diary;
   field("diaryAt").value = current.diaryAt;
   field("diaryFolder").value = current.diaryFolder;
@@ -139,6 +140,7 @@ form.addEventListener("submit", (event) => {
       quietInCalls: field("quietInCalls").checked,
       notCalls: linesOf(notCalls),
       cheers: field("cheers").checked,
+      picks: field("picks").checked,
       diary: field("diary").checked,
       diaryAt: field("diaryAt").value,
       diaryFolder: field("diaryFolder").value,
