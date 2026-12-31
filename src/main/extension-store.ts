@@ -87,8 +87,8 @@ export function createExtensionStore(file: string, cipher: Cipher): ExtensionSto
     setServers(servers, taskPlace) {
       // What the user allowed one server does not hold for another that takes its name.
       const permissions = Object.fromEntries(
-        Object.entries(current.permissions).filter(
-          ([name]) => !(name in servers) || samePlace(current.servers[name], servers[name]),
+        Object.entries(current.permissions).filter(([name]) =>
+          samePlace(current.servers[name], servers[name]),
         ),
       );
       save({ servers, permissions, taskPlace });
