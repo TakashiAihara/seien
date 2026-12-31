@@ -37,6 +37,8 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.deciderUrl === "string" &&
     typeof v.deciderModel === "string" &&
     typeof v.intervalMinutes === "number" &&
+    typeof v.judges === "boolean" &&
+    typeof v.forgetHistory === "boolean" &&
     typeof keys === "object" &&
     keys !== null &&
     isKey(keys.kaneo) &&

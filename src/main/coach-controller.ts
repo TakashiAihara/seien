@@ -14,7 +14,14 @@ import {
   wordsFor,
 } from "./coach";
 import { createConversation } from "./conversation";
-import { decidePerformance, defaultDeciderModel, defaultDeciderUrl } from "./decider";
+import {
+  type Decider,
+  decidePerformance,
+  defaultDeciderModel,
+  defaultDeciderUrl,
+  judgeMoment,
+} from "./decider";
+import { type History, summarize } from "./history";
 import { createKaneoSource } from "./kaneo";
 import {
   defaultLlmModel,
@@ -26,6 +33,7 @@ import {
   writeReply,
 } from "./llm";
 import type { Memory, MemoryChange } from "./memory";
+import type { Presence } from "./presence";
 import type { Secrets } from "./secrets";
 import type { Settings } from "./settings";
 import type { CoachTask, TaskSource } from "./tasks";
@@ -34,6 +42,8 @@ export const defaultIntervalMinutes = 60;
 /** How soon after start the first ask comes. */
 const firstAskDelayMs = 15_000;
 const checkEveryMs = 60_000;
+/** Right after an ask, the decision model is not even consulted about the next one. */
+const quietAfterAskMs = 5 * 60_000;
 /** After this long without a word, a conversation no longer holds back the periodic asks. */
 const talkEndsAfterMs = 10 * 60_000;
 
@@ -45,11 +55,14 @@ const untilFormat: Intl.DateTimeFormatOptions = {
   minute: "2-digit",
 };
 
-/** What set an ask off: the clock, the tray menu, or kaneo having just been connected. */
-export type AskTrigger = "timer" | "tray" | "connected";
+/**
+ * What set an ask off: the clock, the decision model finding the moment right, the tray menu, or
+ * kaneo having just been connected.
+ */
+export type AskTrigger = "timer" | "judged" | "tray" | "connected";
 
 export type CoachController = {
-  /** Asks for a task now. Unless the clock set it off, it also says when it has nothing to ask. */
+  /** Asks for a task now. When the user set it off, it also says when it has nothing to ask. */
   askNow(trigger: AskTrigger): Promise<void>;
   /** Handles a button of the view with this id; buttons of an earlier view do nothing. */
   answer(viewId: number, action: BubbleAction): Promise<void>;
@@ -83,6 +96,8 @@ export function createCoachController(options: {
   /** Writes the settings to disk; throws when that fails. */
   persist: () => void;
   memory: Memory;
+  history: History;
+  presence: () => Presence;
   log: ActivityLog;
   locale: Locale;
   createSource?: typeof createKaneoSource;
@@ -97,6 +112,8 @@ export function createCoachController(options: {
   let lastTalkAt = 0;
   /** An ask is being prepared or an answer recorded; neither may start during the other. */
   let busy = false;
+  /** The decision model is being asked about the moment. The user can still do anything. */
+  let judging = false;
   /** Counts how often work was abandoned, so that work can tell that it no longer applies. */
   let generation = 0;
   let abandonedBecause = "";
@@ -145,6 +162,36 @@ export function createCoachController(options: {
     });
   }
 
+  /** The decision model, or undefined when it cannot be used. */
+  function decider(): Decider | undefined {
+    const { url, model } = options.settings.coach?.decider ?? {
+      url: defaultDeciderUrl,
+      model: defaultDeciderModel,
+    };
+    const apiKey = options.secrets().decider;
+
+    // TypeSafe's endpoint needs a key; a local server on another address may not.
+    return apiKey || url !== defaultDeciderUrl ? { url, model, apiKey } : undefined;
+  }
+
+  /** The task to ask for, recorded with what there was to pick from. */
+  function pick(episode: Episode, open: CoachTask[], now: Date): CoachTask | undefined {
+    const snoozes = activeSnoozes(options.settings.coach?.snoozes ?? {}, now);
+    const task = pickTask(open, snoozes, now);
+    episode.record("picked", {
+      task: task ?? null,
+      from: open.map(({ id, title, priority, dueDate }) => ({
+        id,
+        title,
+        priority,
+        dueDate,
+        ...(snoozes[id] === undefined ? {} : { putOffUntil: snoozes[id] }),
+      })),
+    });
+
+    return task;
+  }
+
   async function react(episode: Episode, { event, task, line }: Reaction): Promise<void> {
     const reaction = ++reactions;
     const perform = (performance: Performance) => {
@@ -155,11 +202,6 @@ export function createCoachController(options: {
         episode.record("performed", performance);
       }
     };
-    const decider = options.settings.coach?.decider ?? {
-      url: defaultDeciderUrl,
-      model: defaultDeciderModel,
-    };
-    const key = options.secrets().decider;
 
     if (options.settings.coach?.decidesItself) {
       const model = llm();
@@ -183,8 +225,9 @@ export function createCoachController(options: {
       return;
     }
 
-    // TypeSafe's endpoint needs a key; a local server on another address may not.
-    if (!key && decider.url === defaultDeciderUrl) {
+    const model = decider();
+
+    if (!model) {
       episode.record("default-motion", { reason: "no key for the decision model" });
       perform(defaultPerformance[event]);
       return;
@@ -193,9 +236,7 @@ export function createCoachController(options: {
     try {
       perform(
         await decidePerformance({
-          url: decider.url,
-          model: decider.model,
-          apiKey: key,
+          ...model,
           event,
           task,
           line,
@@ -347,19 +388,7 @@ export function createCoachController(options: {
     }
 
     const now = new Date();
-    const coach = (options.settings.coach ??= {});
-    const snoozes = activeSnoozes(coach.snoozes ?? {}, now);
-    const task = pickTask(open, snoozes, now);
-    episode.record("picked", {
-      task: task ?? null,
-      from: open.map(({ id, title, priority, dueDate }) => ({
-        id,
-        title,
-        priority,
-        dueDate,
-        ...(snoozes[id] === undefined ? {} : { putOffUntil: snoozes[id] }),
-      })),
-    });
+    const task = pick(episode, open, now);
 
     if (!task) {
       if (!manual) {
@@ -398,6 +427,7 @@ export function createCoachController(options: {
 
     question = { task, line, source: tasks, episode };
     say(episode, line, answerButtons());
+    options.history.add("asked");
 
     // Claude saw the task's description and may repeat it, so its line stays out of the request to
     // the decision model.
@@ -448,6 +478,7 @@ export function createCoachController(options: {
       return { event: "error", task, line: words.recordFailed };
     }
 
+    options.history.add(action);
     let noted = true;
 
     try {
@@ -564,16 +595,110 @@ export function createCoachController(options: {
     return { event: "talk", task: undefined, line };
   }
 
-  function tick(): void {
-    const minutes = options.settings.coach?.intervalMinutes ?? defaultIntervalMinutes;
+  /** Whether seien may speak up at all: the user is there, and the bubble is not in use. */
+  function free(present: Presence): boolean {
     const inUse =
       options.bubbleVisible() && !(talking && Date.now() - lastTalkAt >= talkEndsAfterMs);
 
-    if (inUse || Date.now() - lastAskAt < minutes * 60_000) {
+    return !inUse && !busy && !present.away;
+  }
+
+  async function tick(): Promise<void> {
+    // Read every time, because it also learns from it when the user came back.
+    const present = options.presence();
+
+    if (judging || !free(present)) {
       return;
     }
 
-    void askNow("timer");
+    const minutes = options.settings.coach?.intervalMinutes ?? defaultIntervalMinutes;
+    const due = Date.now() - lastAskAt >= minutes * 60_000;
+    const model = options.settings.coach?.judges === false ? undefined : decider();
+
+    if (!model) {
+      if (due) {
+        await askNow("timer");
+      }
+
+      return;
+    }
+
+    if (Date.now() - lastAskAt < quietAfterAskMs) {
+      return;
+    }
+
+    // However the model judges, a user who is there hears from seien after twice the usual time.
+    if (Date.now() - lastAskAt >= 2 * minutes * 60_000 && present.presentMinutes >= 10) {
+      await askNow("timer");
+      return;
+    }
+
+    const started = generation;
+    const askedAt = lastAskAt;
+    judging = true;
+
+    try {
+      const verdict = await judge(model, present, minutes);
+
+      // Meanwhile the user may have started something or left.
+      if (generation !== started || lastAskAt !== askedAt || !free(options.presence())) {
+        return;
+      }
+
+      if (verdict === "ask" || (verdict === "unknown" && due)) {
+        await askNow(verdict === "ask" ? "judged" : "timer");
+      }
+    } finally {
+      judging = false;
+    }
+  }
+
+  /** Whether now is the moment to ask; "unknown" when that could not be found out. */
+  async function judge(
+    model: Decider,
+    present: Presence,
+    intervalMinutes: number,
+  ): Promise<"ask" | "wait" | "unknown"> {
+    const episode = options.log.episode();
+    const tasks = source(episode);
+
+    if (!tasks) {
+      return "wait";
+    }
+
+    const now = new Date();
+
+    try {
+      const open = await tasks.openTasks();
+      const task = pickTask(open, options.settings.coach?.snoozes ?? {}, now);
+
+      if (!task) {
+        return "wait";
+      }
+
+      const verdict = await judgeMoment(
+        { ...model, fetch: episode.fetch("decision model") },
+        {
+          localTime: now.toString(),
+          task: { title: task.title, priority: task.priority, dueDate: task.dueDate },
+          openTasks: open.length,
+          usualMinutesBetweenAsks: intervalMinutes,
+          user: {
+            secondsSinceLastInput: Math.round(present.idleSeconds),
+            minutesAtTheComputer: present.presentMinutes,
+          },
+          history: summarize(options.history.entries(), now),
+        },
+      );
+      episode.record("judged", verdict);
+
+      return verdict.ask ? "ask" : "wait";
+    } catch (error) {
+      console.warn("Could not judge the moment; the clock decides", error);
+      episode.record("failed", { what: "judge the moment", error });
+
+      return "unknown";
+    }
   }
 
   async function askNow(trigger: AskTrigger): Promise<void> {
@@ -583,7 +708,9 @@ export function createCoachController(options: {
 
     const episode = options.log.episode();
     episode.record("ask", { trigger });
-    await exclusively(episode, (stale) => ask(episode, trigger !== "timer", stale));
+    await exclusively(episode, (stale) =>
+      ask(episode, trigger === "tray" || trigger === "connected", stale),
+    );
   }
 
   return {
@@ -663,11 +790,11 @@ export function createCoachController(options: {
     start() {
       firstTimer = setTimeout(() => {
         // The user may have asked from the tray or connected kaneo in the meantime.
-        if (lastAskAt === 0 && !options.bubbleVisible()) {
+        if (lastAskAt === 0 && !options.bubbleVisible() && !options.presence().away) {
           void askNow("timer");
         }
       }, firstAskDelayMs);
-      timer = setInterval(tick, checkEveryMs);
+      timer = setInterval(() => void tick(), checkEveryMs);
     },
 
     stop() {

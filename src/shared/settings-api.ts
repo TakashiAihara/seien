@@ -21,6 +21,8 @@ export type ConnectionForm = {
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
+  /** Whether the decision model chooses the moment to ask, and not only the clock. */
+  judges: boolean;
   /** What the avatar remembers, oldest first. */
   facts: readonly string[];
   /** Which keys are already saved, and which of those the system cannot decrypt right now. */
@@ -44,8 +46,12 @@ export type ConnectionUpdate = {
   deciderUrl: string;
   deciderModel: string;
   intervalMinutes: number;
+  /** Whether the decision model chooses the moment to ask, and not only the clock. */
+  judges: boolean;
   /** What the user changed in the memory. The avatar may have learned more since the page loaded. */
   memory: { add: string[]; remove: string[] };
+  /** Forget when the user was asked and how they answered. */
+  forgetHistory: boolean;
   keys: { kaneo: string | null; llm: string | null; decider: string | null };
 };
 

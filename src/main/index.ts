@@ -6,6 +6,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  powerMonitor,
   safeStorage,
   screen,
   shell,
@@ -33,7 +34,9 @@ import {
 import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel, defaultLlmUrl } from "./llm";
+import { createHistory } from "./history";
 import { createMemory } from "./memory";
+import { awayAfterSeconds, createPresence } from "./presence";
 import { loadPage, rendererPreload } from "./pages";
 import { isReachable } from "./placement";
 import { type KeyStore, keyState, loadSecrets, saveSecrets } from "./secrets";
@@ -308,6 +311,11 @@ if (!app.requestSingleInstanceLock()) {
     let bubble: Bubble | undefined;
     let coach: CoachController | undefined;
     const memory = createMemory(join(app.getPath("userData"), "memory.json"));
+    const history = createHistory(join(app.getPath("userData"), "history.json"));
+    const presence = createPresence(() => ({
+      idleSeconds: powerMonitor.getSystemIdleTime(),
+      locked: powerMonitor.getSystemIdleState(awayAfterSeconds) === "locked",
+    }));
     const log = createActivityLog({
       sink: createDailyFiles(logDirectory, maxLogBytes),
       secrets: () => Object.values(keys.secrets),
@@ -342,6 +350,8 @@ if (!app.requestSingleInstanceLock()) {
       secrets: () => keys.secrets,
       persist: () => saveSettings(settingsFile, settings),
       memory,
+      history,
+      presence,
       log,
       locale: localeOf(app.getLocale()),
     });
@@ -362,6 +372,7 @@ if (!app.requestSingleInstanceLock()) {
           deciderUrl: coachSettings.decider?.url ?? defaultDeciderUrl,
           deciderModel: coachSettings.decider?.model ?? defaultDeciderModel,
           intervalMinutes: coachSettings.intervalMinutes ?? defaultIntervalMinutes,
+          judges: coachSettings.judges !== false,
           saved: {
             kaneo: keyState(keys, "kaneo"),
             llm: keyState(keys, "llm"),
@@ -375,6 +386,11 @@ if (!app.requestSingleInstanceLock()) {
         if (update.memory.add.length > 0 || update.memory.remove.length > 0) {
           memory.change(update.memory);
           log.record("memory-changed", { by: "the user", ...update.memory });
+        }
+
+        if (update.forgetHistory) {
+          history.clear();
+          log.record("history-cleared");
         }
 
         const before = { coach: settings.coach ?? {}, keys };

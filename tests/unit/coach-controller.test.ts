@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
 import type { BrowserWindow } from "electron";
 import { createActivityLog } from "../../src/main/activity-log";
 import type { Bubble } from "../../src/main/bubble";
 import { createCoachController } from "../../src/main/coach-controller";
+import type { HistoryEntry, HistoryKind } from "../../src/main/history";
 import { changeFacts, type Memory, type MemoryChange } from "../../src/main/memory";
+import type { Presence } from "../../src/main/presence";
 import type { Secrets } from "../../src/main/secrets";
 import type { Settings } from "../../src/main/settings";
 import type { CoachTask, TaskSource } from "../../src/main/tasks";
@@ -86,6 +88,8 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     facts: () => facts,
     change: (change: MemoryChange) => void (facts = changeFacts(facts, change)),
   };
+  const history: HistoryEntry[] = [];
+  const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
     bubble: () => bubble,
@@ -94,6 +98,12 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     secrets: () => keys,
     persist,
     memory,
+    history: {
+      entries: () => history,
+      add: (kind: HistoryKind) => void history.push({ at: new Date().toISOString(), kind }),
+      clear: () => void history.splice(0),
+    },
+    presence: () => presence,
     log: createActivityLog({
       sink: (line) => logged.push(JSON.parse(line)),
       secrets: () => ["k-secret"],
@@ -117,6 +127,8 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     episodes,
     settings,
     memory,
+    history,
+    presence,
     a,
     b,
     isVisible: () => visible,
@@ -601,5 +613,162 @@ describe("talking", () => {
 
     expect(views).toHaveLength(1);
     expect(focused()).toBe(1);
+  });
+});
+
+describe("the moment to ask", () => {
+  const minute = 60_000;
+  let answers: ({ choice: string; confidence?: number } | "down")[];
+  let asked: { state: string }[];
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    answers = [];
+    asked = [];
+    spyOn(globalThis, "fetch").mockImplementation((async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { state: string; questions: object };
+
+      if (!("moment" in body.questions)) {
+        return Response.json({
+          answers: { emotion: { choice: "happy" }, gesture: { choice: "none" } },
+        });
+      }
+
+      asked.push(body);
+      const answer = answers.shift() ?? { choice: "wait", confidence: 1 };
+
+      return answer === "down"
+        ? new Response("", { status: 503 })
+        : Response.json({ answers: { moment: answer } });
+    }) as unknown as typeof fetch);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    (globalThis.fetch as unknown as { mockRestore(): void }).mockRestore();
+  });
+
+  /** Lets time pass minute by minute, with the work each minute sets off. */
+  async function pass(minutes: number): Promise<void> {
+    for (let i = 0; i < minutes; i += 1) {
+      jest.advanceTimersByTime(minute);
+
+      for (let turn = 0; turn < 50; turn += 1) {
+        await Promise.resolve();
+      }
+    }
+  }
+
+  /** Started, with the first question already asked and put off. */
+  async function started(keys: Secrets = { kaneo: "k", decider: "d" }) {
+    const it = setup(() => {}, keys);
+    it.coach.start();
+    await pass(1);
+    expect(it.views).toHaveLength(1);
+    await it.coach.answer(it.views[0]!.id, "close");
+    asked = [];
+
+    return it;
+  }
+
+  test("leaves the model alone right after an ask, then asks it every minute", async () => {
+    const { views, coach } = await started();
+    await pass(3);
+    expect(asked).toHaveLength(0);
+    await pass(5);
+    expect(asked.length).toBeGreaterThanOrEqual(4);
+    expect(views).toHaveLength(1);
+    coach.stop();
+  });
+
+  test("speaks up when the model finds the moment right, before the usual time", async () => {
+    const { views, coach, logged } = await started();
+    answers = [{ choice: "wait" }, { choice: "ask", confidence: 0.9 }];
+    await pass(8);
+    expect(views).toHaveLength(2);
+    expect(logged.filter((entry) => entry.type === "ask").at(-1)?.trigger).toBe("judged");
+    expect(JSON.parse(asked[0]!.state)).toMatchObject({
+      task: { title: "t1", priority: "none", dueDate: null },
+      openTasks: 2,
+      usualMinutesBetweenAsks: 60,
+      user: { secondsSinceLastInput: 3, minutesAtTheComputer: 5 },
+      history: { latestAnswers: [] },
+    });
+    coach.stop();
+  });
+
+  test("takes an unsure yes for a no", async () => {
+    const { views, coach } = await started();
+    answers = [{ choice: "ask", confidence: 0.3 }];
+    await pass(8);
+    expect(views).toHaveLength(1);
+    coach.stop();
+  });
+
+  test("falls back to the clock when the model does not answer", async () => {
+    const { views, coach } = await started();
+    answers = Array.from({ length: 100 }, () => "down" as const);
+    await pass(50);
+    expect(views).toHaveLength(1);
+    await pass(15);
+    expect(views).toHaveLength(2);
+    coach.stop();
+  });
+
+  test("goes by the clock alone without a decision model or when told to", async () => {
+    for (const keys of [{ kaneo: "k" }, { kaneo: "k", decider: "d" }]) {
+      const { views, coach, settings } = await started(keys);
+      settings.coach!.judges = false;
+      await pass(50);
+      expect(views).toHaveLength(1);
+      await pass(15);
+      expect(views).toHaveLength(2);
+      expect(asked).toHaveLength(0);
+      coach.stop();
+    }
+  });
+
+  test("speaks up after twice the usual time even when the model keeps waiting", async () => {
+    const { views, coach, presence } = await started();
+    presence.presentMinutes = 30;
+    await pass(110);
+    expect(views).toHaveLength(1);
+    await pass(15);
+    expect(views).toHaveLength(2);
+    coach.stop();
+  });
+
+  test("says nothing to an empty chair, and asks once the user is back", async () => {
+    const { views, coach, presence } = await started({ kaneo: "k" });
+    presence.away = true;
+    await pass(120);
+    expect(views).toHaveLength(1);
+    presence.away = false;
+    await pass(1);
+    expect(views).toHaveLength(2);
+    coach.stop();
+  });
+
+  test("does not speak up when the user left or started talking while the model was thinking", async () => {
+    const { views, coach, presence } = await started();
+    const answer = Promise.withResolvers<Response>();
+    (globalThis.fetch as unknown as ReturnType<typeof spyOn>).mockImplementation(
+      () => answer.promise,
+    );
+    await pass(6);
+    presence.away = true;
+    answer.resolve(Response.json({ answers: { moment: { choice: "ask", confidence: 1 } } }));
+    await pass(1);
+    expect(views).toHaveLength(1);
+    coach.stop();
+  });
+
+  test("remembers when it asked and what the answer was, but not for which task", async () => {
+    const { coach, views, history } = await started();
+    await coach.askNow("tray");
+    await coach.answer(views.at(-1)!.id, "later");
+    expect(history.map((entry) => entry.kind)).toEqual(["asked", "asked", "later"]);
+    expect(JSON.stringify(history)).not.toContain("t1");
+    coach.stop();
   });
 });

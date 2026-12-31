@@ -63,6 +63,8 @@ function render(current: ConnectionForm): void {
   field("deciderUrl").value = current.deciderUrl;
   field("deciderModel").value = current.deciderModel;
   field("intervalMinutes").value = String(current.intervalMinutes);
+  field("judges").checked = current.judges;
+  field("forgetHistory").checked = false;
 
   for (const name of ["kaneoKey", "llmKey", "deciderKey"]) {
     field(name).value = "";
@@ -107,6 +109,8 @@ form.addEventListener("submit", (event) => {
       deciderUrl: field("deciderUrl").value,
       deciderModel: field("deciderModel").value,
       intervalMinutes: Number(field("intervalMinutes").value),
+      judges: field("judges").checked,
+      forgetHistory: field("forgetHistory").checked,
       keys: {
         kaneo: keyUpdate("kaneo"),
         llm: keyUpdate("llm"),

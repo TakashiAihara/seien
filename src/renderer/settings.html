@@ -91,6 +91,17 @@
           >Ask every (minutes)
           <input name="intervalMinutes" type="number" min="1" max="1440" step="1"
         /></label>
+        <label class="check"
+          ><input name="judges" type="checkbox" /> Let the decision model choose the moment</label
+        >
+        <p class="note">
+          Once a minute it is told the task seien would ask for, how long you have been at the
+          computer, and when you answered before. It never learns what you type.
+        </p>
+        <label class="check"
+          ><input name="forgetHistory" type="checkbox" /> Forget when I was asked and how I
+          answered</label
+        >
       </fieldset>
 
       <p id="storage" class="note"></p>

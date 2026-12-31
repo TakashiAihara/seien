@@ -1,8 +1,8 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
 
 import { isAvatarPercent } from "./avatar-size";
 import { type BubbleSpot, isBubbleSpot } from "./bubble-placement";
+import { writeJsonFile } from "./json-file";
 
 /** Where seien finds tasks and which models it asks. Keys live in the secrets file, never here. */
 export type CoachSettings = {
@@ -18,6 +18,8 @@ export type CoachSettings = {
   decidesItself?: boolean;
   decider?: { url: string; model: string };
   intervalMinutes?: number;
+  /** False when only the clock should decide when to ask; the decision model does by default. */
+  judges?: boolean;
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
   snoozes?: Record<string, string>;
 };
@@ -83,6 +85,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
     nonEmptyString(decider.model)
   ) {
     coach.decider = { url: decider.url, model: decider.model };
+  }
+
+  if (source.judges === false) {
+    coach.judges = false;
   }
 
   if (
@@ -164,20 +170,5 @@ export function loadSettings(file: string): Settings {
 }
 
 export function saveSettings(file: string, settings: Settings): void {
-  const temporary = `${file}.tmp`;
-
-  mkdirSync(dirname(file), { recursive: true });
-
-  try {
-    writeFileSync(temporary, JSON.stringify(settings));
-    renameSync(temporary, file);
-  } catch (error) {
-    try {
-      rmSync(temporary, { force: true });
-    } catch {
-      // Preserve the original write or rename failure.
-    }
-
-    throw error;
-  }
+  writeJsonFile(file, settings);
 }

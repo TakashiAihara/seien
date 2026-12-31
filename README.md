@@ -19,6 +19,12 @@ A desktop avatar that asks you to do your tasks and cheers you on
   - `Done` (やった) moves the task to the project's finished column and leaves a comment.
   - `Later` (あとで) leaves a comment and puts the task off for two hours.
 - It asks again on the interval you set (60 minutes by default), or now with `Ask for a task now`.
+  With a decision model, the model looks at the moment once a minute and may ask sooner, or wait for
+  up to twice that long. It is told the task, how long you have been at the computer, and when you
+  answered before. Switch this off in the settings.
+- It stays quiet while you are away: no key or mouse for 5 minutes, or a locked screen. It never
+  learns what you type. When it asked and how you answered stays in `history.json` in the settings
+  folder for 60 days, without the task; clear it in the settings.
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
 - Instead of Claude, a model on your own computer or network can write what the avatar says: any server
   with the Anthropic Messages API (`/v1/messages`), such as [Ollama](https://ollama.com). Enter its

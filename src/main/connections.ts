@@ -106,6 +106,12 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
   coach.decider = { url: deciderUrl, model: update.deciderModel.trim() || defaultDeciderModel };
   coach.intervalMinutes = update.intervalMinutes;
 
+  if (update.judges) {
+    delete coach.judges;
+  } else {
+    coach.judges = false;
+  }
+
   return { coach, keys };
 }
 

@@ -9,6 +9,7 @@ import {
 } from "../shared/performance";
 import type { CoachEvent, Locale } from "./coach";
 import { endpointProblem } from "./endpoint";
+import type { HistorySummary } from "./history";
 import type { CoachTask } from "./tasks";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -113,48 +114,35 @@ export function readPerformance(text: string): Performance {
   throw new DeciderError("The model answered outside the choices");
 }
 
-function choiceOf(answers: unknown, name: string): unknown {
-  if (typeof answers !== "object" || answers === null) {
-    return undefined;
-  }
+function answerTo(answers: unknown, name: string): { choice?: unknown; confidence?: unknown } {
+  const answer = (answers as Record<string, unknown> | null | undefined)?.[name];
 
-  const answer = (answers as Record<string, unknown>)[name];
-
-  return typeof answer === "object" && answer !== null
-    ? (answer as { choice?: unknown }).choice
-    : undefined;
+  return typeof answer === "object" && answer !== null ? answer : {};
 }
 
-/** Asks a decision model (POST /v1/systemone) which expression and motion fit the moment. */
-export async function decidePerformance(options: {
-  url: string;
-  model: string;
-  apiKey: string | undefined;
-  event: CoachEvent;
-  task: CoachTask | undefined;
-  line: string;
-  locale: Locale;
-  fetch?: Fetch;
-}): Promise<Performance> {
-  if (endpointProblem(options.url) !== undefined) {
+/** How to reach the decision model. */
+export type Decider = { url: string; model: string; apiKey: string | undefined };
+
+/** Puts questions to a decision model (POST /v1/systemone) and returns its answers unchecked. */
+async function decide(
+  { url, model, apiKey }: Decider,
+  request: { state: string; questions: object; fetch?: Fetch | undefined },
+): Promise<unknown> {
+  if (endpointProblem(url) !== undefined) {
     throw new DeciderError("The decision model address must be https, or http on your own network");
   }
 
   const headers: Record<string, string> = { "content-type": "application/json" };
 
   // A local server such as Wald needs no key.
-  if (options.apiKey) {
-    headers.authorization = `Bearer ${options.apiKey}`;
+  if (apiKey) {
+    headers.authorization = `Bearer ${apiKey}`;
   }
 
-  const response = await (options.fetch ?? fetch)(options.url, {
+  const response = await (request.fetch ?? fetch)(url, {
     method: "POST",
     headers,
-    body: JSON.stringify({
-      state: performanceState(options.event, options.task, options.line, options.locale),
-      model: options.model,
-      questions: performanceQuestions,
-    }),
+    body: JSON.stringify({ state: request.state, model, questions: request.questions }),
     redirect: "error",
     signal: AbortSignal.timeout(5_000),
   });
@@ -163,13 +151,73 @@ export async function decidePerformance(options: {
     throw new DeciderError(`The decision model answered ${response.status}`);
   }
 
-  const body = (await response.json()) as { answers?: unknown };
-  const emotion = choiceOf(body.answers, "emotion");
-  const gesture = choiceOf(body.answers, "gesture");
+  return ((await response.json()) as { answers?: unknown }).answers;
+}
+
+/** Asks which expression and motion fit the moment. */
+export async function decidePerformance(
+  options: Decider & {
+    event: CoachEvent;
+    task: CoachTask | undefined;
+    line: string;
+    locale: Locale;
+    fetch?: Fetch;
+  },
+): Promise<Performance> {
+  const answers = await decide(options, {
+    state: performanceState(options.event, options.task, options.line, options.locale),
+    questions: performanceQuestions,
+    fetch: options.fetch,
+  });
+  const emotion = answerTo(answers, "emotion").choice;
+  const gesture = answerTo(answers, "gesture").choice;
 
   if (!isEmotion(emotion) || !isGesture(gesture)) {
     throw new DeciderError("The decision model answered outside the choices");
   }
 
   return { emotion, gesture };
+}
+
+/** What is known when seien wonders whether to ask for a task now. */
+export type Moment = {
+  localTime: string;
+  task: Pick<CoachTask, "title" | "priority" | "dueDate">;
+  openTasks: number;
+  usualMinutesBetweenAsks: number;
+  user: { secondsSinceLastInput: number; minutesAtTheComputer: number };
+  history: HistorySummary;
+};
+
+const momentQuestions = {
+  moment: {
+    type: "choice",
+    instructions:
+      "A desktop avatar asks its user to do one task at a time. The state holds the task it would ask for, how long the user has been at the computer, and how they answered before. Decide whether to ask now, or to stay quiet and look again in a minute.",
+    criteria: {
+      ask: "Now is a good moment: the task is urgent or due soon, or about the usual time has passed since the last ask and nothing speaks against it",
+      wait: "Better to stay quiet: the user was asked not long ago, has just put a task off, has only just come back, or mostly puts tasks off around this hour, and the task can wait",
+    },
+  },
+} as const;
+
+/** Asks whether this is the moment to speak up. An unsure yes counts as no. */
+export async function judgeMoment(
+  decider: Decider & { fetch?: Fetch },
+  moment: Moment,
+): Promise<{ ask: boolean; choice: "ask" | "wait"; confidence: number | null }> {
+  const answers = await decide(decider, {
+    state: JSON.stringify(moment),
+    questions: momentQuestions,
+    fetch: decider.fetch,
+  });
+  const { choice, confidence } = answerTo(answers, "moment");
+
+  if (choice !== "ask" && choice !== "wait") {
+    throw new DeciderError("The decision model answered outside the choices");
+  }
+
+  const sure = typeof confidence === "number" ? confidence : null;
+
+  return { ask: choice === "ask" && (sure ?? 1) >= 0.5, choice, confidence: sure };
 }
