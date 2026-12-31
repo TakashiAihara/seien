@@ -46,7 +46,7 @@ seien がどう振る舞うかの決まりです。機能が増えても、性�
 | 9           | 決まった文は 3 通りから、しばらく言っていないものを選ぶ。モデルには、最近その人に言った文を渡す                                    |
 | 11、12      | `src/main/presence.ts`、`src/main/foreground.ts`、`src/main/quiet.ts`                                                              |
 | 14          | `src/main/look.ts` と、`src/main/llm.ts` の `pictureRules`                                                                         |
-| 16          | 道具の許可を聞く吹き出し (`src/main/mcp.ts`)                                                                                       |
+| 16          | 道具の許可を聞く吹き出し (`src/main/coach-controller.ts`)。「次から聞かない」を選んだ道具は聞かない                                |
 | 17、18、19  | `src/main/care.ts`                                                                                                                 |
 
 モデルへの指示で守っているものは、必ず守られるとは限りません。17 と 18 は、コードでも確かめています。
