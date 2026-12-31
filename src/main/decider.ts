@@ -25,6 +25,8 @@ const eventMeaning: Record<CoachEvent, string> = {
   nothing: "There is no task to ask for right now.",
   error: "Something went wrong, and the avatar is telling the user so.",
   cheer: "The avatar noticed what the user is working on and is cheering them on.",
+  step: "The task is too much for the user right now, and the avatar is gently asking for one tiny first step instead.",
+  "step-done": "The user just did a tiny first step, and the avatar is happy that they got going.",
   talk: "The avatar is answering the user in a conversation.",
 };
 

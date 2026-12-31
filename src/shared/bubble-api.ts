@@ -3,6 +3,10 @@ import type { Emotion } from "./performance";
 export const bubbleActions = [
   "done",
   "later",
+  // The task is too much right now: ask for a tiny first step, or for one after that.
+  "smaller",
+  "step-done",
+  "next-step",
   // When to ask again, after "later".
   "in-an-hour",
   "today",

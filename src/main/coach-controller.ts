@@ -34,10 +34,12 @@ import {
   type Llm,
   pickMoment,
   pickPerformance,
+  type Step,
   talkContext,
   writeAsk,
   writeCheer,
   writeReply,
+  writeStep,
 } from "./llm";
 import type { Look } from "./look";
 import type { Memory, MemoryChange } from "./memory";
@@ -92,7 +94,14 @@ export type CoachController = {
 };
 
 /** The open question, with the place its task came from: the answer goes back there. */
-type Question = { task: CoachTask; line: string; source: TaskSource; episode: Episode };
+type Question = {
+  task: CoachTask;
+  line: string;
+  source: TaskSource;
+  episode: Episode;
+  /** The tiny steps asked for since the task was too much at once. */
+  steps: Step[];
+};
 
 /**
  * What the avatar reacts to once the bubble shows. `line` goes to the decision model, so it never
@@ -321,10 +330,27 @@ export function createCoachController(options: {
   /** Tells the user that the avatar looked at this app. */
   const noteOf = (saw: string | undefined) => (saw === undefined ? {} : { note: words.saw(saw) });
   const closeOnly = (): BubbleView["buttons"] => [{ action: "close", label: words.closeButton }];
-  const answerButtons = (): BubbleView["buttons"] => [
-    { action: "done", label: words.doneButton },
-    { action: "later", label: words.laterButton },
-  ];
+  /** The answers to the open question: to the task, or to the step it was cut down to. */
+  const answerButtons = (): BubbleView["buttons"] => {
+    const later = { action: "later" as const, label: words.laterButton };
+    const step = question?.steps.at(-1);
+
+    if (step && step.outcome === undefined) {
+      return [
+        { action: "step-done", label: words.stepDoneButton },
+        { action: "smaller", label: words.evenSmallerButton },
+        later,
+      ];
+    }
+
+    return [
+      { action: "done", label: words.doneButton },
+      step?.outcome === "done"
+        ? { action: "next-step", label: words.nextStepButton }
+        : { action: "smaller", label: words.smallerButton },
+      later,
+    ];
+  };
 
   /** Says something and listens. The open question can still be answered with its buttons. */
   function sayAndListen(
@@ -488,7 +514,7 @@ export function createCoachController(options: {
       episode.record("default-line", { reason: "no model is set up" });
     }
 
-    question = { task, line, source: tasks, episode };
+    question = { task, line, source: tasks, episode, steps: [] };
     say(episode, line, answerButtons(), undefined, seen?.app);
     options.history.add("asked");
 
@@ -691,6 +717,53 @@ export function createCoachController(options: {
     }
 
     return { event: "done", task, line };
+  }
+
+  /** Asks for a tiny step instead of the whole task. The task stays open until the user says so. */
+  async function shrink(asked: Question, stale: () => boolean): Promise<Reaction | undefined> {
+    const { task, episode, steps } = asked;
+    const last = steps.at(-1);
+
+    if (last) {
+      last.outcome ??= "too much";
+    }
+
+    const fixed = words.steps(task.title);
+    let line = fixed[Math.min(steps.length, fixed.length - 1)]!;
+    const model = llm();
+
+    if (model) {
+      show({ text: words.thinking, thinking: true, buttons: closeOnly() });
+      // Closing the bubble now lets go of the answer that is on its way.
+      talking = true;
+      lastTalkAt = Date.now();
+
+      try {
+        line = await writeStep({
+          ...model,
+          task,
+          steps,
+          locale: options.locale,
+          now: new Date(),
+          facts: facts() ?? [],
+          fetch: episode.fetch(logName(model)),
+        });
+      } catch (error) {
+        console.warn("The model did not write a step; using a fixed one", error);
+        episode.record("default-line", { reason: "the model failed", error });
+      }
+
+      if (stale()) {
+        return undefined;
+      }
+    }
+
+    steps.push({ text: line });
+    asked.line = line;
+    say(episode, line, answerButtons());
+
+    // The step can repeat what the task's description says.
+    return { event: "step", task, line: fixed[0]! };
   }
 
   /** Changes the memory; false when that could not be written down. */
@@ -1074,7 +1147,35 @@ export function createCoachController(options: {
 
       const answered = question;
 
-      if (busy || !answered || (action !== "done" && action !== "later")) {
+      if (busy || !answered) {
+        return;
+      }
+
+      if (action === "smaller" || action === "next-step") {
+        answered.episode.record("answered", { answer: action, task: answered.task.title });
+        await exclusively(answered.episode, (stale) => shrink(answered, stale));
+        return;
+      }
+
+      if (action === "step-done") {
+        const step = answered.steps.at(-1);
+
+        if (step) {
+          step.outcome = "done";
+        }
+
+        answered.episode.record("answered", { answer: action, task: answered.task.title });
+        answered.line = words.stepDone;
+        say(answered.episode, words.stepDone, answerButtons());
+        await react(answered.episode, {
+          event: "step-done",
+          task: answered.task,
+          line: words.stepDone,
+        });
+        return;
+      }
+
+      if (action !== "done" && action !== "later") {
         return;
       }
 

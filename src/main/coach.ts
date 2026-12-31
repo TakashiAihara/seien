@@ -4,7 +4,16 @@ import type { CoachTask } from "./tasks";
 export type Locale = "ja" | "en";
 
 /** The moments the avatar reacts to. */
-export type CoachEvent = "ask" | "done" | "later" | "nothing" | "error" | "talk" | "cheer";
+export type CoachEvent =
+  | "ask"
+  | "done"
+  | "later"
+  | "nothing"
+  | "error"
+  | "talk"
+  | "cheer"
+  | "step"
+  | "step-done";
 
 const priorityRank: Record<CoachTask["priority"], number> = {
   urgent: 0,
@@ -100,6 +109,8 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   error: { emotion: "sad", gesture: "none" },
   talk: { emotion: "happy", gesture: "nod" },
   cheer: { emotion: "happy", gesture: "cheer" },
+  step: { emotion: "relaxed", gesture: "nod" },
+  "step-done": { emotion: "happy", gesture: "cheer" },
 };
 
 const words = {
@@ -120,6 +131,17 @@ const words = {
     noteFailed: "kaneo へのコメントだけは残せませんでした。",
     doneButton: "やった",
     laterButton: "あとで",
+    smallerButton: "小さくして",
+    evenSmallerButton: "もっと小さく",
+    stepDoneButton: "できた",
+    nextStepButton: "次の一歩",
+    /** Tiny first steps for any task, when no model can think of one. */
+    steps: (title: string) => [
+      `では「${title}」に使うものを 1 つだけ、目の前に出してみませんか？それだけで大丈夫です。`,
+      `「${title}」を開いて、眺めるだけにしましょう。何もしなくて大丈夫です。`,
+      "まず深呼吸を 1 回だけ。それも立派な一歩です。",
+    ],
+    stepDone: "いいですね、もう始まっていますよ！このまま続けられそうですか？",
     closeButton: "閉じる",
     greeting: "はい、どうしました？",
     thinking: "…",
@@ -164,6 +186,16 @@ const words = {
     noteFailed: "Only the comment in kaneo is missing.",
     doneButton: "Done",
     laterButton: "Later",
+    smallerButton: "Too much",
+    evenSmallerButton: "Even smaller",
+    stepDoneButton: "Did it",
+    nextStepButton: "Next step",
+    steps: (title: string) => [
+      `Then just put one thing you need for "${title}" in front of you. That's all.`,
+      `Just open "${title}" and look at it. You don't have to do anything.`,
+      "Just take one deep breath. That's a real step too.",
+    ],
+    stepDone: "Nice, you've already started! Think you can keep going?",
     closeButton: "Close",
     greeting: "Hi! What's up?",
     thinking: "…",

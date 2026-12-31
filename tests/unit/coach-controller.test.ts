@@ -270,7 +270,10 @@ describe("createCoachController", () => {
       task: { id: "t1" },
       from: [{ id: "t1" }, { id: "t2" }],
     });
-    expect(logged[3]).toMatchObject({ text: views[0]!.text, buttons: ["Done", "Later"] });
+    expect(logged[3]).toMatchObject({
+      text: views[0]!.text,
+      buttons: ["Done", "Too much", "Later"],
+    });
     expect(logged[6]).toMatchObject({ answer: "done", task: "t1" });
     expect(logged[9]).toMatchObject({ emotion: "happy", gesture: "celebrate" });
   });
@@ -544,7 +547,12 @@ describe("talking", () => {
     await coach.askNow("tray");
     coach.openTalk();
     expect(views[1]!.text).toBe("Do t1!");
-    expect(views[1]!.buttons.map((button) => button.action)).toEqual(["done", "later", "close"]);
+    expect(views[1]!.buttons.map((button) => button.action)).toEqual([
+      "done",
+      "smaller",
+      "later",
+      "close",
+    ]);
 
     await coach.talk(views[1]!.id, "it's hard");
     expect(sent[1]!.system).toContain('"youJustAskedFor":"t1"');
@@ -820,6 +828,63 @@ describe("the moment to ask", () => {
     expect(sent[0]).toBe("https://own/v1/chat/completions");
     expect(views).toHaveLength(2);
     coach.stop();
+  });
+
+  describe("when the task is too much", () => {
+    const actions = (view: BubbleView) => view.buttons.map((button) => button.action);
+
+    test("asks for smaller and smaller steps, and leaves the task open", async () => {
+      const { coach, views, calls } = await started({ kaneo: "k" });
+      await coach.askNow("tray");
+      calls.length = 0;
+      expect(actions(views.at(-1)!)).toEqual(["done", "smaller", "later"]);
+      await coach.answer(views.at(-1)!.id, "smaller");
+      const first = views.at(-1)!;
+      expect(actions(first)).toEqual(["step-done", "smaller", "later"]);
+      await coach.answer(first.id, "smaller");
+      expect(views.at(-1)!.text).not.toBe(first.text);
+      await coach.answer(views.at(-1)!.id, "step-done");
+      expect(actions(views.at(-1)!)).toEqual(["done", "next-step", "later"]);
+      expect(calls).toEqual([]);
+      await coach.answer(views.at(-1)!.id, "done");
+      expect(calls).toEqual(["a:complete t1", "a:note t1"]);
+      coach.stop();
+    });
+
+    test("tells the model which steps were too much, and drops its answer when closed", async () => {
+      const { coach, views, settings } = await started({ kaneo: "k" });
+      await coach.askNow("tray");
+      Object.assign(settings.coach!, { llmUrl: "https://own/v1", llmApi: "openai" });
+      const bodies: string[] = [];
+      const held = Promise.withResolvers<void>();
+      (globalThis.fetch as unknown as ReturnType<typeof spyOn>).mockImplementation(
+        async (_url: string, init: RequestInit) => {
+          bodies.push(String(init.body));
+
+          if (bodies.length === 3) {
+            await held.promise;
+          }
+
+          return Response.json({ choices: [{ message: { content: `Step ${bodies.length}` } }] });
+        },
+      );
+      await coach.answer(views.at(-1)!.id, "smaller");
+      expect(views.at(-1)!.text).toBe("Step 1");
+      await coach.answer(views.at(-1)!.id, "smaller");
+      expect(views.at(-1)!.text).toBe("Step 2");
+      const sent = JSON.parse(JSON.parse(bodies[1]!).messages[1].content);
+      expect(sent.stepsSoFar).toEqual([{ text: "Step 1", outcome: "too much" }]);
+
+      const third = coach.answer(views.at(-1)!.id, "smaller");
+      await pass(0);
+      expect(views.at(-1)!.thinking).toBe(true);
+      const shown = views.length;
+      await coach.answer(views.at(-1)!.id, "close");
+      held.resolve();
+      await third;
+      expect(views).toHaveLength(shown);
+      coach.stop();
+    });
   });
 
   describe("after later", () => {

@@ -17,6 +17,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
   project ID and an API key. seien then asks you for one open task at a time in a speech bubble,
   most urgent first, and records your answer in kaneo:
   - `Done` (やった) moves the task to the project's finished column and leaves a comment.
+  - `Too much` (小さくして) asks for one tiny first step instead, and for a smaller one if that is still
+    too much. The task stays open until you say it is done.
   - `Later` (あとで) puts the task off and lets you choose until when: in an hour, today, or in the
     morning. At that time seien asks for it first, once you are there. Without a choice it is two hours.
     kaneo gets a comment with the time.
