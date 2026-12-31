@@ -16,10 +16,34 @@ const current: Connections = {
 const keep: ConnectionUpdate = {
   kaneoUrl: "https://a.example.com",
   kaneoProjectId: "p1",
+  llmApi: "anthropic",
+  llmUrl: "https://api.anthropic.com",
   llmModel: "claude-opus-5-5",
+  instructions: "",
+  remembers: true,
+  decidesItself: false,
   deciderUrl: jev,
   deciderModel: "jev-latest",
   intervalMinutes: 30,
+  strength: "normal",
+  togetherMinutes: 25,
+  looksForUpdates: true,
+  lively: true,
+  judges: true,
+  sharesApp: false,
+  looks: false,
+  looksAt: [],
+  cheers: true,
+  picks: true,
+  diary: true,
+  quietFrom: "",
+  quietTo: "",
+  quietInCalls: true,
+  notCalls: [],
+  diaryAt: "21:00",
+  diaryFolder: "",
+  learnsFromDiary: true,
+  forgetHistory: false,
   keys: { kaneo: "", llm: "", decider: "" },
 };
 
@@ -31,6 +55,33 @@ describe("updateConnections", () => {
     expect(next.coach.snoozes).toEqual(current.coach.snoozes);
     expect(next.coach.intervalMinutes).toBe(30);
     expect(kaneoChanged(current, next)).toBe(false);
+  });
+
+  test("sets the instructions, and forgets them when the field is emptied", () => {
+    const set = updateConnections(current, { ...keep, instructions: "  Be brief.\n" });
+    expect(set.coach.instructions).toBe("Be brief.");
+
+    const emptied = updateConnections({ ...current, coach: set.coach }, keep);
+    expect(emptied.coach).not.toHaveProperty("instructions");
+  });
+
+  test("forgets the model's key on a change of server, and keeps the server's bare address", () => {
+    const own = { ...keep, llmUrl: " http://localhost:11434/v1/ ", llmModel: "qwen" };
+    const next = updateConnections(current, own);
+    expect(next.coach).toMatchObject({ llmUrl: "http://localhost:11434", llmModel: "qwen" });
+    expect(next.keys.secrets).toEqual({ kaneo: "ka", decider: "da" });
+
+    const typed = updateConnections(current, { ...own, keys: { ...own.keys, llm: "mine" } });
+    expect(typed.keys.secrets.llm).toBe("mine");
+
+    const back = updateConnections(typed, { ...keep, llmUrl: "" });
+    expect(back.coach).not.toHaveProperty("llmUrl");
+    expect(back.keys.secrets).not.toHaveProperty("llm");
+  });
+
+  test("writes down only that the memory is off", () => {
+    expect(updateConnections(current, keep).coach).not.toHaveProperty("remembers");
+    expect(updateConnections(current, { ...keep, remembers: false }).coach.remembers).toBe(false);
   });
 
   test("removes and replaces keys", () => {

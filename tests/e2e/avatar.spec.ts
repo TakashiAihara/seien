@@ -24,10 +24,11 @@ const probes = [
   [311, 428, offAvatar],
 ] as const;
 
-function seed(userData: string, settings: unknown): string {
+// The avatar would read the cursor by itself to look at it, and the tests of a drag count the reads.
+function seed(userData: string, settings: object): string {
   const file = join(userData, "settings.json");
   mkdirSync(userData, { recursive: true });
-  writeFileSync(file, JSON.stringify(settings));
+  writeFileSync(file, JSON.stringify({ lively: false, ...settings }));
 
   return file;
 }
@@ -280,7 +281,7 @@ test("follows the cursor when dragged by the avatar and saves where it was dropp
     await page.mouse.up();
     await expect
       .poll(() => JSON.parse(readFileSync(settingsFile, "utf8")))
-      .toEqual({ window: { x: 147, y: 251 }, avatarPath });
+      .toEqual({ window: { x: 147, y: 251 }, avatarPath, lively: false });
     await expect.poll(lastIgnoreCall, "the pointer was left off the avatar").toEqual(offAvatar);
 
     await putCursorAt(app, 1500, 1500);
@@ -323,9 +324,9 @@ for (const [name, press] of [
       await expect.poll(lastIgnoreCall).toEqual(onAvatar);
       await page.mouse.down();
       await dragStarted(app);
-      await putCursorAt(app, 2001, 2002);
+      await putCursorAt(app, 2010, 2020);
       await page.mouse.move(141, 301);
-      await expect.poll(() => windowPosition(app)).toEqual([138, 213]);
+      await expect.poll(() => windowPosition(app)).toEqual([147, 231]);
       await page.mouse.up();
     } finally {
       await quit(app);
@@ -377,7 +378,12 @@ test("exposes only its own functions to the page and ignores malformed requests"
       "dragStart",
       "loadAvatar",
       "onAvatarChanged",
+      "onDoze",
+      "onGaze",
       "onPerform",
+      "openMenu",
+      "petted",
+      "resizeBy",
       "setHit",
     ]);
 
@@ -397,21 +403,21 @@ test("exposes only its own functions to the page and ignores malformed requests"
     await call("dragMove");
     await call("dragStart");
     await dragStarted(app);
-    await putCursorAt(app, 1001, 1002);
+    await putCursorAt(app, 1010, 1020);
     await call("dragMove");
-    await expect.poll(() => windowPosition(app)).toEqual([138, 213]);
+    await expect.poll(() => windowPosition(app)).toEqual([147, 231]);
 
     // A move after the drag has ended: the window must still be there when the next drag starts.
     await call("dragEnd");
     await putCursorAt(app, 1500, 1500);
     await call("dragMove");
     await settled(page);
-    expect(await windowPosition(app)).toEqual([138, 213]);
+    expect(await windowPosition(app)).toEqual([147, 231]);
     await call("dragStart");
     await dragStarted(app);
     await putCursorAt(app, 1510, 1520);
     await call("dragMove");
-    await expect.poll(() => windowPosition(app)).toEqual([148, 233]);
+    await expect.poll(() => windowPosition(app)).toEqual([157, 251]);
   } finally {
     await quit(app);
   }
@@ -470,7 +476,7 @@ test("ends the drag and saves when the pointer capture is lost", async ({}, test
 
     await expect
       .poll(() => JSON.parse(readFileSync(settingsFile, "utf8")))
-      .toEqual({ window: { x: 167, y: 231 }, avatarPath });
+      .toEqual({ window: { x: 167, y: 231 }, avatarPath, lively: false });
     await settled(page);
     expect(await windowPosition(app)).toEqual([167, 231]);
   } finally {
@@ -490,5 +496,174 @@ test("lets clicks through again after the page reloads under the pointer", async
     await avatarTakesMouse(page, lastIgnoreCall);
   } finally {
     await quit(app);
+  }
+});
+
+// Records what the avatar asks the app for, instead of opening windows and native menus.
+async function recordRequests(app: ElectronApplication): Promise<() => Promise<string[]>> {
+  await app.evaluate(({ app }) => {
+    const requests: string[] = [];
+    (globalThis as unknown as { requests: string[] }).requests = requests;
+    for (const name of ["seien:talk", "seien:open-menu"]) {
+      app.removeAllListeners(name as "ready");
+      (app as NodeJS.EventEmitter).on(name, () => requests.push(name));
+    }
+  });
+
+  return () =>
+    app.evaluate(() => (globalThis as unknown as { requests: string[] }).requests.slice());
+}
+
+test("tells a click on the avatar from a drag, and does not move for it", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, {
+    window: { x: 137, y: 211 },
+    avatarPath: writeAvatar(testInfo.outputPath("box.vrm")),
+  });
+  const { app, page } = await shownAvatar(userData);
+
+  try {
+    const requests = await recordRequests(app);
+
+    // A drag comes first, so that a talk it wrongly asked for would show up before the click's.
+    await putCursorAt(app, 1000, 1000);
+    await page.mouse.down();
+    await dragStarted(app);
+    await putCursorAt(app, 1010, 1020);
+    await page.mouse.move(141, 301);
+    await expect.poll(() => windowPosition(app)).toEqual([147, 231]);
+    await page.mouse.up();
+
+    // A hand that trembles a little while it clicks.
+    await putCursorAt(app, 500, 500);
+    await page.mouse.move(140, 300);
+    await settled(page);
+    await page.mouse.down();
+    await dragStarted(app);
+    await putCursorAt(app, 502, 501);
+    await page.mouse.move(142, 301);
+    await page.mouse.up();
+    await expect.poll(requests).toEqual(["seien:talk"]);
+    expect(await windowPosition(app)).toEqual([147, 231]);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("notices the cursor near it and enjoys petting, unless it is told not to", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, {
+    window: { x: 137, y: 211 },
+    avatarPath: writeAvatar(testInfo.outputPath("box.vrm")),
+    lively: true,
+  });
+  const { app, page } = await shownAvatar(userData);
+
+  try {
+    await app.evaluate(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+      const send = contents.send.bind(contents);
+      const sent: unknown[][] = [];
+      (globalThis as unknown as { sent: unknown[][] }).sent = sent;
+      contents.send = (channel: string, ...args: unknown[]) => {
+        sent.push([channel, ...args]);
+        send(channel, ...args);
+      };
+    });
+    const sent = () => app.evaluate(() => (globalThis as unknown as { sent: unknown[][] }).sent);
+    await putCursorAt(app, 147, 221);
+    await expect.poll(sent).toContainEqual(["seien:gaze", { x: 10, y: 10 }]);
+    await putCursorAt(app, 5000, 5000);
+    await expect.poll(sent).toContainEqual(["seien:gaze", null]);
+
+    const performed = async () => (await sent()).filter(([channel]) => channel === "seien:perform");
+    // The head is the upper part of the box.
+    const y = await page.evaluate(() => window.innerHeight * 0.3);
+
+    async function pet(): Promise<void> {
+      for (let stroke = 0; stroke < 7; stroke += 1) {
+        await page.mouse.move(stroke % 2 === 0 ? 120 : 160, y, { steps: 4 });
+        await settled(page);
+      }
+    }
+
+    // With the button down it is a drag.
+    await page.mouse.move(140, y);
+    await settled(page);
+    await page.mouse.down();
+    await pet();
+    await page.mouse.up();
+    expect(await performed()).toEqual([]);
+    await pet();
+    await expect
+      .poll(performed)
+      .toEqual([["seien:perform", { emotion: "relaxed", gesture: "none" }]]);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("asks for the menu on a right click on the avatar only", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, { avatarPath: writeAvatar(testInfo.outputPath("box.vrm")) });
+  const { app, page, lastIgnoreCall } = await shownAvatar(userData);
+
+  try {
+    const requests = await recordRequests(app);
+    await page.mouse.move(5, 5);
+    await expect.poll(lastIgnoreCall).toEqual(offAvatar);
+    await page.mouse.click(5, 5, { button: "right" });
+    expect(await requests()).toEqual([]);
+
+    await page.mouse.move(140, 300);
+    await expect.poll(lastIgnoreCall).toEqual(onAvatar);
+    await page.mouse.click(140, 300, { button: "right" });
+    await expect.poll(requests).toEqual(["seien:open-menu"]);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("resizes the avatar on its feet, from the menu and with the wheel, and keeps the size", async ({}, testInfo) => {
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, {
+    window: { x: 300, y: 20 },
+    avatarPath: writeAvatar(testInfo.outputPath("box.vrm")),
+  });
+  const first = await shownAvatar(userData);
+  const bounds = (app: ElectronApplication) =>
+    app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith("/index.html"),
+      );
+      return win?.getBounds();
+    });
+
+  try {
+    await first.app.evaluate(({ app }) => {
+      (app as NodeJS.EventEmitter).emit("seien:resize-avatar", 50);
+    });
+    await expect.poll(() => bounds(first.app)).toEqual({ x: 400, y: 380, width: 200, height: 360 });
+
+    // The avatar still fills the window, so its middle is a hit.
+    await first.page.mouse.move(70, 150);
+    await expect.poll(first.lastIgnoreCall).toEqual(onAvatar);
+    await first.page.mouse.wheel(0, -100);
+    await settled(first.page);
+    expect((await bounds(first.app))?.width).toBe(200);
+    await first.page.keyboard.down("Control");
+    await first.page.mouse.wheel(0, -100);
+    await first.page.keyboard.up("Control");
+    await expect.poll(() => bounds(first.app)).toEqual({ x: 380, y: 308, width: 240, height: 432 });
+  } finally {
+    await quit(first.app);
+  }
+
+  const second = await launch(userData);
+
+  try {
+    await expect.poll(() => bounds(second)).toEqual({ x: 380, y: 308, width: 240, height: 432 });
+  } finally {
+    await quit(second);
   }
 });

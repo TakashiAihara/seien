@@ -29,12 +29,18 @@ label {
   margin: 6px 0;
 }
 
-input {
+input,
+select,
+textarea {
   box-sizing: border-box;
   width: 100%;
   margin-top: 2px;
   padding: 5px 8px;
   font: inherit;
+}
+
+textarea {
+  resize: vertical;
 }
 
 input[type="checkbox"] {

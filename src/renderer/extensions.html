@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/settings/style.css" />
+    <link rel="stylesheet" href="/src/extensions/style.css" />
+    <title>seien extensions</title>
+  </head>
+  <body>
+    <h1>Extensions</h1>
+    <fieldset>
+      <legend>Plugins</legend>
+      <p class="note">
+        A plugin is a folder that brings servers and skills, in the form Claude Code uses. Put it in
+        the plugins folder, then turn it on here. seien uses its MCP servers and skills, and nothing
+        else in it. Its programs run with your rights, so turn on only plugins you trust.
+      </p>
+      <div id="plugins"></div>
+      <p class="note" id="noPlugins" hidden>No plugins yet.</p>
+      <button type="button" id="openPlugins">Open the plugins folder</button>
+      <button type="button" id="rescan">Look again</button>
+    </fieldset>
+    <form id="form" novalidate>
+      <fieldset>
+        <legend>Servers (MCP)</legend>
+        <p class="note">
+          MCP servers give the avatar tools it can use while you talk to it. Paste the JSON that a
+          server's instructions give you for "mcpServers". A server with a "command" is a program
+          that runs on this computer with your rights, so add only ones you trust.
+        </p>
+        <label>
+          <textarea name="servers" rows="12" spellcheck="false" aria-label="Servers"></textarea>
+        </label>
+        <p class="note" id="covered">
+          Saved values of "env" and "headers" show as (saved). Leave that to keep them.
+        </p>
+        <p class="note" id="plain" hidden>
+          This system offers no way to encrypt them, so they are saved as plain text.
+        </p>
+        <p class="note" id="unreadable" hidden>
+          Servers are saved, but the system cannot decrypt them right now. Saving here replaces
+          them.
+        </p>
+      </fieldset>
+      <fieldset>
+        <legend>Tasks from these tools (optional)</legend>
+        <p class="note">
+          Say where your tasks are, such as "the To Do column of my project Home in kaneo". seien
+          then also asks you for those tasks. The model reads them with the tools that are ticked
+          below, about once an hour, and marks them as finished when you press Done.
+        </p>
+        <label>
+          <textarea name="taskPlace" rows="2" aria-label="Where your tasks are"></textarea>
+        </label>
+        <p class="note" id="tasks"></p>
+      </fieldset>
+      <button type="submit">Save and connect</button>
+      <p id="status" role="status"></p>
+    </form>
+    <h2>Tools</h2>
+    <p class="note">
+      The avatar asks you in its bubble before it uses a tool, unless it is ticked here. Tools that,
+      by their server's word, only read are ticked at first.
+    </p>
+    <div id="servers"></div>
+    <p class="note" id="none" hidden>No servers yet.</p>
+    <script type="module" src="/src/extensions/main.ts"></script>
+  </body>
+</html>

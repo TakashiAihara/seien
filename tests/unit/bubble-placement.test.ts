@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { headTop, placeBubble } from "../../src/main/bubble-placement";
+import { headTop, placeAtSpot, placeBubble, spotOf } from "../../src/main/bubble-placement";
 
 const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
 const bubble = { width: 300, height: 120 };
@@ -54,5 +54,44 @@ describe("placeBubble", () => {
 
     expect(placed.y).toBeGreaterThanOrEqual(40);
     expect(placed.x).toBeGreaterThanOrEqual(1920);
+  });
+});
+
+describe("placeAtSpot", () => {
+  const avatar = { x: 800, y: 300, width: 400, height: 720 };
+
+  test("puts the bubble back where the user let it go", () => {
+    for (const at of [
+      { x: 500, y: 200 },
+      { x: 1200, y: 700 },
+      { x: 860, y: 40 },
+    ]) {
+      const spot = spotOf(avatar, { ...at, ...bubble });
+      expect(placeAtSpot(avatar, bubble, workArea, spot)).toMatchObject(at);
+    }
+  });
+
+  test("points at the avatar from where it is", () => {
+    const tailAt = (x: number, y: number) =>
+      placeAtSpot(avatar, bubble, workArea, spotOf(avatar, { x, y, ...bubble })).tail;
+    expect(tailAt(860, 100)).toBe("bottom");
+    expect(tailAt(400, 700)).toBe("right");
+    expect(tailAt(1250, 700)).toBe("left");
+  });
+
+  test("follows the avatar's place and size, and grows away from its head", () => {
+    const spot = spotOf(avatar, { x: 850, y: 200, ...bubble });
+    const moved = { x: 100, y: 400, width: 200, height: 360 };
+    // Above the head: the lower edge stays, 20 of 720 above the window's top.
+    expect(placeAtSpot(moved, { width: 300, height: 200 }, workArea, spot)).toEqual({
+      x: 50,
+      y: 410 - 200,
+      tail: "bottom",
+    });
+  });
+
+  test("comes back onto the screen", () => {
+    const spot = spotOf(avatar, { x: 1700, y: -90, ...bubble });
+    expect(placeAtSpot(avatar, bubble, workArea, spot)).toMatchObject({ x: 1620, y: 0 });
   });
 });

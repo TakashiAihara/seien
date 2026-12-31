@@ -4,7 +4,23 @@ import type { CoachTask } from "./tasks";
 export type Locale = "ja" | "en";
 
 /** The moments the avatar reacts to. */
-export type CoachEvent = "ask" | "done" | "later" | "nothing" | "error";
+export type CoachEvent =
+  | "ask"
+  | "done"
+  | "later"
+  | "nothing"
+  | "plan"
+  | "pick"
+  | "error"
+  | "talk"
+  | "cheer"
+  | "step"
+  | "step-done"
+  | "together"
+  | "check-in"
+  | "diary"
+  | "rest"
+  | "care";
 
 const priorityRank: Record<CoachTask["priority"], number> = {
   urgent: 0,
@@ -13,9 +29,6 @@ const priorityRank: Record<CoachTask["priority"], number> = {
   low: 3,
   none: 4,
 };
-
-/** How long a task the user put off stays out of the asks. */
-export const snoozeMinutes = 120;
 
 export function localeOf(appLocale: string): Locale {
   return appLocale.toLowerCase().startsWith("ja") ? "ja" : "en";
@@ -34,25 +47,73 @@ export function activeSnoozes(snoozes: Record<string, string>, now: Date): Recor
   );
 }
 
+/** A title that fits on a button. */
+export function shortTitle(title: string, most = 14): string {
+  const letters = [...title];
+
+  return letters.length > most ? `${letters.slice(0, most).join("")}…` : title;
+}
+
 /**
  * The task to ask for: most urgent priority first, then the earliest due date, then the order the
- * tool lists them in. Tasks the user put off are skipped until their snooze ends.
+ * tool lists them in. Tasks the user put off are skipped until their snooze ends. A task the user
+ * chose a time for comes before all others once that time has come, and then those they chose for
+ * today, in their order.
  */
 export function pickTask(
   tasks: readonly CoachTask[],
   snoozes: Record<string, string>,
   now: Date,
+  promises: Record<string, string> = {},
+  today: readonly string[] = [],
 ): CoachTask | undefined {
   const active = activeSnoozes(snoozes, now);
+  /** When the promise for this task came due; the longest ago comes first. */
+  const promised = ({ id }: CoachTask) => {
+    const time = Date.parse(promises[id] ?? "");
+
+    return time <= now.getTime() ? time : Number.POSITIVE_INFINITY;
+  };
+
+  const chosen = ({ id }: CoachTask) => (today.includes(id) ? today.indexOf(id) : today.length);
 
   return tasks
     .filter((task) => active[task.id] === undefined)
     .toSorted(
       (a, b) =>
+        Math.sign(promised(a) - promised(b)) ||
+        chosen(a) - chosen(b) ||
         priorityRank[a.priority] - priorityRank[b.priority] ||
         dueTime(a) - dueTime(b) ||
         a.order - b.order,
     )[0];
+}
+
+export type LaterAction = "in-an-hour" | "today" | "in-the-morning";
+
+/** The times to offer after "later", soonest first. */
+export function laterChoices(now: Date): { action: LaterAction; at: Date }[] {
+  const todayAt = (hours: number) => {
+    const at = new Date(now);
+    at.setHours(hours, 0, 0, 0);
+
+    return at;
+  };
+  const hour = now.getHours() + now.getMinutes() / 60;
+  // In the evening, or else at night, if that is still a while off.
+  const today = [17, 20].find((hours) => hours - hour >= 1.5);
+  const morning = todayAt(9);
+
+  // Before dawn, the morning is today's.
+  if (hour >= 5) {
+    morning.setDate(morning.getDate() + 1);
+  }
+
+  return [
+    { action: "in-an-hour" as const, at: new Date(now.getTime() + 60 * 60_000) },
+    ...(today === undefined || hour < 5 ? [] : [{ action: "today" as const, at: todayAt(today) }]),
+    { action: "in-the-morning" as const, at: morning },
+  ];
 }
 
 /** The expression and motion for each moment when no decision model answers. */
@@ -61,42 +122,331 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   done: { emotion: "happy", gesture: "celebrate" },
   later: { emotion: "relaxed", gesture: "nod" },
   nothing: { emotion: "relaxed", gesture: "bow" },
+  plan: { emotion: "happy", gesture: "wave" },
+  pick: { emotion: "happy", gesture: "wave" },
   error: { emotion: "sad", gesture: "none" },
+  talk: { emotion: "happy", gesture: "nod" },
+  cheer: { emotion: "happy", gesture: "cheer" },
+  step: { emotion: "relaxed", gesture: "nod" },
+  together: { emotion: "happy", gesture: "cheer" },
+  "check-in": { emotion: "relaxed", gesture: "wave" },
+  "step-done": { emotion: "happy", gesture: "cheer" },
+  diary: { emotion: "relaxed", gesture: "nod" },
+  rest: { emotion: "relaxed", gesture: "nod" },
+  care: { emotion: "relaxed", gesture: "none" },
 };
 
 const words = {
   ja: {
-    ask: (title: string) => `「${title}」、いまやってみませんか？あなたならできます！`,
+    /** Ways of saying the same, so that seien does not repeat itself. */
+    asks: (title: string) => [
+      `「${title}」、いまやってみませんか？あなたならできます！`,
+      `そろそろ「${title}」、いってみましょうか。応援しています！`,
+      `「${title}」、少しだけ手をつけてみませんか？となりで見守っています！`,
+    ],
     done: "やりましたね！本当にすごいです。この調子でいきましょう！",
-    later: "わかりました。少し休んで、また声をかけますね。",
+    later: (hours: number) =>
+      `わかりました。いつ声をかけましょう？選ばなければ ${hours} 時間後にしますね。`,
+    promised: (at: string) => `では、${at} にまた声をかけますね。`,
+    laterChoice: {
+      "in-an-hour": () => "1 時間後",
+      today: (time: string) => `今日の ${time}`,
+      "in-the-morning": (time: string) => `朝の ${time}`,
+    },
     nothing: "いま頼めるタスクはありません。いい調子です！",
     error: "タスクを読めませんでした。設定と接続を確かめてください。",
-    notConfigured: "トレイの「設定…」から kaneo をつなぐと、タスクを頼めるようになります。",
-    recordFailed: "kaneo に記録できませんでした。あとでもう一度試してください。",
+    plan: "今日は何をやりますか？ひとつ教えてくれたら、覚えておいて声をかけますね。",
+    mayUse: (server: string, tool: string) => `${server} の「${tool}」を使ってもいいですか？`,
+    allowButton: "いいよ",
+    alwaysButton: "次から聞かない",
+    refuseButton: "やめて",
+    using: (server: string) => `${server} を使っています…`,
+    readingTasks: "タスクを集めています…",
+    finishingTask: "もとの場所に記録しています…",
+    told: "道具で調べたことを伝えました。",
+    planField: "やること",
+    planned: (title: string) => `「${title}」ですね、覚えました！いまやってみませんか？`,
+    listFailed: "ただ、タスクの一覧に書けませんでした。",
+    recordFailed: "記録できませんでした。あとでもう一度試してください。",
     noteFailed: "kaneo へのコメントだけは残せませんでした。",
     doneButton: "やった",
     laterButton: "あとで",
+    startButton: "始める",
+    goOnButton: "このまま続ける",
+    moreButton: "もう少し",
+    together: (minutes: number) =>
+      `いっしょにがんばりましょう！静かに隣にいますね。${minutes} 分たったら声をかけます。`,
+    checkIn: (title: string) => `おつかれさまです！「${title}」、どうですか？`,
+    smallerButton: "小さくして",
+    evenSmallerButton: "もっと小さく",
+    stepDoneButton: "できた",
+    nextStepButton: "次の一歩",
+    /** Tiny first steps for any task, when no model can think of one. */
+    steps: (title: string) => [
+      `では「${title}」に使うものを 1 つだけ、目の前に出してみませんか？それだけで大丈夫です。`,
+      `「${title}」を開いて、眺めるだけにしましょう。何もしなくて大丈夫です。`,
+      "まず深呼吸を 1 回だけ。それも立派な一歩です。",
+    ],
+    stepDone: "いいですね、もう始まっていますよ！このまま続けられそうですか？",
     closeButton: "閉じる",
+    greeting: "はい、どうしました？",
+    thinking: "…",
+    saw: (app: string) => `${app} の画面を見ました`,
+    talkField: "話しかける",
+    sendButton: "送る",
+    talkNeedsKey:
+      "トレイの「Settings…」で Claude の API キーを入れるか、自分のモデルにつなぐと、お話しできるようになります。",
+    memoryFailed: "ただ、覚えておくためのファイルに書けませんでした。",
+    talkFailed: {
+      limit: (until: string | undefined) =>
+        until
+          ? `API の利用上限に達しているので、返事を作れません。${until} からまた話せます。`
+          : "API の利用上限に達しているので、返事を作れません。上限か残高を確かめてください。",
+      key: "API キーが受け付けられず、返事を作れませんでした。トレイの「Settings…」で確かめてください。",
+      model:
+        "そのモデルが見つからず、返事を作れませんでした。トレイの「Settings…」でモデルの名前を確かめてください。",
+      busy: "モデルが混み合っていて、返事を作れませんでした。少し待ってから、もう一度送ってください。",
+      unreachable: "モデルにつながりませんでした。接続と、設定の Address を確かめてください。",
+      slow: "モデルの返事が時間内に来ませんでした。もう一度送るか、軽いモデルを試してください。",
+      other:
+        "返事を作れませんでした。くわしい理由は、トレイの「Open log folder」のログにあります。",
+    },
+    update: {
+      offer: (version: string, size: string) =>
+        `seien の新しい版 ${version} があります。${size} を落として、入れ直してもいいですか？すぐ戻ってきます。`,
+      button: "更新する",
+      downloading: "新しい版を落としています。終わったら、いったん閉じて、また出てきますね。",
+      lookFailed: "新しい版があるか確かめられませんでした。接続を確かめてください。",
+      none: (version: string) => `いまの ${version} が最新です。`,
+      failed:
+        "更新できませんでした。いまの版のまま使えます。くわしい理由は、トレイの「Open log folder」のログにあります。",
+    },
+    picks: {
+      morning: "おはようございます！今日はどれをやりますか？3 つまで選べます。",
+      choose: "今日やるものを、3 つまで選んでください。",
+      more: (titles: readonly string[]) =>
+        `今日は「${titles.join("」と「")}」ですね。ほかにもありますか？`,
+      field: "ほかのこと",
+      ready: "これで始める",
+      any: "おまかせ",
+      allDone: "今日選んだ分は、全部終わりました！すごいです！もう少しやりますか？",
+      goOn: "もう少しやる",
+      enough: "今日はここまで",
+      over: "はい、今日はここまで！おつかれさまでした。ゆっくりしてくださいね。",
+    },
+    rest: {
+      hour: (time: string) =>
+        `わかりました。${time} まで静かにしていますね。用があれば、クリックしてください。`,
+      day: "わかりました。今日はゆっくり休んでくださいね。用があれば、クリックしてください。",
+      over: "はい、戻りました！またよろしくお願いします。",
+    },
+    care: {
+      alone:
+        "話してくれて、ありがとうございます。とても心配しています。いま、ひとりですか？近くの人か、下の番号の人に、そのまま話してみてください。",
+      // From the list of the Ministry of Health: mhlw.go.jp/mamorouyokokoro/soudan/tel
+      help: "今すぐ危ないときは 119 へ。\n24 時間、無料で話せます。\n0120-279-338 よりそいホットライン\n0120-061-338 #いのちSOS",
+    },
+    diary: {
+      goOn: "次へ",
+      offer: "今日もおつかれさまでした。今日のこと、いっしょにまとめませんか？",
+      begin: "まとめる",
+      skip: "今日はいいです",
+      field: "話す",
+      deed: {
+        step: (title: string) => `「${title}」の最初の一歩`,
+        start: (title: string) => `「${title}」に取りかかった`,
+      },
+      askDone: "今日できたことを教えてください。小さなことで大丈夫です。",
+      askMore: (done: readonly string[]) =>
+        `今日できたのは、${done.slice(0, 3).join("、")}${done.length > 3 ? " など" : ""}ですね。ほかにもありますか？`,
+      noMore: "ほかには無い",
+      nothing: "特に無い",
+      askUndone: "まだ終わっていないことはありますか？理由は、話したければで大丈夫です。",
+      askFate: (text: string) => `「${text}」は、どうしましょう？`,
+      fates: { tomorrow: "明日へ", smaller: "小さくして明日へ", drop: "やめる" },
+      fateButtons: { tomorrow: "明日に回す", smaller: "小さくする", drop: "やめる" },
+      leave: "このまま",
+      askFirst: "明日は、どれから始めましょう？朝いちばんに声をかけますね。",
+      undecided: "決めない",
+      review: "こう残しますね。直したい所や、ひとことがあれば、書いてください。",
+      reviewEmpty: "今日はゆっくりの日でしたね。それも大事です。ひとことだけ残しますか？",
+      reviewField: "直す所や、ひとこと",
+      wordField: "ひとこと",
+      keep: "残す",
+      edit: "残して自分で直す",
+      discard: "残さない",
+      end: "おやすみ",
+      willFinish: "（一覧でも「やった」にします）",
+      willRemove: "（一覧から消します）",
+      willStay: "（もとの場所には残ります）",
+      notKept: "日記のファイルに書けませんでした。設定のフォルダを確かめてください。",
+      kept: (first: string) =>
+        `日記に残しました。明日は「${first}」から声をかけますね。おつかれさまでした！`,
+      keptOnly: "日記に残しました。今日もおつかれさまでした！",
+      goodNight: "わかりました。今日もおつかれさまでした！",
+      openFile: "日記を開く",
+      doneTitle: "できたこと",
+      undoneTitle: "まだ終わっていないこと",
+      wordsTitle: "ひとこと",
+      firstTitle: "明日の最初の 1 つ",
+      addedTitle: (time: string) => `日記 ${time}`,
+    },
     noteDone: "seien: 「やった」と返事がありました。",
-    noteLater: (minutes: number) =>
-      `seien: 「あとで」と返事がありました。${minutes} 分後にまた頼みます。`,
+    noteLater: (at: string) => `seien: 「あとで」と返事がありました。${at} にまた頼みます。`,
   },
   en: {
-    ask: (title: string) => `How about "${title}" right now? You've got this!`,
+    asks: (title: string) => [
+      `How about "${title}" right now? You've got this!`,
+      `Shall we go for "${title}"? I'm rooting for you!`,
+      `Want to make a little start on "${title}"? I'm right here with you!`,
+    ],
     done: "You did it! That's great. Keep it going!",
-    later: "Got it. Take a breather, and I'll ask again later.",
+    later: (hours: number) =>
+      `Got it. When should I ask again? If you don't pick, I'll ask in ${hours === 1 ? "an hour" : `${hours} hours`}.`,
+    promised: (at: string) => `OK, I'll ask again on ${at}.`,
+    laterChoice: {
+      "in-an-hour": () => "In an hour",
+      today: (time: string) => `Today at ${time}`,
+      "in-the-morning": (time: string) => `In the morning at ${time}`,
+    },
     nothing: "There's nothing to ask for right now. Nice work!",
     error: "I couldn't read your tasks. Check the settings and the connection.",
-    notConfigured:
-      "Connect kaneo from Settings… in the tray menu, and I'll start asking for tasks.",
-    recordFailed: "I couldn't record that in kaneo. Please try again later.",
+    plan: "What are you going to do today? Tell me one thing, and I'll keep it in mind and ask you.",
+    mayUse: (server: string, tool: string) => `May I use "${tool}" of ${server}?`,
+    allowButton: "Yes",
+    alwaysButton: "Always",
+    refuseButton: "No",
+    using: (server: string) => `Using ${server}…`,
+    readingTasks: "Collecting your tasks…",
+    finishingTask: "Writing it down where it came from…",
+    told: "I told you what my tools found.",
+    planField: "Something to do",
+    planned: (title: string) => `"${title}", got it! How about right now?`,
+    listFailed: "But I couldn't write it to your task list.",
+    recordFailed: "I couldn't record that. Please try again later.",
     noteFailed: "Only the comment in kaneo is missing.",
     doneButton: "Done",
     laterButton: "Later",
+    startButton: "Start",
+    goOnButton: "Keep going",
+    moreButton: "A bit more",
+    together: (minutes: number) =>
+      `Let's do this together! I'll be right here, quietly, and check in after ${minutes} minutes.`,
+    checkIn: (title: string) => `Good work! How is "${title}" going?`,
+    smallerButton: "Too much",
+    evenSmallerButton: "Even smaller",
+    stepDoneButton: "Did it",
+    nextStepButton: "Next step",
+    steps: (title: string) => [
+      `Then just put one thing you need for "${title}" in front of you. That's all.`,
+      `Just open "${title}" and look at it. You don't have to do anything.`,
+      "Just take one deep breath. That's a real step too.",
+    ],
+    stepDone: "Nice, you've already started! Think you can keep going?",
     closeButton: "Close",
+    greeting: "Hi! What's up?",
+    thinking: "…",
+    saw: (app: string) => `Looked at ${app}`,
+    talkField: "Say something",
+    sendButton: "Send",
+    talkNeedsKey:
+      "Add a Claude API key or your own model in Settings… in the tray menu, and we can talk.",
+    memoryFailed: "But I couldn't write it down, so I'll forget it.",
+    talkFailed: {
+      limit: (until: string | undefined) =>
+        until
+          ? `I can't answer, because the API's usage limit is reached. We can talk again from ${until}.`
+          : "I can't answer, because the API's usage limit is reached. Check the limit or the balance.",
+      key: "I couldn't answer, because the API key was not accepted. Check it in Settings… in the tray menu.",
+      model:
+        "I couldn't answer, because that model was not found. Check its name in Settings… in the tray menu.",
+      busy: "I couldn't answer, because the model is too busy. Wait a little and send it again.",
+      unreachable:
+        "I couldn't reach the model. Check the connection and the address in the settings.",
+      slow: "The model took too long to answer. Send it again, or try a smaller model.",
+      other: "I couldn't answer. The log has the reason: Open log folder in the tray menu.",
+    },
+    update: {
+      offer: (version: string, size: string) =>
+        `There's a new version of me, ${version}. May I download ${size} and install it? I'll be right back.`,
+      button: "Update",
+      downloading: "Downloading the new version. I'll close for a moment and come back.",
+      lookFailed: "I couldn't look for a new version. Check the connection.",
+      none: (version: string) => `${version} is the latest version.`,
+      failed:
+        "The update didn't work, so this version stays. The log has the reason: Open log folder in the tray menu.",
+    },
+    picks: {
+      morning: "Good morning! What is today for? Pick up to three.",
+      choose: "Pick up to three things for today.",
+      more: (titles: readonly string[]) =>
+        `So today is for ${titles.map((title) => `"${title}"`).join(" and ")}. Anything else?`,
+      field: "Something else",
+      ready: "Let's start",
+      any: "You choose",
+      allDone: "You did everything you picked for today! Amazing! Shall we go on a little?",
+      goOn: "A little more",
+      enough: "That's it for today",
+      over: "That's it for today! Good work. Enjoy the rest of your day.",
+    },
+    rest: {
+      hour: (time: string) => `OK, I'll be quiet until ${time}. Click me if you need me.`,
+      day: "OK, have a good rest today. Click me if you need me.",
+      over: "I'm back! Nice to see you.",
+    },
+    care: {
+      alone:
+        "Thank you for telling me. I'm really worried about you. Are you alone right now? Please tell someone near you, or one of the people below, just how you feel.",
+      help: "If you are in danger right now, call your local emergency number.\nfindahelpline.com lists free lines in your country.",
+    },
+    diary: {
+      goOn: "Go on",
+      offer: "Good work today. Shall we look back at the day together?",
+      begin: "Let's do it",
+      skip: "Not today",
+      field: "Say something",
+      deed: {
+        step: (title: string) => `First step of "${title}"`,
+        start: (title: string) => `Started on "${title}"`,
+      },
+      askDone: "What did you get done today? Small things count.",
+      askMore: (done: readonly string[]) =>
+        `Today you did this: ${done.slice(0, 3).join(", ")}${done.length > 3 ? " and more" : ""}. Anything else?`,
+      noMore: "That's all",
+      nothing: "Nothing",
+      askUndone: "Is anything not finished yet? You only need to say why if you want to.",
+      askFate: (text: string) => `What shall we do about "${text}"?`,
+      fates: { tomorrow: "tomorrow", smaller: "smaller, tomorrow", drop: "let go" },
+      fateButtons: { tomorrow: "Tomorrow", smaller: "Make it smaller", drop: "Let it go" },
+      leave: "Leave it",
+      askFirst: "What shall we start with tomorrow? I'll ask you first thing in the morning.",
+      undecided: "Not sure yet",
+      review: "This is what I'll keep. Tell me what to change, or add a word about the day.",
+      reviewEmpty:
+        "It was a quiet day, and that's fine too. Would you like to keep a word about it?",
+      reviewField: "A change, or a word",
+      wordField: "A word about the day",
+      keep: "Keep it",
+      edit: "Keep and edit",
+      discard: "Don't keep it",
+      end: "Good night",
+      willFinish: " (also done on your list)",
+      willRemove: " (removed from your list)",
+      willStay: " (stays where it came from)",
+      notKept: "I couldn't write the diary file. Check the folder in the settings.",
+      kept: (first: string) =>
+        `It's in your diary. Tomorrow I'll start with "${first}". Good work today!`,
+      keptOnly: "It's in your diary. Good work today!",
+      goodNight: "All right. Good work today!",
+      openFile: "Open the diary",
+      doneTitle: "Done",
+      undoneTitle: "Not finished yet",
+      wordsTitle: "A word about the day",
+      firstTitle: "First thing tomorrow",
+      addedTitle: (time: string) => `Diary ${time}`,
+    },
     noteDone: 'seien: the user answered "done".',
-    noteLater: (minutes: number) =>
-      `seien: the user answered "later". seien will ask again in ${minutes} minutes.`,
+    noteLater: (at: string) => `seien: the user answered "later". seien will ask again on ${at}.`,
   },
 } as const;
 

@@ -1,7 +1,13 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-import type { SeienApi } from "../shared/api";
+import type { Point, SeienApi } from "../shared/api";
 import { isPerformance } from "../shared/performance";
+
+function isPoint(value: unknown): value is Point {
+  const { x, y } = (value ?? {}) as Partial<Point>;
+
+  return Number.isFinite(x) && Number.isFinite(y);
+}
 
 const api: SeienApi = {
   loadAvatar: () => ipcRenderer.invoke("seien:load-avatar"),
@@ -18,6 +24,20 @@ const api: SeienApi = {
     });
   },
 
+  onDoze: (listener) => {
+    ipcRenderer.on("seien:doze", (_event, dozing: unknown) => listener(dozing === true));
+  },
+
+  onGaze: (listener) => {
+    ipcRenderer.on("seien:gaze", (_event, point: unknown) =>
+      listener(isPoint(point) ? { x: point.x, y: point.y } : null),
+    );
+  },
+
+  petted: () => {
+    ipcRenderer.send("seien:petted");
+  },
+
   setHit: (hit) => {
     ipcRenderer.send("seien:set-hit", hit);
   },
@@ -30,8 +50,16 @@ const api: SeienApi = {
     ipcRenderer.send("seien:drag-move");
   },
 
-  dragEnd: () => {
-    ipcRenderer.send("seien:drag-end");
+  dragEnd: (released) => {
+    ipcRenderer.send("seien:drag-end", released);
+  },
+
+  resizeBy: (steps) => {
+    ipcRenderer.send("seien:resize-by", steps);
+  },
+
+  openMenu: () => {
+    ipcRenderer.send("seien:open-menu");
   },
 };
 

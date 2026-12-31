@@ -10,7 +10,16 @@
   <body>
     <div id="bubble" data-tail="bottom" hidden>
       <p id="text"></p>
+      <p id="note" hidden></p>
+      <form id="talk" hidden>
+        <input id="say" type="text" autocomplete="off" />
+        <button type="submit"></button>
+      </form>
       <div id="buttons"></div>
+      <button id="close" type="button" data-action="close" hidden>×</button>
+      <svg id="tail" viewBox="0 0 28 14" aria-hidden="true">
+        <path d="M0 0 H28 C21 1 17 7 11 14 C12 8 9 2 0 0 Z" />
+      </svg>
     </div>
     <script type="module" src="/src/bubble/main.ts"></script>
   </body>

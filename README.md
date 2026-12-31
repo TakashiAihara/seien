@@ -6,20 +6,153 @@ A desktop avatar that asks you to do your tasks and cheers you on
 
 - Start seien, then choose `Choose avatar (.vrm)…` from the tray menu.
 - Drag the avatar to move it; the window is click-through outside the avatar.
-- Open `Settings…` from the tray menu and connect [kaneo](https://kaneo.app) with its address, a
-  project ID and an API key. seien then asks you for one open task at a time in a speech bubble,
-  most urgent first, and records your answer in kaneo:
-  - `Done` (やった) moves the task to the project's finished column and leaves a comment.
-  - `Later` (あとで) leaves a comment and puts the task off for two hours.
-- It asks again on the interval you set (60 minutes by default), or now with `Ask for a task now`.
+- It glances at a cursor that moves near it, and likes it when you pet its head: move the cursor back and
+  forth over it without a button. The settings switch both off.
+- Resize the avatar from `Avatar size` in the menu, or by turning the wheel on it while you hold Ctrl.
+- Drag the speech bubble to where you want it next to the avatar; `Reset bubble position` in the menu
+  puts it back above the head.
+- Click the avatar to talk to it; press Enter to send and Escape to close. This needs an Anthropic API
+  key. It remembers what you said until you quit, and knows the titles, priorities and due dates of
+  your open tasks.
+- Right-click the avatar for the same menu as the tray icon.
+- seien keeps a list of tasks itself, so you need no other tool. Tell the avatar what you have to do
+  ("the invoice, by Friday"), or open `Tasks…` in the menu to add, change, finish or delete tasks.
+  While there is no task, it asks once a day what you are going to do. The list stays in
+  `tasks.json` in the app's data folder; finished tasks can be reopened for 30 days.
+- In the morning it asks once what the day is for, instead of its first ask: pick up to three tasks, type
+  something new, or leave it to seien. It asks for those first, and when they are done, whether you want to go
+  on or call it a day. It skips the question when you chose tomorrow's first task in your diary the evening
+  before. `Pick tasks for today…` in the menu does it at any time, and the settings switch it off.
+- To also be asked for the tasks of a [kaneo](https://kaneo.app) project, enter its address, the
+  project ID and an API key in `Settings…`.
+- seien asks you for one open task at a time in a speech bubble, most urgent first, and records your
+  answer where the task came from:
+  - `Done` (やった) finishes the task. In kaneo it moves to the project's finished column and gets a
+    comment.
+  - `Start` (始める) lets the avatar work along: it stays quiet for 25 minutes, which you can change in
+    the settings, and then asks once how it is going.
+  - `Too much` (小さくして) asks for one tiny first step instead, and for a smaller one if that is still
+    too much. The task stays open until you say it is done.
+  - `Later` (あとで) puts the task off and lets you choose until when: in an hour, today, or in the
+    morning. At that time seien asks for it first, once you are there. Without a choice it is two hours.
+    kaneo gets a comment with the time.
+- It asks again on the interval you set (60 minutes by default), or now with `Ask for a task now`. Choose in
+  the settings whether it asks gently (half as often, at most 4 times a day), normally or persistently (twice
+  as often). That changes how often, never how it speaks to you. While you are getting things done, it steps
+  back by itself.
+  With a decision model, the model looks at the moment once a minute and may ask sooner, or wait for
+  up to twice that long. It is told the task, how long you have been at the computer, and when you
+  answered before. Switch this off in the settings.
+- `Be quiet for 1 hour` and `Take today off` in the menu send it to sleep: it closes its eyes and says
+  nothing by itself, but you can still click it and talk. `Come back` wakes it. A day ends at 5 in the
+  morning. Quiet hours for every day are in the settings. What comes due meanwhile waits, and seien does not
+  hand it to you all at once afterwards.
+- On Windows it also stays quiet while something fills the screen, such as a game or a presentation, and
+  during calls: while a program uses the microphone or the camera, and five minutes longer. It reads that from
+  Windows, never what is said. Name programs that use the microphone for something else in the settings.
+  If you allow it in the settings, the decision model is told the name of the app you are using.
+- It stays quiet while you are away: no key or mouse for 5 minutes, or a locked screen. It never
+  learns what you type. When it asked and how you answered stays in `history.json` in the settings
+  folder for 60 days, without the task; clear it in the settings.
+- On Windows you can let the avatar look at the window you are using, in the apps you name. It then
+  cheers you on about what you are doing, finds a better way into the task it asks for, and answers when
+  you ask about your screen. The bubble says when it looked. The picture goes to the model that writes
+  what the avatar says; it is never saved, not even in the log. This is off until you switch it on.
+- `Extensions…` in the menu connects [MCP](https://modelcontextprotocol.io) servers, which give the
+  avatar tools to use while you talk to it, such as looking something up or writing it down. Paste the
+  `mcpServers` JSON from the server's instructions: a `command` that seien starts on your computer, or
+  a `url`. Servers that need a sign-in in the browser do not work yet.
+  - The avatar asks in its bubble before it uses a tool, once or from then on. Tools that, by their
+    server's word, only read run without a question. Change this for each tool in the same window.
+  - What a tool returns goes to the model that writes what the avatar says, not to the decision model.
+  - To be asked for tasks that live in one of these programs, say in the same window where they are, in
+    your own words. The model collects them about once an hour, using only tools that read, and marks a
+    task as finished there when you press `Done`. This needs a model that can use tools, and costs a
+    few of its calls each time.
+  - A plugin is a folder that brings servers and skills, in the form
+    [Claude Code](https://code.claude.com/docs/en/plugins) uses. Put it in the plugins folder, which
+    the window opens, and turn it on there. seien uses its MCP servers and its skills, which are
+    instructions the model reads when they fit; hooks, commands and agents are ignored.
+  - The servers and their keys are saved in `extensions.json` in the app's data folder, encrypted where
+    the system allows it. A program you add runs with your rights, so add only ones you trust.
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
+- Instead of Claude, a model on your own computer or network can write what the avatar says: any server
+  with the Anthropic Messages API (`/v1/messages`), such as [Ollama](https://ollama.com), or any
+  service or server with the OpenAI-compatible API (`/v1/chat/completions`). Enter its
+  address and the model's name in the settings; it needs no key. The same model can also pick the
+  expressions and motions, so that nothing leaves your network except for kaneo.
+- `Instructions` in the settings tell the model how the avatar should talk and behave: its tone, its name,
+  what to call you. They apply to what the model writes, not to the fixed lines or the motions.
+- In the evening it writes your diary with you. Once a day from 21:00, while you are there and nothing fills
+  the screen, it offers to look back at the day; `Diary…` in the menu starts at any time.
+  - It names what it saw you finish and asks what else you did, what is not finished yet, and what to start
+    with tomorrow. With a model it answers you and sorts what you say; without one, your words go in as they
+    are. You read the text, correct it, and only then keep it. When you stop midway or say nothing for 30
+    minutes, what you said so far is kept.
+  - Something unfinished can move to tomorrow, become a tiny step, or be let go. It never counts, blames, or
+    writes down what you did not say.
+  - Each day is one Markdown file, in the `diary` folder of the app's data folder or a folder you choose, such
+    as an Obsidian vault. A file that is there already is kept, and the diary goes below. Diaries are never
+    deleted.
+  - It remembers days that were hard and things you got through, each with its date, in `DAYS.md` next to
+    the memory. It uses them to find the right tone and speaks of one only when you do. Asks and cheers by
+    itself get them at most once a day, and after 60 days a day is no longer on its mind. Tell it that
+    something is behind you, or change the notes under `Memory…`. It can also look up what you said for a
+    diary you kept. Switch this off in the settings. What you say goes to the model that writes for the
+    avatar either way.
+- When you speak of wanting to die or of hurting yourself, seien leaves the diary and the tasks, says that it
+  is worried, and shows whom you can reach right now. This works without a model too. It remembers nothing of
+  it and does not ask for tasks until the next day. The activity log still holds what was said. seien is no
+  replacement for people who can help.
+- The avatar has a memory that grows by itself, in two Markdown files in the `memory` folder of the app's
+  data folder: `USER.md` is about you, and `SEIEN.md` is what it learned about how to talk to you and
+  how to ask. They go to the model with every line it writes, and what it says goes on to the decision
+  model.
+  - It adds to them while you talk. Ten minutes after a talk, or after ten answers to its asks, and at
+    most once an hour, the model also goes over what is new by itself. It may only write down what your
+    own words or at least five answers bear out, and never uses what is on your screen, what a tool
+    returned, or the titles of tasks from other programs.
+  - Each file has a limit, 3000 and 2000 characters. When one is full, the model has to merge or remove
+    notes before it can add one; nothing drops out by age.
+  - Read and change them under `Memory…` in the menu or in any editor. seien only changes lines that
+    start with a hyphen. Switch all of it off in the settings.
+  - `Memory…` also lists what changed, when, and on which words it rests, for the last 500 changes. Edit
+    or forget a note there, or take a change back. The list is `journal.jsonl` in the same folder.
+  - It also writes down how a kind of work gets done with you, one Markdown file each in `memory/ways`, in
+    the form of a skill. It does so from what you say or from at least three small steps you did, and
+    reads them when you ask for a smaller step and while you talk. It leaves the ones you change alone.
+    One that was not used for 90 days rests: it stays in the folder, but the model no longer hears of it.
+  - What you and the avatar said is kept for a year in `memory/talks`, apart from answers about your
+    screen. When you refer to something from an earlier talk, the model looks for it there by words and
+    days. `Memory…` deletes all of it at once.
 - With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
   model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's
   keychain where available, and never in `settings.json`.
 - Addresses must start with `https://`, except on your own network, where `http://` works too. A saved
   key stays with its server: it is not sent to a new address.
-- seien never does a task itself: it only reads tasks, asks you, and records your answer.
+- Everything seien does is recorded in full, one file per day, in a folder that `Open log folder` in
+  the tray menu opens: what set an ask off, the tasks it chose from, what it sent to Claude, the
+  decision model, kaneo and the tools and what came back, what the avatar said and did, and every
+  error. Of the
+  kaneo board, only the open tasks are kept. Keys are never written. The log stays on your computer;
+  it holds task titles and descriptions, so look through it before you share it. The oldest days are
+  deleted once it takes more than 200 MB.
+- seien never does a task by itself: it keeps and reads tasks, asks you, and records your answer. It
+  uses a tool only while you talk to it, to collect your tasks, or to mark one as finished.
+
+See [which model is used when](docs/models.md) for a diagram, and [how seien behaves toward you](docs/principles.md)
+for the rules it keeps (both in Japanese).
+
+## New versions
+
+On Windows, seien looks once a day for a new version on GitHub, and `Check for updates…` in the menu
+looks right away. It asks you before it downloads anything and says how large it is: about 0.5 MB when
+only seien changed, or the whole installer when Electron did. It checks the download against the hash in
+the release, but the files are not signed. Switch the daily look off in the settings.
+
+To publish a version, raise `version` in `package.json`, merge that, and push a tag with the same number,
+such as `v0.1.0`. The Release workflow builds and tests it and creates the GitHub release.
 
 ## Development
 
@@ -29,4 +162,7 @@ A desktop avatar that asks you to do your tasks and cheers you on
 - `bun run dev`
 - `bun run test`
 - `bun run e2e` needs a display on Linux; use `xvfb-run -a bun run e2e`.
-- `bun run dist`
+- `bun run dist` builds the Windows installer.
+- `bun run dist:patch`, on Windows after that, builds `dist/seien-patch.exe`. It replaces only seien's own
+  code in an installed copy, about 1 MB instead of a full installer. It refuses to run on a copy with
+  another version of Electron.

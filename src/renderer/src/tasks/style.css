@@ -1,0 +1,44 @@
+.row,
+li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.row input,
+.row select,
+li input,
+li select {
+  width: auto;
+  margin: 0;
+}
+
+[name="title"] {
+  flex: 1;
+  min-width: 0;
+}
+
+ul {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  padding: 4px 0;
+  border-bottom: 1px solid #e6e1ee;
+}
+
+li button {
+  padding: 4px 10px;
+}
+
+#done span {
+  flex: 1;
+  color: #666;
+  text-decoration: line-through;
+}
+
+[hidden] {
+  display: none;
+}

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/settings/style.css" />
+    <link rel="stylesheet" href="/src/memory/style.css" />
+    <title>seien memory</title>
+  </head>
+  <body>
+    <h1>Memory</h1>
+    <p id="off" class="note" hidden>
+      Remembering is turned off in the settings. Nothing here is used, and nothing is added.
+    </p>
+
+    <section class="growth">
+      <p id="growth" class="note"></p>
+      <button id="review" type="button">Go over it now</button>
+      <button id="folder" type="button">Open folder</button>
+    </section>
+    <p id="status" role="status"></p>
+
+    <form data-about="user">
+      <label>
+        About you <span class="note">USER.md</span>
+        <textarea rows="11" spellcheck="false"></textarea>
+      </label>
+      <p class="row">
+        <button type="submit">Save</button>
+        <span class="count note"></span>
+        <span class="result note" role="status"></span>
+      </p>
+    </form>
+
+    <form data-about="self">
+      <label>
+        What seien learned about its own part <span class="note">SEIEN.md</span>
+        <textarea rows="9" spellcheck="false"></textarea>
+      </label>
+      <p class="row">
+        <button type="submit">Save</button>
+        <span class="count note"></span>
+        <span class="result note" role="status"></span>
+      </p>
+    </form>
+
+    <form data-about="days">
+      <label>
+        Days you told seien about, for the diary <span class="note">DAYS.md</span>
+        <textarea rows="6" spellcheck="false"></textarea>
+      </label>
+      <p class="note">
+        Hard days, and what you got through. seien uses them only to find the right tone, and speaks
+        of one only when you do. After 60 days a day is no longer on its mind, and it makes room
+        when the file is full. You can switch this off under Diary in the settings.
+      </p>
+      <p class="row">
+        <button type="submit">Save</button>
+        <span class="count note"></span>
+        <span class="result note" role="status"></span>
+      </p>
+    </form>
+
+    <section id="ways" hidden>
+      <h2>Ways that work</h2>
+      <p class="note">
+        How seien noted that some kinds of work get done with you. It looks here when you ask for a
+        smaller step and while you talk. It leaves those alone that you changed, and lets one rest
+        after 90 days without use.
+      </p>
+      <p id="wayStatus" role="status"></p>
+      <div id="wayList"></div>
+    </section>
+
+    <section id="growing" hidden>
+      <h2>What changed</h2>
+      <p class="note">
+        Undo puts back what was there before. Forget also removes a note from this list. What you
+        said stays in the earlier talks below until you delete them, and in the log folder.
+      </p>
+      <p id="journalStatus" role="status"></p>
+      <div id="journal"></div>
+    </section>
+
+    <section id="past" hidden>
+      <h2>Earlier talks</h2>
+      <p class="row">
+        <span id="talks" class="note"></span>
+        <button id="clearTalks" type="button" class="small">Delete all</button>
+      </p>
+      <p id="talksStatus" role="status"></p>
+    </section>
+
+    <p class="note">
+      seien adds to this while you talk. Some time after a talk, and after every ten answers to its
+      asks, it also goes over them by itself and keeps what will still help in a month. It only
+      changes lines that start with a hyphen; headings and paragraphs are yours. The files stay on
+      this computer. The first two go to the model with every line it writes, the third when you
+      talk, when you ask for a smaller step, and otherwise at most once a day.
+    </p>
+    <script type="module" src="/src/memory/main.ts"></script>
+  </body>
+</html>

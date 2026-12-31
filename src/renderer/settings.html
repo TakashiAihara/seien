@@ -12,7 +12,11 @@
       <h1>seien settings</h1>
 
       <fieldset>
-        <legend>Tasks (kaneo)</legend>
+        <legend>Tasks from kaneo (optional)</legend>
+        <p class="note">
+          seien keeps a task list of its own, which Tasks… in the menu opens. Connect kaneo to also
+          ask for the tasks of a project there.
+        </p>
         <label
           >Address <input name="kaneoUrl" type="url" placeholder="https://kaneo.example.com"
         /></label>
@@ -25,18 +29,60 @@
       </fieldset>
 
       <fieldset>
-        <legend>What the avatar says (Claude)</legend>
-        <label>Anthropic API key <input name="llmKey" type="password" autocomplete="off" /></label>
+        <legend>What the avatar says</legend>
+        <label
+          >API
+          <select name="llmApi">
+            <option value="anthropic">Anthropic (/v1/messages)</option>
+            <option value="openai">OpenAI-compatible (/v1/chat/completions)</option>
+          </select></label
+        >
+        <label>Address <input name="llmUrl" type="url" /></label>
+        <label>API key <input name="llmKey" type="password" autocomplete="off" /></label>
         <p class="note" data-saved="llm"></p>
         <label class="remove" data-remove="llm" hidden
           ><input name="llmRemove" type="checkbox" /> Remove the saved key</label
         >
         <label>Model <input name="llmModel" type="text" /></label>
-        <p class="note">Without a key, the avatar uses a fixed line.</p>
+        <p class="note">
+          Claude at https://api.anthropic.com, or a model on your own computer or network: any
+          server with the same /v1/messages API, such as Ollama at http://localhost:11434. Your own
+          server may need no key. Or pick OpenAI-compatible and enter the address the service gives,
+          up to and including /v1. Without a key for Claude, the avatar uses a fixed line and cannot
+          talk with you. A saved key is forgotten when the address changes.
+        </p>
+        <label
+          >Instructions
+          <textarea
+            name="instructions"
+            rows="5"
+            placeholder="例: 関西弁で、親友みたいに話して。私のことは「たかし」と呼んで。"
+          ></textarea>
+        </label>
+        <p class="note">
+          How the avatar should talk and behave, in your own words. They go to the model with every
+          line it writes. The fixed lines and the choice of motions do not follow them.
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>What the avatar remembers</legend>
+        <label class="check"
+          ><input name="remembers" type="checkbox" /> Remember what I tell it, and learn from how I
+          answer</label
+        >
+        <p class="note">
+          See and change what it remembers under Memory… in the menu. It is kept on this computer
+          and goes to the model with every line the avatar writes. While remembering is off, nothing
+          is added or sent.
+        </p>
       </fieldset>
 
       <fieldset>
         <legend>Expressions and motions (decision model)</legend>
+        <label class="check"
+          ><input name="decidesItself" type="checkbox" /> Let the model above choose instead</label
+        >
         <label>Address <input name="deciderUrl" type="url" /></label>
         <label>Model <input name="deciderModel" type="text" /></label>
         <label>API key <input name="deciderKey" type="password" autocomplete="off" /></label>
@@ -46,16 +92,158 @@
         >
         <p class="note">
           Any server with the /v1/systemone API works. Without a key for TypeSafe's address, the
-          avatar uses fixed motions. A saved key is forgotten when the address changes.
+          avatar uses fixed motions. This model also chooses the moment to ask, unless you switch
+          that off below. Claude is never asked about the moment, because that would be 1,440 times
+          a day. A saved key is forgotten when the address changes.
         </p>
       </fieldset>
 
       <fieldset>
         <legend>Asking</legend>
         <label
-          >Ask every (minutes)
+          >Usually ask every (minutes)
           <input name="intervalMinutes" type="number" min="1" max="1440" step="1"
         /></label>
+        <label
+          >How much to ask
+          <select name="strength">
+            <option value="gentle">Gently: half as often, at most 4 times a day</option>
+            <option value="normal">Normally</option>
+            <option value="persistent">Persistently: twice as often</option>
+          </select>
+        </label>
+        <p class="note">
+          This changes how often seien asks and how soon it comes back after Later (4 hours, 2 hours
+          or 1 hour), never how it speaks to you. When you are getting things done, it asks half as
+          often by itself, unless you chose Persistently.
+        </p>
+        <label class="check"
+          ><input name="picks" type="checkbox" /> Ask in the morning what the day is for</label
+        >
+        <p class="note">
+          Instead of its first ask before noon, seien lets you pick up to three tasks, and asks for
+          those first. It skips this when you chose the first task the evening before, for your
+          diary. “Pick tasks for today…” in the menu does it at any time.
+        </p>
+        <label
+          >After Start, work along quietly for (minutes)
+          <input name="togetherMinutes" type="number" min="1" max="240" step="1"
+        /></label>
+        <label>Stay quiet from <input name="quietFrom" type="time" /></label>
+        <label>until <input name="quietTo" type="time" /></label>
+        <p class="note">
+          Leave both empty for no quiet hours. Then, and after “Be quiet for 1 hour” or “Take today
+          off” in the menu, seien does not speak up by itself, but you can still click it and talk.
+          What comes due meanwhile waits, and comes one at a time afterwards.
+        </p>
+        <label class="check"
+          ><input name="quietInCalls" type="checkbox" /> Stay quiet during calls (Windows
+          only)</label
+        >
+        <label
+          >Programs that do not count as a call, one per line
+          <textarea name="notCalls" rows="2"></textarea>
+        </label>
+        <p id="seenCalls" class="note"></p>
+        <p class="note">
+          A call is when a program uses the microphone or the camera, and the five minutes after.
+          seien reads from Windows which programs do, never what they hear or see.
+        </p>
+        <label class="check"
+          ><input name="judges" type="checkbox" /> Let the decision model choose the moment</label
+        >
+        <p class="note">
+          Once a minute it is told the task seien would ask for, how long you have been at the
+          computer, and when you answered before. It never learns what you type.
+        </p>
+        <label class="check"
+          ><input name="sharesApp" type="checkbox" /> Also tell it which app I am using</label
+        >
+        <p class="note">
+          Windows only, and only the name of the app, never the title of its window. seien stays
+          quiet while something fills the screen, whatever you choose here.
+        </p>
+        <label class="check"
+          ><input name="forgetHistory" type="checkbox" /> Forget when I was asked and how I
+          answered</label
+        >
+      </fieldset>
+
+      <fieldset>
+        <legend>Looking at my screen (Windows only)</legend>
+        <label class="check"
+          ><input name="looks" type="checkbox" /> Let the avatar look at the window I am
+          using</label
+        >
+        <label
+          >Only in these apps, one per line <textarea name="looksAt" rows="3"></textarea>
+        </label>
+        <p id="seenApps" class="note"></p>
+        <label class="check"
+          ><input name="cheers" type="checkbox" /> Cheer me on about what I am doing now and
+          then</label
+        >
+        <p class="note">
+          A picture of that one window goes to the model that writes what the avatar says: when it
+          asks for a task, cheers you on, or you ask it about your screen. When the decision model
+          is unsure about the moment, it gets one sentence about what you are doing. The picture may
+          hold anything the window shows, so leave out apps with passwords or other people's
+          messages. It is never saved, not even in the log. The bubble tells you when the avatar
+          looked.
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Diary</legend>
+        <label class="check"
+          ><input name="diary" type="checkbox" /> Offer to look back at the day with me</label
+        >
+        <label>From <input name="diaryAt" type="time" required /></label>
+        <label
+          >Folder
+          <input name="diaryFolder" type="text" placeholder="seien's own folder" />
+        </label>
+        <button id="chooseDiaryFolder" type="button">Choose a folder…</button>
+        <p class="note">
+          Once a day after this time, while you are there, seien asks what you got done and what you
+          did not, and writes it down as one Markdown file a day. You see the text before it is
+          kept. A folder of your notes, such as an Obsidian vault, works too: when the day has a
+          file already, the diary is added below what is there. Diaries are never deleted, and
+          changing the folder does not move them. Diary… in the menu starts one at any time.
+        </p>
+        <label class="check"
+          ><input name="learnsFromDiary" type="checkbox" /> Remember what I say in it, to cheer me
+          on later</label
+        >
+        <p class="note">
+          seien notes days that were hard and things you got through in DAYS.md, under Memory… in
+          the menu, and can look up what you said. It does not name them unless you do, and after 60
+          days it no longer thinks of them. What you say in the diary goes to the model that writes
+          what the avatar says, also when this is off.
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Avatar</legend>
+        <label class="check"
+          ><input name="lively" type="checkbox" /> Glance at the cursor, and react to petting</label
+        >
+        <p class="note">
+          Its eyes follow a cursor that moves near it for a few seconds at a time, but not while you
+          work together, while it dozes, or when your system is set to show fewer animations. Move
+          the cursor back and forth over its head, without a button, to pet it.
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>New versions</legend>
+        <label class="check"
+          ><input name="looksForUpdates" type="checkbox" /> Look for a new version once a day</label
+        >
+        <p class="note">
+          Asks GitHub, and tells it nothing about you. seien always asks you before it downloads
+          anything, and says how large it is.
+        </p>
       </fieldset>
 
       <p id="storage" class="note"></p>

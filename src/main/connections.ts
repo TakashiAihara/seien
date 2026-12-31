@@ -1,6 +1,7 @@
 import type { ConnectionUpdate } from "../shared/settings-api";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
-import { defaultLlmModel } from "./llm";
+import { defaultDiaryAt } from "./diary";
+import { defaultLlmModel, defaultLlmUrl, serverAddress } from "./llm";
 import { type KeyStore, type SecretName, secretNames } from "./secrets";
 import type { CoachSettings } from "./settings";
 
@@ -26,7 +27,7 @@ function sameOrigin(a: string, b: string): boolean {
 /**
  * The connections after the user saved the settings form, without changing the current ones. A saved
  * key belongs to the server it was entered for, so it never follows a change of address: throws with
- * a message for the user when kaneo needs its key again, and forgets the decision model's key.
+ * a message for the user when kaneo needs its key again, and forgets the key of a model's server.
  */
 export function updateConnections(current: Connections, update: ConnectionUpdate): Connections {
   const coach: CoachSettings = { ...current.coach };
@@ -59,6 +60,22 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     removeKey(keys, "decider");
   }
 
+  const llmUrl = serverAddress(update.llmUrl, update.llmApi);
+
+  if (!sameOrigin(coach.llmUrl ?? defaultLlmUrl, llmUrl)) {
+    removeKey(keys, "llm");
+  }
+
+  delete coach.llmUrl;
+  delete coach.llmApi;
+
+  if (update.llmApi === "openai") {
+    coach.llmUrl = llmUrl;
+    coach.llmApi = "openai";
+  } else if (llmUrl !== defaultLlmUrl) {
+    coach.llmUrl = llmUrl;
+  }
+
   for (const name of secretNames) {
     const value = update.keys[name];
 
@@ -71,8 +88,120 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
   }
 
   coach.llmModel = update.llmModel.trim() || defaultLlmModel;
+  const instructions = update.instructions.trim();
+
+  if (instructions === "") {
+    delete coach.instructions;
+  } else {
+    coach.instructions = instructions;
+  }
+
+  if (update.remembers) {
+    delete coach.remembers;
+  } else {
+    coach.remembers = false;
+  }
+
+  if (update.decidesItself) {
+    coach.decidesItself = true;
+  } else {
+    delete coach.decidesItself;
+  }
+
   coach.decider = { url: deciderUrl, model: update.deciderModel.trim() || defaultDeciderModel };
   coach.intervalMinutes = update.intervalMinutes;
+
+  if (update.strength === "normal") {
+    delete coach.strength;
+  } else {
+    coach.strength = update.strength;
+  }
+
+  coach.togetherMinutes = update.togetherMinutes;
+
+  if (update.quietFrom && update.quietTo) {
+    coach.quietHours = { from: update.quietFrom, to: update.quietTo };
+  } else {
+    delete coach.quietHours;
+  }
+
+  if (update.looks) {
+    coach.looks = true;
+  } else {
+    delete coach.looks;
+  }
+
+  const looksAt = [...new Set(update.looksAt.map((app) => app.trim()).filter(Boolean))];
+
+  if (looksAt.length > 0) {
+    coach.looksAt = looksAt;
+  } else {
+    delete coach.looksAt;
+  }
+
+  if (update.quietInCalls) {
+    delete coach.quietInCalls;
+  } else {
+    coach.quietInCalls = false;
+  }
+
+  const notCalls = [...new Set(update.notCalls.map((app) => app.trim()).filter(Boolean))];
+
+  if (notCalls.length > 0) {
+    coach.notCalls = notCalls;
+  } else {
+    delete coach.notCalls;
+  }
+
+  if (update.cheers) {
+    delete coach.cheers;
+  } else {
+    coach.cheers = false;
+  }
+
+  if (update.picks) {
+    delete coach.picks;
+  } else {
+    coach.picks = false;
+  }
+
+  if (update.diary) {
+    delete coach.diary;
+  } else {
+    coach.diary = false;
+  }
+
+  if (update.learnsFromDiary) {
+    delete coach.learnsFromDiary;
+  } else {
+    coach.learnsFromDiary = false;
+  }
+
+  if (update.diaryAt === defaultDiaryAt) {
+    delete coach.diaryAt;
+  } else {
+    coach.diaryAt = update.diaryAt;
+  }
+
+  const diaryFolder = update.diaryFolder.trim();
+
+  if (diaryFolder === "") {
+    delete coach.diaryFolder;
+  } else {
+    coach.diaryFolder = diaryFolder;
+  }
+
+  if (update.sharesApp) {
+    coach.sharesApp = true;
+  } else {
+    delete coach.sharesApp;
+  }
+
+  if (update.judges) {
+    delete coach.judges;
+  } else {
+    coach.judges = false;
+  }
 
   return { coach, keys };
 }

@@ -50,6 +50,25 @@ function smoothstep(x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** How far the avatar has dozed off, moving toward asleep (1) or awake (0) over about two seconds. */
+export function dozeStep(depth: number, dozing: boolean, delta: number): number {
+  return Math.min(Math.max(depth + (dozing ? delta : -delta) / 2, 0), 1);
+}
+
+/** The head sinks forward, and a little to the side. */
+export function dozeOffsets(depth: number, facing: Facing): PoseOffsets {
+  const d = smoothstep(depth);
+
+  return {
+    turns: {
+      head: [facing.forward * 0.3 * d, 0, 0.1 * d],
+      neck: [facing.forward * 0.12 * d, 0, 0],
+      spine: [facing.forward * 0.04 * d, 0, 0],
+    },
+    lift: 0,
+  };
+}
+
 /** 0 before and after the motion, 1 in its middle, easing in and out over fadeSeconds. */
 export function envelope(t: number, duration: number): number {
   if (t <= 0 || t >= duration) {

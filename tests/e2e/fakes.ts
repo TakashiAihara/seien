@@ -109,12 +109,22 @@ export function fakeKaneo(options: {
   });
 }
 
-/** The Messages endpoint of the Claude API, answering every request with one line. */
-export function fakeClaude(line: string): Promise<Fake> {
+/**
+ * The Messages endpoint of the Claude API, answering every request with the same line. When the user
+ * says something with `told` of a call in it, it first makes that call.
+ */
+export function fakeClaude(
+  line: string,
+  ...known: { told: string; name: string; input: unknown }[]
+): Promise<Fake> {
   return start((request) => {
     if (request.method !== "POST" || !request.path.startsWith("/v1/messages")) {
       return { status: 404, body: {} };
     }
+
+    const { messages } = request.body as { messages: { content: unknown }[] };
+    const told = messages.at(-1)?.content;
+    const call = known.find((one) => typeof told === "string" && told.includes(one.told));
 
     return {
       status: 200,
@@ -123,8 +133,10 @@ export function fakeClaude(line: string): Promise<Fake> {
         type: "message",
         role: "assistant",
         model: "claude-opus-5-5",
-        content: [{ type: "text", text: line }],
-        stop_reason: "end_turn",
+        content: call
+          ? [{ type: "tool_use", id: "toolu_fake", name: call.name, input: call.input }]
+          : [{ type: "text", text: line }],
+        stop_reason: call ? "tool_use" : "end_turn",
         stop_sequence: null,
         usage: { input_tokens: 1, output_tokens: 1 },
       },

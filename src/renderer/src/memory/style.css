@@ -1,0 +1,104 @@
+.growth,
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0 12px;
+}
+
+#talks,
+#growth {
+  flex: 1;
+}
+
+textarea {
+  font:
+    13px/1.5 ui-monospace,
+    "Cascadia Mono",
+    "BIZ UDGothic",
+    monospace;
+}
+
+.count[data-state="error"],
+.result[data-state="error"] {
+  color: #b00020;
+}
+
+.result[data-state="ok"] {
+  color: #2e7d32;
+}
+
+h2 {
+  margin: 20px 0 4px;
+  font-size: 15px;
+}
+
+h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+article {
+  padding: 6px 0;
+  border-bottom: 1px solid #e6e1ee;
+}
+
+.head,
+.line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 2px 0;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gone .text {
+  color: #666;
+  text-decoration: line-through;
+}
+
+.line input {
+  flex: 1;
+  width: auto;
+  margin: 0;
+}
+
+.why {
+  overflow-wrap: anywhere;
+}
+
+.way {
+  padding: 4px 0;
+  border-bottom: 1px solid #e6e1ee;
+}
+
+summary {
+  cursor: pointer;
+}
+
+.small {
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+#wayStatus,
+#talksStatus,
+#journalStatus {
+  margin: 0;
+  color: #b00020;
+}
+
+#wayStatus:empty,
+#talksStatus:empty,
+#journalStatus:empty {
+  display: none;
+}
+
+[hidden] {
+  display: none;
+}
