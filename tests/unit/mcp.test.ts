@@ -111,8 +111,8 @@ test("keeps servers and permissions encrypted, and drops permissions of another 
 
   // Also when the other server takes the name later.
   again.setFree("notes", "add_note", true);
-  again.setServers({});
-  again.setServers({ notes });
+  again.setServers({}, "");
+  again.setServers({ notes }, "");
   expect(again.permissions()).toEqual({});
 });
 
