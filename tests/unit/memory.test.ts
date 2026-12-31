@@ -7,10 +7,11 @@ import {
   createMemory,
   draftOf,
   looksSecret,
+  type NoteChange,
   notesIn,
   toNote,
 } from "../../src/main/memory";
-import { saveNotes } from "../../src/main/memory-save";
+import { journalRows, saveNotes } from "../../src/main/memory-save";
 import { noteLimits } from "../../src/shared/memory-api";
 
 beforeEach(() => {
@@ -30,7 +31,7 @@ describe("the text of a file", () => {
   test("leaves what the user wrote around the notes alone", () => {
     const text = "Call me Kai.\r\n\r\n* old\r\n  - kept\r\n\r\nOne more line.";
     expect(applyChange(text, { about: "user", add: ["new"], remove: ["old"] })).toBe(
-      "Call me Kai.\n\n  - kept\n\nOne more line.\n\n- new\n",
+      "Call me Kai.\n\n* new\n  - kept\n\nOne more line.\n",
     );
   });
 
@@ -165,4 +166,71 @@ test("the window does not write over what the avatar learned in the meantime", (
   });
   expect(saveNotes(page, "nobody", "", "")).toMatchObject({ ok: false });
   expect(notesIn(memory.texts().user)).toEqual(["a", "b"]);
+});
+
+describe("the journal", () => {
+  const rows = (memory: ReturnType<typeof createMemory>) =>
+    journalRows(memory.journal(), memory.texts());
+
+  test("tells when, by whom and why each note came, also after a restart", () => {
+    const directory = folder();
+    const memory = createMemory(directory);
+    memory.change([{ ...adding("likes tea"), why: "I like tea" }], "talk");
+    memory.write("user", "- likes tea\n- has a cat");
+    writeFileSync(
+      join(directory, "journal.jsonl"),
+      `${readFileSync(join(directory, "journal.jsonl"), "utf8")}half a li`,
+    );
+    expect(rows(createMemory(directory))).toMatchObject([
+      { by: "user", added: [{ text: "has a cat", there: true }], removed: [], undoable: true },
+      { by: "talk", added: [{ text: "likes tea", there: true }], why: "I like tea" },
+    ]);
+  });
+
+  test("takes a change back, as long as nothing came after it", () => {
+    const edited: NoteChange[] = [];
+    const memory = createMemory(folder(), { edited: (change) => edited.push(change) });
+    memory.change([adding("tea", "coffee")], "talk");
+    memory.change([{ about: "user", add: ["hot drinks"], remove: ["tea", "coffee"] }], "review");
+    expect(rows(memory).map(({ undoable }) => undoable)).toEqual([true, false]);
+    memory.undo(rows(memory)[0]!.id);
+    expect(notesIn(memory.texts().user)).toEqual(["tea", "coffee"]);
+    expect(edited).toEqual([{ about: "user", add: ["tea", "coffee"], remove: ["hot drinks"] }]);
+    expect(rows(memory).map(({ undoable }) => undoable)).toEqual([true]);
+    expect(() => memory.undo("gone")).toThrow("no longer listed");
+  });
+
+  test("puts a note in other words where it stands", () => {
+    const memory = createMemory(folder());
+    memory.write("user", "- a\n- b\n- c");
+    memory.amend("user", "b", " B! ");
+    expect(memory.texts().user).toBe("- a\n- B!\n- c\n");
+    expect(() => memory.amend("user", "b", "x")).toThrow("no such note");
+    expect(() => memory.amend("user", "a", " ")).toThrow("Enter");
+  });
+
+  test("forgets a note with everything it came from", () => {
+    const directory = folder();
+    const memory = createMemory(directory);
+    memory.change([{ ...adding("secret one", "other"), why: "secret words" }], "talk");
+    memory.change([{ about: "user", add: ["secret two"], remove: ["secret one"] }], "review");
+    memory.forget("user", "secret two");
+    expect(notesIn(memory.texts().user)).toEqual(["other"]);
+    expect(readFileSync(join(directory, "journal.jsonl"), "utf8")).not.toContain("secret");
+    expect(rows(memory)).toMatchObject([{ added: [{ text: "other", there: true }] }]);
+  });
+
+  test("notes what the user does in an editor, which may empty the file first", async () => {
+    const directory = folder();
+    const edited: NoteChange[] = [];
+    const memory = createMemory(directory, { edited: (change) => edited.push(change) });
+    memory.change([adding("a", "b")], "talk");
+    const { promise, resolve } = Promise.withResolvers<void>();
+    memory.onChange(resolve);
+    writeFileSync(join(directory, "USER.md"), "");
+    await Bun.sleep(400);
+    writeFileSync(join(directory, "USER.md"), "- a\n- c\n");
+    await promise;
+    expect(edited).toEqual([{ about: "user", add: ["c"], remove: ["b"] }]);
+  });
 });

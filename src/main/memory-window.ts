@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain } from "electron";
 
-import type { MemoryForm, Notebook } from "../shared/memory-api";
+import { type MemoryForm, type MemoryResult, type Notebook, notebooks } from "../shared/memory-api";
 import { saveNotes } from "./memory-save";
 import { loadPage, rendererPreload } from "./pages";
 
@@ -10,8 +10,32 @@ export type MemoryPage = {
   write(about: Notebook, text: string): void;
   review(): Promise<string>;
   openFolder(): Promise<void>;
+  /** These throw with a message for the user when they cannot be done. */
+  amend(about: Notebook, note: string, text: string): void;
+  forget(about: Notebook, note: string): void;
+  undo(id: string): void;
   onChange(listener: () => void): void;
 };
+
+function resultOf(work: () => void): MemoryResult {
+  try {
+    work();
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+
+  return { ok: true };
+}
+
+function notebookOf(value: unknown): Notebook {
+  const about = notebooks.find((notebook) => notebook === value);
+
+  if (!about) {
+    throw new Error("There is no such file.");
+  }
+
+  return about;
+}
 
 /** Opens the window with what seien remembers, or focuses it when it is already open. */
 export function createMemoryWindowOpener(page: MemoryPage): () => BrowserWindow {
@@ -31,6 +55,13 @@ export function createMemoryWindowOpener(page: MemoryPage): () => BrowserWindow 
   handle("seien:memory-save", (about, shown, text) => saveNotes(page, about, shown, text));
   handle("seien:memory-review", () => page.review());
   handle("seien:memory-open-folder", () => page.openFolder());
+  handle("seien:memory-amend", (about, note, text) =>
+    resultOf(() => page.amend(notebookOf(about), String(note), String(text))),
+  );
+  handle("seien:memory-forget", (about, note) =>
+    resultOf(() => page.forget(notebookOf(about), String(note))),
+  );
+  handle("seien:memory-undo", (id) => resultOf(() => page.undo(String(id))));
 
   page.onChange(() => {
     if (current && !current.isDestroyed()) {

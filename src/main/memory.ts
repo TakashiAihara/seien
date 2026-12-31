@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, watch } from "node:fs"
 import { join } from "node:path";
 
 import { type Notebook, notebooks, noteLimits } from "../shared/memory-api";
+import { createJournal, type JournalEntry } from "./journal";
 import { readJsonFile, writeWholeFile } from "./json-file";
 
 /** The most characters of one note, so that no single one fills the file. */
@@ -26,7 +27,7 @@ export type NoteChange = {
   why?: string;
 };
 
-export type NoteAuthor = "talk" | "review" | "user";
+export type NoteAuthor = JournalEntry["by"];
 
 /** What seien keeps in mind across restarts: two files the user can read and edit as they like. */
 export type Memory = {
@@ -38,6 +39,14 @@ export type Memory = {
   change(changes: readonly NoteChange[], by: NoteAuthor): void;
   /** Writes what the user made of a file. */
   write(about: Notebook, text: string): void;
+  /** How the notes came to be, oldest first. */
+  journal(): readonly JournalEntry[];
+  /** Puts other words in the place of a note, for the user. Throws with a message for them. */
+  amend(about: Notebook, note: string, text: string): void;
+  /** Removes a note and every trace of it in the journal. */
+  forget(about: Notebook, note: string): void;
+  /** Takes a change in the journal back. Throws with a message for the user. */
+  undo(id: string): void;
   /** Called after every change, also one the user made in an editor. */
   onChange(listener: () => void): void;
   directory: string;
@@ -65,17 +74,24 @@ export function notesIn(text: string): string[] {
   return text.split("\n").flatMap((line) => noteIn(line) ?? []);
 }
 
-/** Leaves everything but the changed notes as it stands. */
+/** Leaves everything but the changed notes as it stands. New notes take the place of removed ones. */
 export function applyChange(text: string, change: NoteChange): string {
-  const removed = new Set(change.remove);
-  const kept = text
-    .replaceAll("\r\n", "\n")
-    .split("\n")
-    .filter((line) => !removed.has(noteIn(line) ?? ""))
-    .join("\n")
-    .trimEnd();
-  const there = new Set(notesIn(kept));
+  const isRemoved = (line: string) => change.remove.includes(noteIn(line) ?? "");
+  const lines = text.replaceAll("\r\n", "\n").split("\n");
+  const place = lines.findIndex(isRemoved);
+  const there = new Set(notesIn(lines.filter((line) => !isRemoved(line)).join("\n")));
   const added = [...new Set(change.add)].filter((note) => !there.has(note));
+
+  if (place >= 0) {
+    const bullet = /^\s*[-*+]\s+/.exec(lines[place]!)![0];
+    const next = lines.flatMap((line, index) =>
+      index === place ? added.map((note) => `${bullet}${note}`) : isRemoved(line) ? [] : [line],
+    );
+
+    return next.join("\n").trim() === "" ? "" : `${next.join("\n").trimEnd()}\n`;
+  }
+
+  const kept = lines.join("\n").trimEnd();
 
   if (added.length === 0) {
     return kept === "" ? "" : `${kept}\n`;
@@ -197,10 +213,29 @@ function factsIn(value: unknown): string[] {
   return facts.filter((fact) => typeof fact === "string");
 }
 
-export function createMemory(directory: string, options: { formerFile?: string } = {}): Memory {
+/** What tells two versions of a file apart, as far as its notes go. */
+function difference(about: Notebook, before: string, after: string): NoteChange {
+  const old = notesIn(before);
+  const now = notesIn(after);
+
+  return {
+    about,
+    add: now.filter((note) => !old.includes(note)),
+    remove: old.filter((note) => !now.includes(note)),
+  };
+}
+
+export function createMemory(
+  directory: string,
+  options: {
+    formerFile?: string;
+    /** Told what the user changed in the notes, in the window or in an editor. */
+    edited?: (change: NoteChange) => void;
+  } = {},
+): Memory {
+  const journal = createJournal(join(directory, "journal.jsonl"));
   const fileOf = (about: Notebook) => join(directory, noteFiles[about]);
   const listeners: (() => void)[] = [];
-  let lastSeen = "";
 
   function read(about: Notebook): string {
     try {
@@ -228,12 +263,43 @@ export function createMemory(directory: string, options: { formerFile?: string }
     return { user: text("user"), self: text("self") };
   }
 
+  /** The files as seien last wrote or saw them, to notice what the user does in an editor. */
+  let last = texts();
+
   function announce(): void {
-    lastSeen = JSON.stringify(texts());
+    last = texts();
 
     for (const listener of listeners) {
       listener();
     }
+  }
+
+  /** Notes down what the user did to a file. */
+  function noteEdit(change: NoteChange): void {
+    if (change.add.length > 0 || change.remove.length > 0) {
+      journal.add({
+        by: "user",
+        about: change.about,
+        added: [...change.add],
+        removed: [...change.remove],
+      });
+      options.edited?.(change);
+    }
+  }
+
+  /** Makes a change of the user's, or says why it cannot be made. */
+  function make(change: NoteChange): NoteChange {
+    const draft = draftOf({ user: read("user"), self: read("self") });
+    const problem = draft.make(change);
+
+    if (problem !== undefined) {
+      throw new Error(problem);
+    }
+
+    const [made] = draft.changes();
+    writeWholeFile(fileOf(change.about), applyChange(read(change.about), made!));
+
+    return made!;
   }
 
   /** Brings in what an earlier version kept, and puts its file aside. */
@@ -265,6 +331,7 @@ export function createMemory(directory: string, options: { formerFile?: string }
 
   if (options.formerFile !== undefined) {
     adopt(options.formerFile);
+    last = texts();
   }
 
   return {
@@ -279,7 +346,7 @@ export function createMemory(directory: string, options: { formerFile?: string }
       return { user: clean("user", user), self: clean("self", self) };
     },
 
-    change(changes) {
+    change(changes, by) {
       const before: Notes = { user: read("user"), self: read("self") };
       const after = { ...before };
 
@@ -304,30 +371,88 @@ export function createMemory(directory: string, options: { formerFile?: string }
         throw error;
       }
 
+      for (const { about, add, remove, why } of changes) {
+        journal.add({
+          by,
+          about,
+          added: [...add],
+          removed: [...remove],
+          ...(why === undefined ? {} : { why }),
+        });
+      }
+
       announce();
     },
 
     write(about, text) {
       const clean = text.replaceAll("\r\n", "\n").trimEnd();
+      const before = read(about);
       writeWholeFile(fileOf(about), clean === "" ? "" : `${clean}\n`);
+      noteEdit(difference(about, before, clean));
+      announce();
+    },
+
+    journal: journal.entries,
+
+    amend(about, note, text) {
+      if (toNote(text) === "") {
+        throw new Error("Enter what seien should remember instead.");
+      }
+
+      if (toNote(text) !== note) {
+        noteEdit(make({ about, add: [text], remove: [note] }));
+        announce();
+      }
+    },
+
+    forget(about, note) {
+      const change = make({ about, add: [], remove: [note] });
+      journal.erase(about, note);
+      options.edited?.(change);
+      announce();
+    },
+
+    undo(id) {
+      const entry = journal.entries().find((candidate) => candidate.id === id);
+
+      if (!entry) {
+        throw new Error("This change is no longer listed.");
+      }
+
+      const { about, added, removed } = entry;
+      const change = make({ about, add: removed, remove: added });
+      journal.drop(id);
+      options.edited?.(change);
       announce();
     },
 
     onChange(listener) {
       if (listeners.length === 0) {
-        lastSeen = JSON.stringify(texts());
-
         try {
           mkdirSync(directory, { recursive: true });
           // Editors save in several steps, and seien's own changes show up here as well.
           let soon: NodeJS.Timeout | undefined;
+          const look = (patient: boolean) => {
+            const now = texts();
+            const changed = notebooks.filter((about) => now[about] !== last[about]);
+
+            // Some editors empty a file, or take it away, right before they write it anew.
+            if (patient && changed.some((about) => now[about] === "")) {
+              soon = setTimeout(() => look(false), 1_000);
+              return;
+            }
+
+            for (const about of changed) {
+              noteEdit(difference(about, last[about], now[about]));
+            }
+
+            if (changed.length > 0) {
+              announce();
+            }
+          };
           watch(directory, { persistent: false }, () => {
             clearTimeout(soon);
-            soon = setTimeout(() => {
-              if (JSON.stringify(texts()) !== lastSeen) {
-                announce();
-              }
-            }, 200);
+            soon = setTimeout(() => look(true), 200);
           }).on("error", (error) => console.warn("Stopped watching the memory", error));
         } catch (error) {
           console.warn("Failed to watch the memory", error);

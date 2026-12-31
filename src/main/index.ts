@@ -45,7 +45,8 @@ import { createUpdater } from "./updater";
 import { createLook } from "./look";
 import { createGrowth } from "./growth";
 import { createMaterial } from "./material";
-import { createMemory, notesIn } from "./memory";
+import { createMemory } from "./memory";
+import { journalRows } from "./memory-save";
 import { createMemoryWindowOpener } from "./memory-window";
 import { awayAfterSeconds, createPresence } from "./presence";
 import { loadPage, rendererPreload } from "./pages";
@@ -340,7 +341,16 @@ if (!app.requestSingleInstanceLock()) {
     let coach: CoachController | undefined;
     const memory = createMemory(join(app.getPath("userData"), "memory"), {
       formerFile: join(app.getPath("userData"), "memory.json"),
+      edited(change) {
+        // The next review must not learn it again from the same talk.
+        if (remembers()) {
+          material.tookOut(change.remove);
+        }
+
+        log.record("memory-changed", { by: "the user", changes: [change] });
+      },
     });
+    const remembers = () => settings.coach?.remembers !== false;
     const material = createMaterial(join(app.getPath("userData"), "memory-material.json"));
     const tasks = createTaskList(join(app.getPath("userData"), "tasks.json"));
     const extensions = createExtensionStore(
@@ -512,7 +522,6 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
 
-    const remembers = () => settings.coach?.remembers !== false;
     const growth = createGrowth({
       memory,
       material,
@@ -526,23 +535,12 @@ if (!app.requestSingleInstanceLock()) {
         texts: memory.texts(),
         status: growth.status(),
         reviewing: growth.reviewing(),
+        journal: journalRows(memory.journal(), memory.texts()),
       }),
-      write(about, text) {
-        const before = notesIn(memory.texts()[about]);
-        memory.write(about, text);
-        const after = notesIn(text);
-        const removed = before.filter((note) => !after.includes(note));
-        const added = after.filter((note) => !before.includes(note));
-
-        if (remembers()) {
-          material.tookOut(removed);
-        }
-
-        log.record("memory-changed", {
-          by: "the user",
-          changes: [{ about, add: added, remove: removed }],
-        });
-      },
+      write: memory.write,
+      amend: memory.amend,
+      forget: memory.forget,
+      undo: memory.undo,
       review: growth.reviewNow,
       async openFolder() {
         mkdirSync(memory.directory, { recursive: true });

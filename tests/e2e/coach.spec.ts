@@ -590,7 +590,28 @@ test("keeps its memory in files that grow by themselves and that the user can ed
     await about.fill("朝は苦手。\n- 紅茶が好き。");
     await memory.locator('form[data-about="user"] button').click();
     await expect(memory.locator('form[data-about="user"] .result')).toHaveText("Saved.");
+
+    // The list tells how all of that came about, and takes it back.
+    const changes = memory.locator("#journal article");
+    await expect(changes).toHaveCount(4);
+    await expect(changes.nth(0)).toContainText("+ 紅茶が好き。");
+    await expect(changes.nth(2)).toContainText("Because: 短く話して");
+    await expect(changes.nth(3)).toContainText("+ コーヒーが好き。");
+    await changes.nth(2).getByRole("button", { name: "Edit" }).click();
+    await changes.nth(2).getByLabel("What to remember").fill("1 文で話す。");
+    await changes.nth(2).getByRole("button", { name: "Save" }).click();
+    await expect(memory.locator('form[data-about="self"] textarea')).toHaveValue(
+      /- 1 文で話す。\n$/,
+    );
     await memory.screenshot({ path: testInfo.outputPath("memory.png"), fullPage: true });
+    await changes.nth(0).getByRole("button", { name: "Undo" }).click();
+    await expect(memory.locator('form[data-about="self"] textarea')).toHaveValue(/- 短く話す。\n$/);
+    await changes.nth(0).getByRole("button", { name: "Forget" }).click();
+    await expect(changes).toHaveCount(3);
+    await expect(about).toHaveValue("朝は苦手。\n");
+    await about.fill("朝は苦手。\n- 紅茶が好き。");
+    await memory.locator('form[data-about="user"] button').click();
+    await expect(changes).toHaveCount(4);
   } finally {
     await quit(first.app);
   }

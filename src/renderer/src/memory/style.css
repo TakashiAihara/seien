@@ -27,6 +27,64 @@ textarea {
   color: #2e7d32;
 }
 
+h2 {
+  margin: 20px 0 4px;
+  font-size: 15px;
+}
+
+h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+article {
+  padding: 6px 0;
+  border-bottom: 1px solid #e6e1ee;
+}
+
+.head,
+.line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 2px 0;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gone .text {
+  color: #666;
+  text-decoration: line-through;
+}
+
+.line input {
+  flex: 1;
+  width: auto;
+  margin: 0;
+}
+
+.why {
+  overflow-wrap: anywhere;
+}
+
+.small {
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+#journalStatus {
+  margin: 0;
+  color: #b00020;
+}
+
+#journalStatus:empty {
+  display: none;
+}
+
 [hidden] {
   display: none;
 }

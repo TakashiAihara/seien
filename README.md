@@ -80,6 +80,8 @@ A desktop avatar that asks you to do your tasks and cheers you on
     notes before it can add one; nothing drops out by age.
   - Read and change them under `Memory…` in the menu or in any editor. seien only changes lines that
     start with a hyphen. Switch all of it off in the settings.
+  - `Memory…` also lists what changed, when, and on which words it rests, for the last 500 changes. Edit
+    or forget a note there, or take a change back. The list is `journal.jsonl` in the same folder.
 - With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
   model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's

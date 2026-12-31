@@ -1,15 +1,33 @@
 import {
+  type JournalRow,
   type MemoryForm,
   type MemorySaveResult,
   type Notebook,
   notebooks,
   noteLimits,
 } from "../shared/memory-api";
-import { looksSecret } from "./memory";
+import type { JournalEntry } from "./journal";
+import { looksSecret, notesIn, type Notes } from "./memory";
 
 /** The same text, whichever way its lines end. */
 const same = (a: string, b: string) =>
   a.replaceAll("\r\n", "\n").trimEnd() === b.replaceAll("\r\n", "\n").trimEnd();
+
+/** The journal as the window shows it, newest first. */
+export function journalRows(entries: readonly JournalEntry[], texts: Notes): JournalRow[] {
+  const there = { user: new Set(notesIn(texts.user)), self: new Set(notesIn(texts.self)) };
+
+  return entries.toReversed().map(({ added, removed, ...entry }) => {
+    const now = there[entry.about];
+
+    return {
+      ...entry,
+      added: added.map((text) => ({ text, there: now.has(text) })),
+      removed,
+      undoable: added.every((text) => now.has(text)) && removed.every((text) => !now.has(text)),
+    };
+  });
+}
 
 /** Checks and writes what the user made of a file in the window. */
 export function saveNotes(
