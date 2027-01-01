@@ -51,6 +51,16 @@ describe("assemble", () => {
     });
   });
 
+  test("takes the stance only when it goes with the face and the moment", () => {
+    const stanceOf = (emotion: string, stance: string, event: "ask" | "diary" = "ask") =>
+      pick({ emotion, arms: "down", stance }, event)?.stance;
+    expect(stanceOf("happy", "behind")).toBe("behind");
+    expect(stanceOf("sad", "hips")).toBeUndefined();
+    expect(stanceOf("happy", "hips", "diary")).toBeUndefined();
+    expect(stanceOf("relaxed", "front", "diary")).toBe("front");
+    expect(stanceOf("happy", "toString")).toBeUndefined();
+  });
+
   test("stands still where an answer is missing, and gives up without a face or any part", () => {
     expect(pick({ emotion: "happy", head: "tilt", arms: "dance" })).toMatchObject({
       motion: { ...plain, head: "tilt" },

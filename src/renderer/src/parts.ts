@@ -5,10 +5,10 @@ import type { Arms, Motion } from "../../shared/performance";
 import { envelope, type Facing, type PoseBone, type PoseOffsets, type Turn } from "./gesture";
 
 /** A direction as the avatar feels it: outward from its middle, up, and toward the viewer. */
-type Way = readonly [out: number, up: number, front: number];
+export type Way = readonly [out: number, up: number, front: number];
 
 /** Where an arm points: the upper arm from the shoulder, and the lower arm from the elbow. */
-type ArmPose = { upper: Way; lower: Way };
+export type ArmPose = { upper: Way; lower: Way };
 
 /** The arms at a moment. `beat` swings between -1 and 1, and what is absent hangs down. */
 type ArmsPose = (beat: number) => { left?: ArmPose; right?: ArmPose };
@@ -19,7 +19,7 @@ const both = (pose: ArmPose) => ({ left: pose, right: pose });
  * The poses of the arms. Hands that touch the body stop just in front of it, for a body of usual
  * proportions; tests hold them there.
  */
-const armPoses: Record<Exclude<Arms, "down">, ArmsPose> = {
+export const armPoses: Record<Exclude<Arms, "down">, ArmsPose> = {
   wave: (beat) => ({
     right: { upper: [0.7, 0.3, 0.3], lower: [0.15 + 0.35 * beat, 1, 0.2] },
   }),
@@ -71,7 +71,7 @@ const swing = (t: number, cycles: number, seconds: number) =>
   Math.sin((2 * Math.PI * cycles * t) / seconds);
 
 /** Turns both bones of an arm so that they point where the pose says. */
-function turnsOf(
+export function turnsOf(
   { upper, lower }: ArmPose,
   outward: 1 | -1,
   front: 1 | -1,

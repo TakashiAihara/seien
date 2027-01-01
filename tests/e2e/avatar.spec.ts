@@ -380,6 +380,7 @@ test("exposes only its own functions to the page and ignores malformed requests"
       "onAvatarChanged",
       "onDoze",
       "onGaze",
+      "onLiveliness",
       "onPerform",
       "openMenu",
       "petted",
@@ -575,6 +576,9 @@ test("notices the cursor near it and enjoys petting, unless it is told not to", 
     await expect.poll(sent).toContainEqual(["seien:gaze", { x: 10, y: 10 }]);
     await putCursorAt(app, 5000, 5000);
     await expect.poll(sent).toContainEqual(["seien:gaze", null]);
+    // The page that loads again has to be told again how much to move by itself.
+    await page.reload();
+    await expect.poll(sent).toContainEqual(["seien:liveliness", "lively"]);
 
     const performed = async () => (await sent()).filter(([channel]) => channel === "seien:perform");
     // The head is the upper part of the box.

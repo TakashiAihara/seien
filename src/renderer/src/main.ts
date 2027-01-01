@@ -67,6 +67,7 @@ window.seien.onPerform((performance) => {
 });
 
 window.seien.onDoze(avatar.doze);
+window.seien.onLiveliness(avatar.enliven);
 window.seien.onGaze(avatar.see);
 
 window.seien.onAvatarChanged(() => {

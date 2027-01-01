@@ -144,7 +144,9 @@ test("asks for the most urgent task in Claude's words and records it as done", a
       "書類集め、いまなら 10 分で終わります。いきましょう！",
     );
     await expect.poll(() => isBubbleVisible(app)).toBe(true);
-    await expect.poll(performed).toEqual([{ emotion: "surprised", motion }]);
+    await expect
+      .poll(performed)
+      .toEqual([{ emotion: "surprised", motion, stance: "any", quiet: false }]);
 
     const messages = claude.requests.filter((r) => r.path.startsWith("/v1/messages"));
     expect(messages).toHaveLength(1);
@@ -168,6 +170,7 @@ test("asks for the most urgent task in Claude's words and records it as done", a
       "head",
       "size",
       "speed",
+      "stance",
     ]);
     expect(JSON.parse(decision.state).event).toBe("ask");
     // Claude saw the task's description, so what it wrote is not passed on.
@@ -260,7 +263,9 @@ test("uses the fixed line and motion without keys for Claude and the decision mo
     await expect(bubble.locator("#text")).toHaveText(
       "「確定申告の書類を集める」、いまやってみませんか？あなたならできます！",
     );
-    await expect.poll(performed).toEqual([{ emotion: "happy", gesture: "wave" }]);
+    await expect
+      .poll(performed)
+      .toEqual([{ emotion: "happy", gesture: "wave", stance: "any", quiet: false }]);
     expect(claude.requests).toHaveLength(0);
   } finally {
     await quit(app);
@@ -299,6 +304,8 @@ test("puts a task off when the user answers later, and asks for the next one", a
       .toEqual({
         emotion: "relaxed",
         gesture: "nod",
+        stance: "any",
+        quiet: false,
       });
 
     const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as {
@@ -412,7 +419,9 @@ test("says it could not read the tasks when kaneo fails", async ({}, testInfo) =
     await expect(bubble.locator("#text")).toHaveText(
       "タスクを読めませんでした。設定と接続を確かめてください。",
     );
-    await expect.poll(performed).toEqual([{ emotion: "sad", gesture: "none" }]);
+    await expect
+      .poll(performed)
+      .toEqual([{ emotion: "sad", gesture: "none", stance: "any", quiet: false }]);
     await bubble.getByRole("button", { name: "閉じる" }).click();
     await expect.poll(() => isBubbleVisible(app)).toBe(false);
   } finally {
@@ -452,7 +461,9 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
     await field.press("Enter");
     await expect(bubble.locator("#text")).toHaveText("おつかれさま！今日はどんな一日でしたか？");
     await expect(field).toHaveValue("");
-    await expect.poll(performed).toEqual([{ emotion: "happy", gesture: "nod" }]);
+    await expect
+      .poll(performed)
+      .toEqual([{ emotion: "happy", gesture: "nod", stance: "any", quiet: false }]);
     await expect(bubble.locator("#bubble")).toHaveAttribute("data-mood", "happy");
 
     // An empty message is not sent; the next one carries what was said before.

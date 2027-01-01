@@ -9,6 +9,7 @@ import {
   parts,
   type Performance,
 } from "../shared/performance";
+import { fitOf, isStance, type Stance, stanceNames, suits as standsWith } from "../shared/stance";
 import type { CoachEvent } from "./coach";
 
 type Choice = {
@@ -116,6 +117,10 @@ export function offered<P extends Part>(part: P, event: CoachEvent): Motion[P][]
   );
 }
 
+/** The ways of standing that a model may choose from in this moment. */
+export const offeredStances = (event: CoachEvent): Stance[] =>
+  stanceNames.filter((name) => !calmEvents.has(event) || fitOf(name).quiet);
+
 /** What the arms leave room for. The first of a part is always possible. */
 const bodyFor: Partial<Record<Motion["arms"], readonly Motion["body"][]>> = {
   "wave-both": ["sway", "bounce", "lean-back"],
@@ -160,7 +165,7 @@ function best<P extends Part>(
  * so what does not go with the expression, the moment, or the arms gives way here.
  */
 export function assemble(
-  answerTo: (question: "emotion" | Part) => Answer,
+  answerTo: (question: "emotion" | "stance" | Part) => Answer,
   event: CoachEvent,
 ): Performance | undefined {
   const emotion = answerTo("emotion").choice;
@@ -188,6 +193,8 @@ export function assemble(
     (name) => suits("head")(name) && (body !== "bow" || name === "tilt"),
   );
 
+  const stance = answerTo("stance").choice;
+
   return {
     emotion,
     motion: {
@@ -197,5 +204,7 @@ export function assemble(
       size: best("size", answerTo("size"), suits("size")),
       speed: best("speed", answerTo("speed"), suits("speed")),
     },
+    // Without a fitting answer the avatar picks one itself, which beats always falling back to one.
+    ...(isStance(stance) && standsWith(stance, emotion, calmEvents.has(event)) && { stance }),
   };
 }

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-import type { Point, SeienApi } from "../shared/api";
+import { livelinesses, type Point, type SeienApi } from "../shared/api";
 import { isPerformance } from "../shared/performance";
 
 function isPoint(value: unknown): value is Point {
@@ -26,6 +26,12 @@ const api: SeienApi = {
 
   onDoze: (listener) => {
     ipcRenderer.on("seien:doze", (_event, dozing: unknown) => listener(dozing === true));
+  },
+
+  onLiveliness: (listener) => {
+    ipcRenderer.on("seien:liveliness", (_event, value: unknown) =>
+      listener(livelinesses.find((one) => one === value) ?? "still"),
+    );
   },
 
   onGaze: (listener) => {

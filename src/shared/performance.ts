@@ -1,3 +1,5 @@
+import { isStance, type Stance } from "./stance";
+
 /** Facial expressions the avatar can show. Each maps to a VRM expression preset, except neutral. */
 export const emotions = ["neutral", "happy", "relaxed", "surprised", "sad"] as const;
 export type Emotion = (typeof emotions)[number];
@@ -39,9 +41,15 @@ export const isChoice = <P extends Part>(part: P, value: unknown): value is Moti
  * What the avatar should do: an expression to hold for a while, and a motion to play once, which is
  * either one of the fixed ones or put together from its parts.
  */
-export type Performance =
-  | { emotion: Emotion; gesture: Gesture }
-  | { emotion: Emotion; motion: Motion };
+export type Performance = { emotion: Emotion } & ({ gesture: Gesture } | { motion: Motion }) & {
+    /**
+     * How to stand from then on: "any" is one that goes with the expression. Without it, the avatar
+     * keeps standing as it does.
+     */
+    stance?: Stance | "any";
+    /** The moment needs calm, so the avatar stays quiet until it takes another stance. */
+    quiet?: boolean;
+  };
 
 export function isEmotion(value: unknown): value is Emotion {
   return typeof value === "string" && (emotions as readonly string[]).includes(value);
@@ -56,9 +64,13 @@ export function isPerformance(value: unknown): value is Performance {
     return false;
   }
 
-  const { emotion, gesture, motion } = value as Record<string, unknown>;
+  const { emotion, gesture, motion, stance, quiet } = value as Record<string, unknown>;
 
-  if (!isEmotion(emotion)) {
+  if (
+    !isEmotion(emotion) ||
+    !(stance === undefined || stance === "any" || isStance(stance)) ||
+    !(quiet === undefined || typeof quiet === "boolean")
+  ) {
     return false;
   }
 

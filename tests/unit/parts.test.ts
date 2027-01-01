@@ -135,4 +135,8 @@ test("only whole performances get to the avatar", () => {
   expect(isPerformance({ emotion: "happy", motion: { arms: "wave" } })).toBe(false);
   expect(isPerformance({ emotion: "angry", motion: still })).toBe(false);
   expect(isPerformance({ emotion: "happy" })).toBe(false);
+  expect(isPerformance({ emotion: "sad", gesture: "none", stance: "hold" })).toBe(true);
+  expect(isPerformance({ emotion: "sad", gesture: "none", stance: "any", quiet: true })).toBe(true);
+  expect(isPerformance({ emotion: "sad", gesture: "none", stance: "fly" })).toBe(false);
+  expect(isPerformance({ emotion: "sad", gesture: "none", quiet: "yes" })).toBe(false);
 });

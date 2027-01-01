@@ -557,7 +557,13 @@ export function createCoachController(options: {
 
   async function react(episode: Episode, { event, task, line }: Reaction): Promise<void> {
     const reaction = ++reactions;
-    const perform = (performance: Performance) => {
+    const perform = (chosen: Performance) => {
+      const performance: Performance = {
+        ...chosen,
+        stance: chosen.stance ?? "any",
+        quiet: event === "care" || event === "diary",
+      };
+
       // The decision model can answer after the moment has passed.
       if (reaction === reactions && !options.avatar.isDestroyed()) {
         options.avatar.webContents.send("seien:perform", performance);

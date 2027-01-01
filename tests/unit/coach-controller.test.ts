@@ -296,7 +296,12 @@ describe("createCoachController", () => {
 
     expect(views[1]!.text).toContain("You did it!");
     expect(views[1]!.text).toContain("Only the comment in kaneo is missing.");
-    expect(performed.at(-1)).toEqual({ emotion: "happy", gesture: "celebrate" });
+    expect(performed.at(-1)).toEqual({
+      emotion: "happy",
+      gesture: "celebrate",
+      stance: "any",
+      quiet: false,
+    });
   });
 
   test("says that an answer was not recorded when the task could not be moved", async () => {
@@ -458,7 +463,7 @@ describe("talking", () => {
     expect(views[1]).toMatchObject({ text: "…" });
     expect(views[1]!.input).toBeUndefined();
     expect(views[2]).toMatchObject({ text: "answer 1", input: { send: "Send" } });
-    expect(performed).toEqual([{ emotion: "happy", gesture: "nod" }]);
+    expect(performed).toEqual([{ emotion: "happy", gesture: "nod", stance: "any", quiet: false }]);
 
     await coach.talk(views[2]!.id, "and then?");
     expect(sent[1]!.messages).toEqual([
@@ -719,6 +724,8 @@ describe("talking", () => {
       {
         emotion: "surprised",
         motion: { arms: "wave", head: "tilt", body: "still", size: "normal", speed: "normal" },
+        stance: "any",
+        quiet: false,
       },
     ]);
     expect(sent[0]).toMatchObject({ model: "qwen", thinking: { type: "disabled" } });
@@ -744,7 +751,7 @@ describe("talking", () => {
     coach.openTalk();
     await coach.talk(views[0]!.id, "hi");
 
-    expect(performed).toEqual([{ emotion: "happy", gesture: "nod" }]);
+    expect(performed).toEqual([{ emotion: "happy", gesture: "nod", stance: "any", quiet: false }]);
   });
 
   test("keeps the open question and its buttons, and tells Claude about the tasks", async () => {
@@ -2027,7 +2034,12 @@ describe("the diary", () => {
       expect(it.view().text).toStartWith("Thank you for telling me.");
       expect(it.view().text).toContain(help);
       expect(it.buttons()).toEqual(["close"]);
-      expect(it.performed.at(-1)).toEqual({ emotion: "relaxed", gesture: "none" });
+      expect(it.performed.at(-1)).toEqual({
+        emotion: "relaxed",
+        gesture: "none",
+        stance: "any",
+        quiet: true,
+      });
       expect(it.text()).toContain("- A walk\n");
       expect(it.text()).not.toContain("die");
       expect(it.material.talks).toEqual([]);

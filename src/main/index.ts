@@ -16,6 +16,7 @@ import {
 } from "electron";
 
 import readme from "../../README.md?raw";
+import type { Liveliness } from "../shared/api";
 import { maxPlaceLength } from "../shared/extensions-api";
 import type { ConnectionForm, ConnectionUpdate } from "../shared/settings-api";
 import { guideOf } from "./guide";
@@ -517,9 +518,21 @@ if (!app.requestSingleInstanceLock()) {
       window: () => win.getBounds(),
       send: (point) => win.webContents.send("seien:gaze", point),
     });
+    let told: Liveliness | undefined;
+    // A page that has just loaded knows nothing yet.
+    win.webContents.on("did-finish-load", () => {
+      told = undefined;
+    });
     setInterval(() => {
       if (lively()) {
         eyes.look();
+      }
+
+      const liveliness = !lively() ? "still" : coach?.isTogether() ? "quiet" : "lively";
+
+      if (liveliness !== told && !win.isDestroyed() && !win.webContents.isLoading()) {
+        told = liveliness;
+        win.webContents.send("seien:liveliness", liveliness);
       }
     }, gazeEveryMs);
 

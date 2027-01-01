@@ -12,6 +12,12 @@ export const poseBones = [
   "leftLowerArm",
   "rightUpperArm",
   "rightLowerArm",
+  "leftUpperLeg",
+  "leftLowerLeg",
+  "leftFoot",
+  "rightUpperLeg",
+  "rightLowerLeg",
+  "rightFoot",
 ] as const;
 export type PoseBone = (typeof poseBones)[number];
 
@@ -45,7 +51,7 @@ export const gestureSeconds: Record<Gesture, number> = {
 export const emotionSeconds = 6;
 const fadeSeconds = 0.3;
 
-function smoothstep(x: number): number {
+export function smoothstep(x: number): number {
   const t = Math.min(Math.max(x, 0), 1);
   return t * t * (3 - 2 * t);
 }
