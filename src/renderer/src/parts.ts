@@ -16,8 +16,8 @@ type ArmsPose = (beat: number) => { left?: ArmPose; right?: ArmPose };
 const both = (pose: ArmPose) => ({ left: pose, right: pose });
 
 /**
- * The poses of the arms. Hands that touch the body stop just in front of it, for a body of usual
- * proportions; tests hold them there.
+ * The poses of the arms. Hands and lower arms in front of the body keep clear of loose clothes, for
+ * a body of usual proportions; tests hold them there.
  */
 export const armPoses: Record<Exclude<Arms, "down">, ArmsPose> = {
   wave: (beat) => ({
@@ -33,12 +33,12 @@ export const armPoses: Record<Exclude<Arms, "down">, ArmsPose> = {
   raised: (beat) => both({ upper: [0.6, 1 + 0.1 * beat, 0.1], lower: [0.35, 1, 0.1 + 0.1 * beat] }),
   clap: (beat) =>
     both({ upper: [0.45, -0.8, 0.6], lower: [-0.6 + 0.4 * Math.max(0, beat), 0.35, 1] }),
-  hips: () => both({ upper: [0.8, -0.75, -0.15], lower: [-0.42, -0.75, 0.4] }),
-  heart: () => ({ right: { upper: [0.4, -0.9, 0.3], lower: [-0.85, 0.5, 0.6] } }),
+  hips: () => both({ upper: [0.8, -0.75, -0.05], lower: [-0.38, -0.75, 0.48] }),
+  heart: () => ({ right: { upper: [0.38, -0.88, 0.56], lower: [-0.85, 0.5, 0.42] } }),
   together: (beat) => both({ upper: [0.4, -0.9, 0.35], lower: [-0.62, 0.6 + 0.05 * beat, 0.8] }),
   chin: () => ({
-    left: { upper: [0.35, -0.95, 0.35], lower: [-1, 0.05, 0.6] },
-    right: { upper: [0.3, -0.95, 0.35], lower: [-0.4, 1, 0.55] },
+    left: { upper: [0.35, -0.86, 0.6], lower: [-1, 0.05, 0.42] },
+    right: { upper: [0.3, -0.92, 0.5], lower: [-0.4, 1, 0.45] },
   }),
   open: (beat) => both({ upper: [0.55, -0.8, 0.4], lower: [0.6, 0.25 + 0.1 * beat, 0.75] }),
 };

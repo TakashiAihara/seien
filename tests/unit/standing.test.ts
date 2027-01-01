@@ -15,6 +15,7 @@ import {
 import { createStance, moveSeconds, standingIn } from "../../src/renderer/src/standing";
 import { emotions } from "../../src/shared/performance";
 import { stanceNames, suits } from "../../src/shared/stance";
+import { alongLowerArm, clothedDepth } from "./loose-clothes";
 
 const versions = ["0", "1"] as const;
 
@@ -159,11 +160,12 @@ const upperArm = 0.23;
 const lowerArm = 0.21;
 const toFingers = 0.15;
 
-/** Where the wrist and the fingertips are, from the middle of the shoulders. */
+/** Where the wrist and the fingertips are, or other parts, from the middle of the shoulders. */
 function handOf(
   arms: ReturnType<typeof standingIn>["arms"],
   version: string,
   side: "left" | "right",
+  lengths = [lowerArm, lowerArm + toFingers],
 ) {
   const facing = facingOf(version);
   const outward = (side === "left" ? 1 : -1) * facing.raiseLeft;
@@ -174,7 +176,7 @@ function handOf(
       .applyQuaternion(arms[`${side}UpperArm`])
       .add(elbow);
 
-  return [along(lowerArm), along(lowerArm + toFingers)].map(({ x, y, z }) => ({
+  return lengths.map(along).map(({ x, y, z }) => ({
     out: x * outward + shoulder,
     up: y,
     front: z * facing.forward,
@@ -205,6 +207,25 @@ describe("stances", () => {
                   expect(clear || `${before} to ${after}, step ${step}, ${side}`).toBe(true);
                 }
               }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("arms in front of the body stay out of loose clothes", () => {
+    const lengths = alongLowerArm.map((share) => share * (lowerArm + toFingers));
+
+    for (const version of versions) {
+      for (const name of stanceNames.filter((stance) => stance !== "behind")) {
+        for (const mirrored of [false, true]) {
+          const { arms } = standingIn(name, mirrored, facingOf(version));
+
+          for (const side of sides) {
+            for (const { out, up, front } of handOf(arms, version, side, lengths)) {
+              const clear = up > 0.02 || front >= clothedDepth(out);
+              expect(clear || `${name}, ${side}: ${out}, ${front}`).toBe(true);
             }
           }
         }

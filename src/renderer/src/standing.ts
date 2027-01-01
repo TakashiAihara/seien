@@ -52,12 +52,14 @@ const looks: Record<Stance, Look> = {
     head: [0, 0, 0.08],
   },
   front: {
-    left: { upper: [0.26, -0.93, 0.24], lower: [-0.62, -0.62, 0.5] },
-    right: { upper: [0.26, -0.93, 0.2], lower: [-0.62, -0.66, 0.44] },
+    left: { upper: [0.3, -0.86, 0.58], lower: [-0.62, -0.62, 0.34] },
+    right: { upper: [0.3, -0.86, 0.54], lower: [-0.62, -0.66, 0.34] },
     head: [0.05, 0, 0.04],
   },
   hold: {
-    left: { upper: [0.26, -0.93, 0.26], lower: [-1, 0, 0.3] },
+    left: { upper: [0.3, -0.86, 0.62], lower: [-1, 0.04, 0.36] },
+    // The arm that is held comes forward too, to where the hand is.
+    right: { upper: [0.32, -0.92, 0.24], lower: [0.12, -0.95, 0.3] },
     footing: { ...onOneLeg, leftOut: 0, leftTurn: 0.05 },
     spine: upright,
     head: [0.06, 0, -0.08],
