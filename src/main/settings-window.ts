@@ -38,6 +38,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     isStrength(v.strength) &&
     typeof v.togetherMinutes === "number" &&
     typeof v.looksForUpdates === "boolean" &&
+    typeof v.takesCandidates === "boolean" &&
     typeof v.lively === "boolean" &&
     typeof v.judges === "boolean" &&
     typeof v.sharesApp === "boolean" &&

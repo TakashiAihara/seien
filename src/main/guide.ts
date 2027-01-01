@@ -57,6 +57,7 @@ export function setupOf(options: {
     looksAtTheScreen: coach.looks ? `on, in ${coach.looksAt?.length ?? 0} apps` : "off",
     connectedTools: options.tools,
     looksForNewVersions: on(settings.looksForUpdates),
+    offersReleaseCandidates: settings.takesCandidates ? "on" : "off",
     staysQuietRightNowBecause:
       options.quietBecause.length > 0 ? options.quietBecause : "nothing keeps it quiet",
   };

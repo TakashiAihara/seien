@@ -80,6 +80,8 @@ export type CoachSettings = {
 export type Settings = {
   /** False when seien should not look for new versions by itself. */
   looksForUpdates?: boolean;
+  /** Whether release candidates are offered too. Absent until a candidate ran or the user chose. */
+  takesCandidates?: boolean;
   /** False when the avatar should not follow the cursor with its eyes, nor react to petting. */
   lively?: boolean;
   window?: { x: number; y: number };
@@ -318,6 +320,10 @@ export function loadSettings(file: string): Settings {
 
   if (source.looksForUpdates === false) {
     settings.looksForUpdates = false;
+  }
+
+  if (typeof source.takesCandidates === "boolean") {
+    settings.takesCandidates = source.takesCandidates;
   }
 
   const coach = loadCoach(source.coach);

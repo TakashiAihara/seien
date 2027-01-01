@@ -46,6 +46,7 @@ import { pictureOf } from "./screen";
 import { createHistory } from "./history";
 import { createJournal } from "./journal";
 import { createUpdater } from "./updater";
+import { isCandidate } from "./updates";
 import { createLook } from "./look";
 import { createGrowth } from "./growth";
 import { createMaterial } from "./material";
@@ -530,6 +531,17 @@ if (!app.requestSingleInstanceLock()) {
       }
     });
 
+    // Whoever installed a release candidate gets the next ones too, until they say otherwise.
+    if (canUpdate() && settings.takesCandidates === undefined && isCandidate(app.getVersion())) {
+      settings.takesCandidates = true;
+
+      try {
+        saveSettings(settingsFile, settings);
+      } catch (error) {
+        console.warn("Could not save that candidates are welcome", error);
+      }
+    }
+
     const updater = createUpdater({
       running: { version: app.getVersion(), electron: process.versions.electron },
       directory: join(app.getPath("userData"), "update"),
@@ -537,6 +549,7 @@ if (!app.requestSingleInstanceLock()) {
       log,
       announce: coach.announce,
       enabled: () => settings.looksForUpdates !== false,
+      candidates: () => settings.takesCandidates === true,
     });
 
     const openSettings = createSettingsWindowOpener({
@@ -559,6 +572,7 @@ if (!app.requestSingleInstanceLock()) {
           strength: coachSettings.strength ?? "normal",
           togetherMinutes: coachSettings.togetherMinutes ?? defaultTogetherMinutes,
           looksForUpdates: settings.looksForUpdates !== false,
+          takesCandidates: settings.takesCandidates === true,
           lively: settings.lively !== false,
           judges: coachSettings.judges !== false,
           sharesApp: coachSettings.sharesApp === true,
@@ -598,14 +612,21 @@ if (!app.requestSingleInstanceLock()) {
         saveSecrets(secretsFile, after.keys, safeStorage);
 
         try {
-          const { looksForUpdates, lively } = update;
-          saveSettings(settingsFile, { ...settings, looksForUpdates, lively, coach: after.coach });
+          const { looksForUpdates, takesCandidates, lively } = update;
+          saveSettings(settingsFile, {
+            ...settings,
+            looksForUpdates,
+            takesCandidates,
+            lively,
+            coach: after.coach,
+          });
         } catch (error) {
           saveSecrets(secretsFile, before.keys, safeStorage);
           throw error;
         }
 
         settings.looksForUpdates = update.looksForUpdates;
+        settings.takesCandidates = update.takesCandidates;
         settings.lively = update.lively;
         settings.coach = after.coach;
         keys = after.keys;

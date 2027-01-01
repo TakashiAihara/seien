@@ -24,6 +24,8 @@ export function createUpdater(options: {
   announce: CoachController["announce"];
   /** Whether the user lets seien look by itself. */
   enabled: () => boolean;
+  /** Whether the user also takes release candidates. */
+  candidates: () => boolean;
   find?: typeof findUpdate;
   download?: typeof downloadUpdate;
   install?: typeof installUpdate;
@@ -67,7 +69,7 @@ export function createUpdater(options: {
     lookedAt = Date.now();
 
     try {
-      const update = await find(running);
+      const update = await find(running, options.candidates());
       log.record("looked-for-update", { running: running.version, found: update?.version ?? null });
 
       if (update) {

@@ -29,6 +29,7 @@ const keep: ConnectionUpdate = {
   strength: "normal",
   togetherMinutes: 25,
   looksForUpdates: true,
+  takesCandidates: false,
   lively: true,
   judges: true,
   sharesApp: false,

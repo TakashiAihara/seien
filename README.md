@@ -199,7 +199,7 @@ knows which settings are on.
 - Diary: `Offer to look back at the day with me`, `From` for the time, `Folder`, and
   `Remember what I say in it, to cheer me on later`.
 - Avatar: `Name`, and `Glance at the cursor, and react to petting`.
-- New versions: `Look for a new version once a day`.
+- New versions: `Look for a new version once a day`, and `Also offer release candidates`.
 - `Remove the saved key` next to a key deletes that key.
 
 See [which model is used when](docs/models.md) for a diagram, and [how seien behaves toward you](docs/principles.md)
@@ -208,12 +208,13 @@ for the rules it keeps (both in Japanese).
 ## New versions
 
 On Windows, seien looks once a day for a new version on GitHub, and `Check for updates…` in the menu
-looks right away. It asks you before it downloads anything and says how large it is: about 0.5 MB when
+looks right away. It asks you before it downloads anything and says how large it is: about 1 MB when
 only seien changed, or the whole installer when Electron did. It checks the download against the hash in
 the release, but the files are not signed. Switch the daily look off in the settings.
 
-To publish a version, raise `version` in `package.json`, merge that, and push a tag with the same number,
-such as `v0.1.0`. The Release workflow builds and tests it and creates the GitHub release.
+Release candidates, such as 0.2.0-rc.1, come out with every change, before the final 0.2.0. A seien that is
+a candidate itself also offers the next ones, until you switch `Also offer release candidates` off in the
+settings. One that is a final version offers them only after you switch that on.
 
 ## Development
 
@@ -227,3 +228,14 @@ such as `v0.1.0`. The Release workflow builds and tests it and creates the GitHu
 - `bun run dist:patch`, on Windows after that, builds `dist/seien-patch.exe`. It replaces only seien's own
   code in an installed copy, about 1 MB instead of a full installer. It refuses to run on a copy with
   another version of Electron.
+
+### Publishing
+
+- **A candidate:** every merge to `main` publishes one. The Release workflow builds and tests it on Windows,
+  takes the next number from the tags, and creates the tag and the GitHub release. `package.json` stays as it
+  is.
+- **A final version:** run the Release workflow by hand on `main` and choose `stable`. It publishes the newest
+  candidate, such as 0.2.0-rc.7, as 0.2.0, and refuses if something was merged after it. The merge after that
+  publishes 0.3.0-rc.1.
+- **Another number:** set `version` in `package.json` to, for example, `1.0.0-rc.0`. Builds that are not
+  released carry that number, so that the first candidate counts as newer.
