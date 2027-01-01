@@ -11,7 +11,7 @@ import {
   nextDayStart,
   sectionsOf,
 } from "./diary";
-import { changeDiary, type DiaryChange, toLine, writeDiary } from "./diary-writer";
+import { changeDiary, changeList, type DiaryChange, toLine, writeDiary } from "./diary-writer";
 import type { TalkEntry } from "./material";
 import { type Llm, logName } from "./llm";
 import type { Notes } from "./memory";
@@ -275,7 +275,10 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
   function unfinished({ draft, open }: Evening): CoachTask[] {
     const done = new Set(draft.done.map(({ task }) => task));
     const told = new Set(draft.undone.map(({ task }) => task));
-    let left = open.filter(({ id }) => told.has(id) && !done.has(id));
+    const ownOpen = new Set(host.tasks.open().map(({ id }) => id));
+    let left = open.filter(
+      ({ id }) => told.has(id) && !done.has(id) && (!isOwnId(id) || ownOpen.has(id)),
+    );
     const sorted: CoachTask[] = [];
 
     for (let next = pickTask(left, {}, new Date()); next; next = pickTask(left, {}, new Date())) {
@@ -556,6 +559,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
               question: now.question,
               answer: text,
               draft: now.draft,
+              list: now.list,
               open: now.open,
               locale: host.locale,
               now: new Date(),
@@ -591,7 +595,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
         // What the model made up is not in the diary, but what the user said has to be.
         if (change && !(change.invented && holdsNothing(change))) {
           now.draft = changeDiary(now.draft, change);
-          now.list.push(...change.list);
+          now.list = changeList(now.list, change);
         } else {
           putDown(now, text);
         }

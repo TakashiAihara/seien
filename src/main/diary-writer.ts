@@ -35,7 +35,7 @@ The message holds the question you asked, the user's answer, the diary so far, a
 
 Write down only what the user said in this answer, in short plain lines close to their own words and in their language. Never add a reason, a feeling, or a detail they did not mention. With each line, copy the words it comes from exactly into "quote". Leave out what the diary has already. When they say there is nothing, add nothing. When they correct the diary, name the ids of the wrong lines in "remove" and add the right ones. When a line is clearly about one of the open tasks, give that task's id; when you are not sure, give none.
 
-This is a diary and not a plan. Never ask or say what will happen to a task, and never turn a wish or a worry into something to do. Only when the user asks you to put something on their list, name it in "list" as well.
+This is a diary and not a plan. Never ask or say what will happen to a task, and never turn a wish or a worry into something to do. Only when the user asks you to put something on their list, name it in "list" as well. "forTheirList" holds what they asked for so far; when they change their mind, name its id in "remove".
 
 "reply" is what you say to the user now: one or two short sentences. Show that you listened, and when they got something done or kept at something, praise that by name; on a day when little worked out, value that they tell you or got through it. Do not ask a question in it, because the next question follows by itself. When they told you something painful, set "stay" to true: then the next question waits, and "reply" may be two sentences and hold one gentle question, or simply stay with them. Do not hurry to the bright side.
 
@@ -83,10 +83,13 @@ const plain = (text: string) => text.normalize("NFKC").replaceAll(/\s+/g, "").to
 export const toLine = (text: string) => text.replaceAll(/\s+/g, " ").trim().slice(0, 2000);
 
 /** The diary with an id for each line, for the model to name them. */
-const numbered = ({ done, undone, words }: DiaryDraft) => ({
+const numbered = ({ done, undone, words }: DiaryDraft, list: readonly DiaryItem[]) => ({
   done: done.map(({ text }, index) => ({ id: `d${index + 1}`, text })),
   undone: undone.map(({ text }, index) => ({ id: `u${index + 1}`, text })),
   words: words.map(({ text }, index) => ({ id: `w${index + 1}`, text })),
+  ...(list.length > 0
+    ? { forTheirList: list.map(({ text }, index) => ({ id: `l${index + 1}`, text })) }
+    : {}),
 });
 
 /** Runs of letters that say something by themselves: kanji and katakana in twos, others in threes. */
@@ -96,24 +99,32 @@ const telling = /[\p{Script=Han}\p{Script=Katakana}ー]{2}|[^\p{Script=Hiragana}
 function overlap(title: string, words: string): number {
   const [name, said] = [plain(title), plain(words)];
 
-  if (said.includes(name)) {
+  if (said === name) {
     return name.length;
   }
 
-  for (let length = name.length; length >= 2; length--) {
-    for (let from = 0; from + length <= name.length; from++) {
-      const piece = name.slice(from, from + length);
+  let most = 0;
 
-      if (said.includes(piece) && telling.test(piece)) {
-        // A short piece of a long Latin title, such as "the", tells nothing.
-        return /[\p{Script=Han}\p{Script=Katakana}]/u.test(piece) || length * 3 >= name.length
-          ? length
-          : 0;
-      }
+  for (let from = 0; from < name.length; from++) {
+    let to = from + 1;
+
+    while (to <= name.length && said.includes(name.slice(from, to))) {
+      to++;
+    }
+
+    const piece = name.slice(from, to - 1);
+
+    // A short piece of a long Latin title, such as "the", tells nothing.
+    if (
+      piece.length > most &&
+      telling.test(piece) &&
+      (/[\p{Script=Han}\p{Script=Katakana}]/u.test(piece) || piece.length * 3 >= name.length)
+    ) {
+      most = piece.length;
     }
   }
 
-  return 0;
+  return most;
 }
 
 /** Whether the user's words fit this task, and no other open one as well. */
@@ -181,6 +192,12 @@ export function readDiaryChange(
   };
 }
 
+/** What goes on the user's list after the change. */
+export const changeList = (list: readonly DiaryItem[], change: DiaryChange): DiaryItem[] => [
+  ...list.filter((_, index) => !change.remove.includes(`l${index + 1}`)),
+  ...change.list,
+];
+
 /** The diary after the change. Ids are those of the diary before it. */
 export function changeDiary(draft: DiaryDraft, change: DiaryChange): DiaryDraft {
   const stays = (letter: string) => (_: unknown, index: number) =>
@@ -204,6 +221,8 @@ export function writeDiary(
     question: string;
     answer: string;
     draft: DiaryDraft;
+    /** What the user asked to have on their list so far. */
+    list: readonly DiaryItem[];
     open: readonly CoachTask[];
     locale: Locale;
     now: Date;
@@ -211,7 +230,7 @@ export function writeDiary(
     fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   },
 ): Promise<DiaryChange> {
-  const { question, answer, draft, open, locale, now, notes, ...model } = options;
+  const { question, answer, draft, list, open, locale, now, notes, ...model } = options;
 
   return workWithTools({
     ...model,
@@ -221,7 +240,7 @@ export function writeDiary(
       now: now.toString(),
       youAsked: question,
       theUserAnswered: answer,
-      diary: numbered(draft),
+      diary: numbered(draft, list),
       openTasks: open.slice(0, 50).map(({ id, title }) => ({ id, title })),
       ...remembered(notes),
     }),

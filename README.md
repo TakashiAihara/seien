@@ -11,8 +11,9 @@ knows which settings are on.
 
 - Start seien, then choose `Choose avatar (.vrm)…` from the tray menu.
 - Drag the avatar to move it; the window is click-through outside the avatar.
-- It glances at a cursor that moves near it, and every few minutes also at one far across the screen. It likes it when you pet its head: move the cursor back and
-  forth over it without a button. The settings switch both off.
+- It glances at a cursor that moves near it, and every few minutes also at one far across the
+  screen. It likes it when you pet its head: move the cursor back and forth over it without a button. The
+  settings switch both off.
 - It does not always stand the same way: after each thing it says it takes a stance that fits.
 - It also moves when nothing happens: it shifts, looks around or tilts its head about twice a minute, and
   every few minutes it stretches, yawns, lets a leg dangle or dances a little. In the morning it stretches
@@ -134,7 +135,8 @@ knows which settings are on.
   - After you keep the diary, a task on your list that you called done is marked as done, and the avatar says
     so. Tasks from other tools stay as they are. When you said that a task on the list is not finished, it asks
     once: "Shall I ask you about it again tomorrow?" With yes, the next morning starts with that task. With no,
-    it does not come up the next day, and it stays on the list. To put something new on the list, just say so.
+    it does not come up the next day, and it stays on the list. With a model, you can also ask it to put
+    something on the list.
   - Each day is one Markdown file, in the `diary` folder of the app's data folder or a folder you choose, such
     as an Obsidian vault. A file that is there already is kept, and the diary goes below. Diaries are never
     deleted.

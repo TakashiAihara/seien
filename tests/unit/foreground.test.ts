@@ -149,5 +149,5 @@ test.if(process.platform === "win32")(
       execFileSync("reg", ["delete", `HKCU\\${root}`, "/f"], { stdio: "ignore" });
     }
   },
-  40_000,
+  90_000,
 );

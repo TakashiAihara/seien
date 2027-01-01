@@ -136,6 +136,8 @@ describe("what the model writes", () => {
     expect(about("本棚はまた今度")).toEqual(["shelf"]);
     expect(about("the bank was closed")).toEqual(["bank"]);
     expect(about("the garden")).toEqual([]);
+    expect(speaksOf("I was going home", "go", [{ id: "go", title: "Go" }])).toBe(false);
+    expect(speaksOf("Go", "go", [{ id: "go", title: "Go" }])).toBe(true);
     expect(about("もう少し睡眠をとりたい")).toEqual([]);
     expect(about("片付けるのは苦手")).toEqual(["shelf"]);
     // Two tasks fit as well as each other, so it is not clear which one was meant.

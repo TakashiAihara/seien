@@ -1853,6 +1853,26 @@ describe("the diary", () => {
     it.coach.stop();
   });
 
+  test("puts nothing on the list that the user took back, and asks about nothing done meanwhile", async () => {
+    const it = atHome(["Tax return"], { llm: "k" });
+    const tax = it.idOf("Tax return");
+    const bodies = modelSays(
+      { reply: "Sure.", list: [{ text: "Buy milk", quote: "milk on my list" }] },
+      { reply: "Oh.", undone: [{ text: "Taxes", quote: "taxes", task: tax }], remove: ["l1"] },
+    );
+    await it.coach.startDiary();
+    await it.type("put milk on my list");
+    await it.type("no milk after all. the taxes are not done");
+    expect(JSON.parse(bodies[1]!.messages[0]!.content).diary.forTheirList).toEqual([
+      { id: "l1", text: "Buy milk" },
+    ]);
+    it.own.change([{ kind: "finish", id: tax }]);
+    await it.press("diary-keep");
+    expect(it.own.open()).toEqual([]);
+    expect(it.view().text).toBe("It's in your diary. Good work today!");
+    it.coach.stop();
+  });
+
   test("says that a task of another tool is still open there", async () => {
     const it = setup(() => {}, { kaneo: "k", llm: "k" });
     modelSays({ reply: "Nice.", done: [{ text: "Did it", quote: "t1", task: "t1" }] });
