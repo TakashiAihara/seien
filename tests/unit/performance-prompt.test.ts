@@ -1,20 +1,21 @@
 import { expect, test } from "bun:test";
 import { performancePrompt, readPerformance } from "../../src/main/decider";
 import { serverAddress } from "../../src/main/llm";
-import { emotions, gestures } from "../../src/shared/performance";
+import { emotions, parts } from "../../src/shared/performance";
 
 test("performancePrompt names every choice", () => {
-  for (const choice of [...emotions, ...gestures]) {
-    expect(performancePrompt).toContain(`- ${choice}: `);
+  for (const choice of [...emotions, ...Object.values(parts).flat()]) {
+    expect(performancePrompt("ask")).toContain(`- ${choice}: `);
   }
 });
 
 test("readPerformance finds the first usable choice", () => {
-  expect(readPerformance('{x} {"emotion":"sad"} {"gesture":"bow","emotion":"sad"}')).toEqual({
+  const text = '{x} {"emotion":"sad"} {"arms":"heart","emotion":"sad","speed":"slow"}';
+  expect(readPerformance(text, "talk")).toEqual({
     emotion: "sad",
-    gesture: "bow",
+    motion: { arms: "heart", head: "still", body: "still", size: "normal", speed: "slow" },
   });
-  expect(() => readPerformance("happy")).toThrow("outside the choices");
+  expect(() => readPerformance("happy", "talk")).toThrow("outside the choices");
 });
 
 test.each([

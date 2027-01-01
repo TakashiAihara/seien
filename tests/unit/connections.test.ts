@@ -19,6 +19,7 @@ const keep: ConnectionUpdate = {
   llmApi: "anthropic",
   llmUrl: "https://api.anthropic.com",
   llmModel: "claude-opus-5-5",
+  name: "",
   instructions: "",
   remembers: true,
   decidesItself: false,
@@ -28,6 +29,7 @@ const keep: ConnectionUpdate = {
   strength: "normal",
   togetherMinutes: 25,
   looksForUpdates: true,
+  takesCandidates: false,
   lively: true,
   judges: true,
   sharesApp: false,
@@ -55,6 +57,12 @@ describe("updateConnections", () => {
     expect(next.coach.snoozes).toEqual(current.coach.snoozes);
     expect(next.coach.intervalMinutes).toBe(30);
     expect(kaneoChanged(current, next)).toBe(false);
+  });
+
+  test("sets the avatar's name on one line, and goes back to seien when it is emptied", () => {
+    const set = updateConnections(current, { ...keep, name: "  まる\n" });
+    expect(set.coach.name).toBe("まる");
+    expect(updateConnections(set, keep).coach).not.toHaveProperty("name");
   });
 
   test("sets the instructions, and forgets them when the field is emptied", () => {

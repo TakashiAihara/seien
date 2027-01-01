@@ -18,6 +18,8 @@ export type CoachSettings = {
   llmModel?: string;
   /** How the user wants the avatar to talk and behave, in their own words. */
   instructions?: string;
+  /** What the user calls the avatar; seien when absent. */
+  name?: string;
   /** False when the avatar should not remember things about the user; it does by default. */
   remembers?: boolean;
   /** True when the model that writes what the avatar says also picks its expressions and motions. */
@@ -78,6 +80,8 @@ export type CoachSettings = {
 export type Settings = {
   /** False when seien should not look for new versions by itself. */
   looksForUpdates?: boolean;
+  /** Whether release candidates are offered too. Absent until a candidate ran or the user chose. */
+  takesCandidates?: boolean;
   /** False when the avatar should not follow the cursor with its eyes, nor react to petting. */
   lively?: boolean;
   window?: { x: number; y: number };
@@ -121,6 +125,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (nonEmptyString(source.llmModel)) {
     coach.llmModel = source.llmModel;
+  }
+
+  if (nonEmptyString(source.name)) {
+    coach.name = source.name;
   }
 
   if (nonEmptyString(source.instructions)) {
@@ -312,6 +320,10 @@ export function loadSettings(file: string): Settings {
 
   if (source.looksForUpdates === false) {
     settings.looksForUpdates = false;
+  }
+
+  if (typeof source.takesCandidates === "boolean") {
+    settings.takesCandidates = source.takesCandidates;
   }
 
   const coach = loadCoach(source.coach);

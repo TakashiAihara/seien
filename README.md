@@ -4,6 +4,11 @@ A desktop avatar that asks you to do your tasks and cheers you on
 
 ## Usage
 
+You can also ask the avatar how seien works: with a model that can use tools, it looks the answer up here and
+knows which settings are on.
+
+### Start and look
+
 - Start seien, then choose `Choose avatar (.vrm)…` from the tray menu.
 - Drag the avatar to move it; the window is click-through outside the avatar.
 - It glances at a cursor that moves near it, and likes it when you pet its head: move the cursor back and
@@ -11,10 +16,11 @@ A desktop avatar that asks you to do your tasks and cheers you on
 - Resize the avatar from `Avatar size` in the menu, or by turning the wheel on it while you hold Ctrl.
 - Drag the speech bubble to where you want it next to the avatar; `Reset bubble position` in the menu
   puts it back above the head.
-- Click the avatar to talk to it; press Enter to send and Escape to close. This needs an Anthropic API
-  key. It remembers what you said until you quit, and knows the titles, priorities and due dates of
-  your open tasks.
 - Right-click the avatar for the same menu as the tray icon.
+  `Talk` opens the field to type in, `Open diary folder` shows the diaries, and `Quit` ends seien.
+
+### Tasks and asks
+
 - seien keeps a list of tasks itself, so you need no other tool. Tell the avatar what you have to do
   ("the invoice, by Friday"), or open `Tasks…` in the menu to add, change, finish or delete tasks.
   While there is no task, it asks once a day what you are going to do. The list stays in
@@ -43,6 +49,11 @@ A desktop avatar that asks you to do your tasks and cheers you on
   With a decision model, the model looks at the moment once a minute and may ask sooner, or wait for
   up to twice that long. It is told the task, how long you have been at the computer, and when you
   answered before. Switch this off in the settings.
+- seien never does a task by itself: it keeps and reads tasks, asks you, and records your answer. It
+  uses a tool only while you talk to it, to collect your tasks, or to mark one as finished.
+
+### When it stays quiet
+
 - `Be quiet for 1 hour` and `Take today off` in the menu send it to sleep: it closes its eyes and says
   nothing by itself, but you can still click it and talk. `Come back` wakes it. A day ends at 5 in the
   morning. Quiet hours for every day are in the settings. What comes due meanwhile waits, and seien does not
@@ -54,56 +65,34 @@ A desktop avatar that asks you to do your tasks and cheers you on
 - It stays quiet while you are away: no key or mouse for 5 minutes, or a locked screen. It never
   learns what you type. When it asked and how you answered stays in `history.json` in the settings
   folder for 60 days, without the task; clear it in the settings.
-- On Windows you can let the avatar look at the window you are using, in the apps you name. It then
-  cheers you on about what you are doing, finds a better way into the task it asks for, and answers when
-  you ask about your screen. The bubble says when it looked. The picture goes to the model that writes
-  what the avatar says; it is never saved, not even in the log. This is off until you switch it on.
-- `Extensions…` in the menu connects [MCP](https://modelcontextprotocol.io) servers, which give the
-  avatar tools to use while you talk to it, such as looking something up or writing it down. Paste the
-  `mcpServers` JSON from the server's instructions: a `command` that seien starts on your computer, or
-  a `url`. Servers that need a sign-in in the browser do not work yet.
-  - The avatar asks in its bubble before it uses a tool, once or from then on. Tools that, by their
-    server's word, only read run without a question. Change this for each tool in the same window.
-  - What a tool returns goes to the model that writes what the avatar says, not to the decision model.
-  - To be asked for tasks that live in one of these programs, say in the same window where they are, in
-    your own words. The model collects them about once an hour, using only tools that read, and marks a
-    task as finished there when you press `Done`. This needs a model that can use tools, and costs a
-    few of its calls each time.
-  - A plugin is a folder that brings servers and skills, in the form
-    [Claude Code](https://code.claude.com/docs/en/plugins) uses. Put it in the plugins folder, which
-    the window opens, and turn it on there. seien uses its MCP servers and its skills, which are
-    instructions the model reads when they fit; hooks, commands and agents are ignored.
-  - The servers and their keys are saved in `extensions.json` in the app's data folder, encrypted where
-    the system allows it. A program you add runs with your rights, so add only ones you trust.
+
+### Talking
+
+- Click the avatar to talk to it; press Enter to send and Escape to close. This needs an Anthropic API
+  key. It remembers what you said until you quit, and knows the titles, priorities and due dates of
+  your open tasks.
+- `Name` in the settings, under Avatar, is what the avatar calls itself. It counts for more than a name in the
+  instructions; the app is still called seien.
+- `Instructions` in the settings tell the model how the avatar should talk and behave: its tone, its name,
+  what to call you. They apply to what the model writes, not to the fixed lines or the motions.
+- When you speak of wanting to die or of hurting yourself, seien leaves the diary and the tasks, says that it
+  is worried, and shows whom you can reach right now. This works without a model too. It remembers nothing of
+  it and does not ask for tasks until the next day. The activity log still holds what was said. seien is no
+  replacement for people who can help.
+
+### Models
+
 - With an Anthropic API key, Claude writes what the avatar says. Without one, it uses a fixed line.
 - Instead of Claude, a model on your own computer or network can write what the avatar says: any server
   with the Anthropic Messages API (`/v1/messages`), such as [Ollama](https://ollama.com), or any
   service or server with the OpenAI-compatible API (`/v1/chat/completions`). Enter its
   address and the model's name in the settings; it needs no key. The same model can also pick the
   expressions and motions, so that nothing leaves your network except for kaneo.
-- `Instructions` in the settings tell the model how the avatar should talk and behave: its tone, its name,
-  what to call you. They apply to what the model writes, not to the fixed lines or the motions.
-- In the evening it writes your diary with you. Once a day from 21:00, while you are there and nothing fills
-  the screen, it offers to look back at the day; `Diary…` in the menu starts at any time.
-  - It names what it saw you finish and asks what else you did, what is not finished yet, and what to start
-    with tomorrow. With a model it answers you and sorts what you say; without one, your words go in as they
-    are. You read the text, correct it, and only then keep it. When you stop midway or say nothing for 30
-    minutes, what you said so far is kept.
-  - Something unfinished can move to tomorrow, become a tiny step, or be let go. It never counts, blames, or
-    writes down what you did not say.
-  - Each day is one Markdown file, in the `diary` folder of the app's data folder or a folder you choose, such
-    as an Obsidian vault. A file that is there already is kept, and the diary goes below. Diaries are never
-    deleted.
-  - It remembers days that were hard and things you got through, each with its date, in `DAYS.md` next to
-    the memory. It uses them to find the right tone and speaks of one only when you do. Asks and cheers by
-    itself get them at most once a day, and after 60 days a day is no longer on its mind. Tell it that
-    something is behind you, or change the notes under `Memory…`. It can also look up what you said for a
-    diary you kept. Switch this off in the settings. What you say goes to the model that writes for the
-    avatar either way.
-- When you speak of wanting to die or of hurting yourself, seien leaves the diary and the tasks, says that it
-  is worried, and shows whom you can reach right now. This works without a model too. It remembers nothing of
-  it and does not ask for tasks until the next day. The activity log still holds what was said. seien is no
-  replacement for people who can help.
+- With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
+  model picks the avatar's expression for each moment, and what its arms, head and body do. Without one, fixed ones are used.
+
+### Memory
+
 - The avatar has a memory that grows by itself, in two Markdown files in the `memory` folder of the app's
   data folder: `USER.md` is about you, and `SEIEN.md` is what it learned about how to talk to you and
   how to ask. They go to the model with every line it writes, and what it says goes on to the decision
@@ -125,8 +114,56 @@ A desktop avatar that asks you to do your tasks and cheers you on
   - What you and the avatar said is kept for a year in `memory/talks`, apart from answers about your
     screen. When you refer to something from an earlier talk, the model looks for it there by words and
     days. `Memory…` deletes all of it at once.
-- With a decision model (any server with the `/v1/systemone` API, such as TypeSafe's Jev), the
-  model picks the avatar's expression and motion for each moment. Without one, fixed ones are used.
+
+### Diary
+
+- In the evening it writes your diary with you. Once a day from 21:00, while you are there and nothing fills
+  the screen, it offers to look back at the day; `Diary…` in the menu starts at any time.
+  - It names what it saw you finish and asks what else you did, what is not finished yet, and what to start
+    with tomorrow. With a model it answers you and sorts what you say; without one, your words go in as they
+    are. You read the text, correct it, and only then keep it. When you stop midway or say nothing for 30
+    minutes, what you said so far is kept.
+  - Something unfinished can move to tomorrow, become a tiny step, or be let go. It never counts, blames, or
+    writes down what you did not say.
+  - Each day is one Markdown file, in the `diary` folder of the app's data folder or a folder you choose, such
+    as an Obsidian vault. A file that is there already is kept, and the diary goes below. Diaries are never
+    deleted.
+  - It remembers days that were hard and things you got through, each with its date, in `DAYS.md` next to
+    the memory. It uses them to find the right tone and speaks of one only when you do. Asks and cheers by
+    itself get them at most once a day, and after 60 days a day is no longer on its mind. Tell it that
+    something is behind you, or change the notes under `Memory…`. It can also look up what you said for a
+    diary you kept. Switch this off in the settings. What you say goes to the model that writes for the
+    avatar either way.
+
+### Looking at your screen
+
+- On Windows you can let the avatar look at the window you are using, in the apps you name. It then
+  cheers you on about what you are doing, finds a better way into the task it asks for, and answers when
+  you ask about your screen. The bubble says when it looked. The picture goes to the model that writes
+  what the avatar says; it is never saved, not even in the log. This is off until you switch it on.
+
+### Extensions
+
+- `Extensions…` in the menu connects [MCP](https://modelcontextprotocol.io) servers, which give the
+  avatar tools to use while you talk to it, such as looking something up or writing it down. Paste the
+  `mcpServers` JSON from the server's instructions: a `command` that seien starts on your computer, or
+  a `url`. Servers that need a sign-in in the browser do not work yet.
+  - The avatar asks in its bubble before it uses a tool, once or from then on. Tools that, by their
+    server's word, only read run without a question. Change this for each tool in the same window.
+  - What a tool returns goes to the model that writes what the avatar says, not to the decision model.
+  - To be asked for tasks that live in one of these programs, say in the same window where they are, in
+    your own words. The model collects them about once an hour, using only tools that read, and marks a
+    task as finished there when you press `Done`. This needs a model that can use tools, and costs a
+    few of its calls each time.
+  - A plugin is a folder that brings servers and skills, in the form
+    [Claude Code](https://code.claude.com/docs/en/plugins) uses. Put it in the plugins folder, which
+    the window opens, and turn it on there. seien uses its MCP servers and its skills, which are
+    instructions the model reads when they fit; hooks, commands and agents are ignored.
+  - The servers and their keys are saved in `extensions.json` in the app's data folder, encrypted where
+    the system allows it. A program you add runs with your rights, so add only ones you trust.
+
+### Keys and the log
+
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's
   keychain where available, and never in `settings.json`.
 - Addresses must start with `https://`, except on your own network, where `http://` works too. A saved
@@ -138,8 +175,32 @@ A desktop avatar that asks you to do your tasks and cheers you on
   kaneo board, only the open tasks are kept. Keys are never written. The log stays on your computer;
   it holds task titles and descriptions, so look through it before you share it. The oldest days are
   deleted once it takes more than 200 MB.
-- seien never does a task by itself: it keeps and reads tasks, asks you, and records your answer. It
-  uses a tool only while you talk to it, to collect your tasks, or to mark one as finished.
+
+### Settings
+
+`Settings…` in the menu has these fields:
+
+- Tasks from kaneo: `Address`, `Project ID` and `API key` of the project. Leave them empty to use seien's own
+  list alone.
+- What the avatar says: `API`, `Address`, `API key` and `Model` of the model that writes, and `Instructions` for it.
+- What the avatar remembers: `Remember what I tell it, and learn from how I answer`.
+- Expressions and motions: `Address`, `Model` and `API key` of the decision model, or
+  `Let the model above choose instead`.
+- Asking:
+  - `Usually ask every (minutes)` and `How much to ask` set how often it asks.
+  - `Ask in the morning what the day is for`.
+  - `After Start, work along quietly for (minutes)`.
+  - `Stay quiet from` … `until` sets the quiet hours for every day.
+  - `Stay quiet during calls (Windows only)`, and `Programs that do not count as a call, one per line`.
+  - `Let the decision model choose the moment`, and `Also tell it which app I am using`.
+  - `Forget when I was asked and how I answered` clears that record.
+- Looking at my screen: `Let the avatar look at the window I am using`, `Only in these apps, one per line`, and
+  `Cheer me on about what I am doing now and then`.
+- Diary: `Offer to look back at the day with me`, `From` for the time, `Folder`, and
+  `Remember what I say in it, to cheer me on later`.
+- Avatar: `Name`, and `Glance at the cursor, and react to petting`.
+- New versions: `Look for a new version once a day`, and `Also offer release candidates`.
+- `Remove the saved key` next to a key deletes that key.
 
 See [which model is used when](docs/models.md) for a diagram, and [how seien behaves toward you](docs/principles.md)
 for the rules it keeps (both in Japanese).
@@ -147,12 +208,13 @@ for the rules it keeps (both in Japanese).
 ## New versions
 
 On Windows, seien looks once a day for a new version on GitHub, and `Check for updates…` in the menu
-looks right away. It asks you before it downloads anything and says how large it is: about 0.5 MB when
+looks right away. It asks you before it downloads anything and says how large it is: about 1 MB when
 only seien changed, or the whole installer when Electron did. It checks the download against the hash in
 the release, but the files are not signed. Switch the daily look off in the settings.
 
-To publish a version, raise `version` in `package.json`, merge that, and push a tag with the same number,
-such as `v0.1.0`. The Release workflow builds and tests it and creates the GitHub release.
+Release candidates, such as 0.2.0-rc.1, come out with every change, before the final 0.2.0. A seien that is
+a candidate itself also offers the next ones, until you switch `Also offer release candidates` off in the
+settings. One that is a final version offers them only after you switch that on.
 
 ## Development
 
@@ -166,3 +228,14 @@ such as `v0.1.0`. The Release workflow builds and tests it and creates the GitHu
 - `bun run dist:patch`, on Windows after that, builds `dist/seien-patch.exe`. It replaces only seien's own
   code in an installed copy, about 1 MB instead of a full installer. It refuses to run on a copy with
   another version of Electron.
+
+### Publishing
+
+- **A candidate:** every merge to `main` publishes one. The Release workflow builds and tests it on Windows,
+  takes the next number from the tags, and creates the tag and the GitHub release. `package.json` stays as it
+  is.
+- **A final version:** run the Release workflow by hand on `main` and choose `stable`. It publishes the newest
+  candidate, such as 0.2.0-rc.7, as 0.2.0, and refuses if something was merged after it. The merge after that
+  publishes 0.3.0-rc.1.
+- **Another number:** set `version` in `package.json` to, for example, `1.0.0-rc.0`. Builds that are not
+  released carry that number, so that the first candidate counts as newer.

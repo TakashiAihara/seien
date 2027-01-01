@@ -54,6 +54,7 @@ function render(current: ConnectionForm): void {
   llmApi.value = current.llmApi;
   field("llmUrl").value = current.llmUrl;
   field("llmModel").value = current.llmModel;
+  field("name").value = current.name;
   instructions.value = current.instructions;
   field("remembers").checked = current.remembers;
   field("decidesItself").checked = current.decidesItself;
@@ -65,6 +66,7 @@ function render(current: ConnectionForm): void {
   field("quietTo").value = current.quietTo;
   field("togetherMinutes").value = String(current.togetherMinutes);
   field("looksForUpdates").checked = current.looksForUpdates;
+  field("takesCandidates").checked = current.takesCandidates;
   field("lively").checked = current.lively;
   field("judges").checked = current.judges;
   field("sharesApp").checked = current.sharesApp;
@@ -123,6 +125,7 @@ form.addEventListener("submit", (event) => {
       llmApi: llmApi.value === "openai" ? "openai" : "anthropic",
       llmUrl: field("llmUrl").value,
       llmModel: field("llmModel").value,
+      name: field("name").value,
       instructions: instructions.value,
       remembers: field("remembers").checked,
       decidesItself: field("decidesItself").checked,
@@ -134,6 +137,7 @@ form.addEventListener("submit", (event) => {
       quietTo: field("quietTo").value,
       togetherMinutes: Number(field("togetherMinutes").value),
       looksForUpdates: field("looksForUpdates").checked,
+      takesCandidates: field("takesCandidates").checked,
       lively: field("lively").checked,
       judges: field("judges").checked,
       sharesApp: field("sharesApp").checked,

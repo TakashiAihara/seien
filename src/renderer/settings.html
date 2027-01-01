@@ -225,6 +225,11 @@
 
       <fieldset>
         <legend>Avatar</legend>
+        <label>Name <input name="name" type="text" placeholder="seien" /></label>
+        <p class="note">
+          What the avatar calls itself, up to 20 characters. It counts for more than a name in the
+          instructions above. The app is still called seien.
+        </p>
         <label class="check"
           ><input name="lively" type="checkbox" /> Glance at the cursor, and react to petting</label
         >
@@ -240,9 +245,13 @@
         <label class="check"
           ><input name="looksForUpdates" type="checkbox" /> Look for a new version once a day</label
         >
+        <label class="check"
+          ><input name="takesCandidates" type="checkbox" /> Also offer release candidates</label
+        >
         <p class="note">
           Asks GitHub, and tells it nothing about you. seien always asks you before it downloads
-          anything, and says how large it is.
+          anything, and says how large it is. Release candidates, such as 0.2.0-rc.1, come out with
+          every change and are less tried than the final versions.
         </p>
       </fieldset>
 

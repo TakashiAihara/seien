@@ -29,6 +29,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.llmUrl === "string" &&
     typeof v.llmModel === "string" &&
     typeof v.decidesItself === "boolean" &&
+    typeof v.name === "string" &&
     typeof v.instructions === "string" &&
     typeof v.remembers === "boolean" &&
     typeof v.deciderUrl === "string" &&
@@ -37,6 +38,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     isStrength(v.strength) &&
     typeof v.togetherMinutes === "number" &&
     typeof v.looksForUpdates === "boolean" &&
+    typeof v.takesCandidates === "boolean" &&
     typeof v.lively === "boolean" &&
     typeof v.judges === "boolean" &&
     typeof v.sharesApp === "boolean" &&

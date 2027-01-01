@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createActivityLog } from "../../src/main/activity-log";
 import { createUpdater } from "../../src/main/updater";
-import { downloadUpdate, findUpdate, type Update, updateIn } from "../../src/main/updates";
+import {
+  downloadUpdate,
+  fileNames,
+  findUpdate,
+  isCandidate,
+  type Update,
+  updateIn,
+} from "../../src/main/updates";
 
 const running = { version: "0.1.0", electron: "45.5.0" };
 const at = "https://github.com/TakashiAihara/seien/releases/download/v0.2.0/";
@@ -16,7 +23,7 @@ const file = (name: string, fields: object = {}) => ({
   browser_download_url: at + name,
   ...fields,
 });
-const patch = file("seien-patch-electron-45.5.0.exe");
+const patch = file("seien-patch-0.2.0-electron-45.5.0.exe");
 const setup = file("seien-setup-0.2.0.exe");
 
 beforeEach(() => {
@@ -34,7 +41,6 @@ describe("updateIn", () => {
   });
 
   test("offers only what is newer, number by number", () => {
-    const assets = [patch];
     for (const [tag, newer] of [
       ["v0.1.0", false],
       ["v0.0.9", false],
@@ -43,23 +49,73 @@ describe("updateIn", () => {
       ["v1.0.0", true],
       ["nightly", false],
     ] as const) {
+      const assets = [file(fileNames(tag.slice(1), running.electron).patch)];
       expect(updateIn({ tag_name: tag, assets }, running) !== undefined).toBe(newer);
     }
   });
 
   test("refuses files from elsewhere or without a hash", () => {
     for (const bad of [
-      { browser_download_url: "https://evil.example/seien-patch-electron-45.5.0.exe" },
+      { browser_download_url: "https://evil.example/seien-patch-0.2.0-electron-45.5.0.exe" },
       { digest: null },
     ]) {
-      const assets = [file("seien-patch-electron-45.5.0.exe", bad)];
+      const assets = [{ ...patch, ...bad }];
       expect(() => updateIn({ tag_name: "v0.2.0", assets }, running)).toThrow();
     }
   });
 
   test("finds nothing before the first release", async () => {
     const none = async () => new Response("{}", { status: 404 });
-    expect(await findUpdate(running, none)).toBeUndefined();
+    expect(await findUpdate(running, false, none)).toBeUndefined();
+    expect(await findUpdate(running, true, async () => new Response("[]"))).toBeUndefined();
+  });
+});
+
+describe("release candidates", () => {
+  const release = (version: string, fields: object = {}) => {
+    const { patch: small, installer } = fileNames(version, running.electron);
+    return { tag_name: `v${version}`, assets: [file(installer), file(small)], ...fields };
+  };
+
+  /** Answers as GitHub does: the latest is the newest final version. */
+  const github = (releases: ReturnType<typeof release>[]) => async (url: string) => {
+    if (!url.endsWith("/releases/latest")) {
+      return Response.json(releases);
+    }
+
+    const final = releases.find(({ tag_name: tag }) => !isCandidate(tag));
+    return final ? Response.json(final) : new Response("{}", { status: 404 });
+  };
+
+  const offered = async (version: string, candidates: boolean, releases: object[]) =>
+    (await findUpdate({ ...running, version }, candidates, github(releases as never)))?.version;
+
+  test("lead from one to the next, and to the final version", async () => {
+    const some = [release("0.2.0-rc.2"), release("0.2.0-rc.1")];
+    expect(await offered("0.2.0-rc.0", true, some)).toBe("0.2.0-rc.2");
+    expect(await offered("0.2.0-rc.1", true, some)).toBe("0.2.0-rc.2");
+    expect(await offered("0.2.0-rc.2", true, some)).toBeUndefined();
+    const done = [release("0.2.0"), release("0.2.0-rc.10"), ...some];
+    expect(await offered("0.2.0-rc.9", true, done)).toBe("0.2.0");
+    expect(await offered("0.2.0", true, done)).toBeUndefined();
+    expect(await offered("0.2.0", true, [release("0.3.0-rc.1"), ...done])).toBe("0.3.0-rc.1");
+  });
+
+  test("go by their number, not by their date, and never by a draft", async () => {
+    const mixed = [
+      release("0.1.5"),
+      release("0.2.0-rc.11", { draft: true }),
+      release("0.2.0-rc.9"),
+      release("0.2.0-rc.10"),
+      { tag_name: "nightly", assets: [] },
+    ];
+    expect(await offered("0.2.0-rc.9", true, mixed)).toBe("0.2.0-rc.10");
+  });
+
+  test("stay away from those who did not ask for them", async () => {
+    expect(await offered("0.1.0", false, [release("0.2.0-rc.1")])).toBeUndefined();
+    expect(await offered("0.1.0", false, [release("0.3.0-rc.1"), release("0.2.0")])).toBe("0.2.0");
+    expect(await offered("0.2.0-rc.3", false, [release("0.2.0")])).toBe("0.2.0");
   });
 });
 
@@ -115,6 +171,7 @@ describe("createUpdater", () => {
       locale: "en",
       log: createActivityLog({ sink: () => {}, secrets: () => [] }),
       enabled: () => state.enabled,
+      candidates: () => false,
       announce: async (text, { button, manual }) => {
         if (!manual && !state.free) {
           return false;

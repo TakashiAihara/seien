@@ -144,15 +144,14 @@ export function fakeClaude(
   });
 }
 
-/** A /v1/systemone decision API that always picks the same expression and motion. */
-export function fakeDecider(choice: { emotion: string; gesture: string }): Promise<Fake> {
+/** A /v1/systemone decision API that always answers its questions the same way. */
+export function fakeDecider(choices: Record<string, string>): Promise<Fake> {
   return start(() => ({
     status: 200,
     body: {
-      answers: {
-        emotion: { choice: choice.emotion, confidence: 0.9 },
-        gesture: { choice: choice.gesture, confidence: 0.9 },
-      },
+      answers: Object.fromEntries(
+        Object.entries(choices).map(([name, choice]) => [name, { choice, confidence: 0.9 }]),
+      ),
     },
   }));
 }

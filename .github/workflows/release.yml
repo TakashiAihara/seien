@@ -1,16 +1,32 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 publishes that version. Installed copies offer it to their users.
+# Every push to main publishes the next release candidate, such as 0.2.0-rc.3. Run by hand with
+# "stable", this publishes the newest candidate as the final version. The README has the details.
 on:
   push:
-    tags:
-      - "v*"
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "stable publishes the newest candidate as the final version"
+        type: choice
+        options:
+          - rc
+          - stable
+        default: rc
 
 permissions:
   contents: read
 
+# One after the other, so that no two runs take the same number.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -26,11 +42,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: node node_modules/electron/install.js
 
-      - name: Check that the tag is the version in package.json
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "package.json says $version" }
+      - name: Decide the version
+        id: next
+        run: bun scripts/next-version.ts ${{ github.event_name == 'workflow_dispatch' && inputs.kind || 'rc' }}
 
       - run: bun run typecheck
       - run: bun run test
@@ -40,15 +54,24 @@ jobs:
       - run: ./scripts/test-patch.ps1
         shell: pwsh
 
-      # The updater looks for these names: see src/main/updates.ts.
+      # This also creates the tag. A tag made with this token starts no other workflow, so everything
+      # that a release needs happens here.
       - name: Publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+          SINCE: ${{ steps.next.outputs.since }}
         run: |
           $electron = (Get-Content node_modules/electron/package.json | ConvertFrom-Json).version
-          $patch = "dist/seien-patch-electron-$electron.exe"
-          Copy-Item dist/seien-patch.exe $patch
-          $setup = (Get-Item dist/seien-setup-*.exe).FullName
-          gh release create $env:GITHUB_REF_NAME $setup $patch --verify-tag --generate-notes
+          # The updater looks for these names: see fileNames in src/main/updates.ts.
+          $patch = "dist/seien-patch-$env:VERSION-electron-$electron.exe"
+          Move-Item dist/seien-patch.exe $patch
+          $notes = "First time: download and run ``seien-setup-$env:VERSION.exe``. An installed seien offers this version by itself; ``seien-patch-$env:VERSION-electron-$electron.exe`` is the small file it downloads for that. Both are for Windows and are not signed."
+          $options = @("--target", $env:GITHUB_SHA, "--title", "seien $env:VERSION", "--notes", $notes, "--generate-notes")
+          if ($env:VERSION -like "*-rc.*") { $options += "--prerelease" }
+          if ($env:SINCE) { $options += @("--notes-start-tag", $env:SINCE) }
+          gh release create "v$env:VERSION" "dist/seien-setup-$env:VERSION.exe" $patch @options
           if ($LASTEXITCODE -ne 0) { throw "the release failed" }
+          bun scripts/check-release.ts $env:VERSION $electron
+          if ($LASTEXITCODE -ne 0) { throw "an installed seien would not find this release" }

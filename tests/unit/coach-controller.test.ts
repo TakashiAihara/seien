@@ -172,6 +172,8 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     foreground: async () => front,
     look: async () => seen.at(-1),
     onQuiet: (state) => void quiet.push(state),
+    guide: new Map([["Settings", "The fields"]]),
+    version: "1.2.3",
     log: createActivityLog({
       sink: (line) => logged.push(JSON.parse(line)),
       secrets: () => ["k-secret"],
@@ -495,6 +497,7 @@ describe("talking", () => {
       "change_task",
       "finish_task",
       "choose_today",
+      "read_guide",
     ]);
     expect(sent[1]!.messages.slice(1)).toMatchObject([
       { role: "assistant", content: [{ type: "tool_use" }, {}, {}, {}] },
@@ -517,6 +520,30 @@ describe("talking", () => {
       "default-motion",
       "performed",
     ]);
+  });
+
+  test("knows why it says nothing when the user asks how it works", async () => {
+    const { coach, views } = setup(undefined, { llm: "sk-secret" });
+    answer = () =>
+      sent.length === 1
+        ? claudeCalls(["read_guide", { topic: "Settings" }], ["read_guide", { topic: "Cooking" }])
+        : claudeSays("You told me to rest.");
+    coach.pause("hour");
+    coach.openTalk();
+    await coach.talk(views.at(-1)!.id, "Why so quiet?");
+
+    const [read, unknown] = sent[1]!.messages.at(-1)!.content as unknown as {
+      content: string;
+      is_error: boolean;
+    }[];
+    expect(read!.content).toStartWith("The fields\n");
+    expect(read!.content).toContain('"app":"seien 1.2.3"');
+    expect(read!.content).toContain("it was told to be quiet until");
+    expect(read!.content).not.toContain("sk-secret");
+    expect(unknown).toMatchObject({
+      content: "There is no such topic. These are: Settings",
+      is_error: true,
+    });
   });
 
   test("tells Claude to answer when it does nothing but remember", async () => {
@@ -681,14 +708,21 @@ describe("talking", () => {
     answer = () =>
       sent.length === 1
         ? claudeSays("<think>hm</think>\nHello!")
-        : claudeSays('Sure: ```json\n{"emotion": "surprised", "gesture": "wave"}\n```');
+        : claudeSays(
+            'Sure: ```json\n{"emotion": "surprised", "arms": "wave", "head": "tilt"}\n```',
+          );
     coach.openTalk();
     await coach.talk(views[0]!.id, "hi");
 
     expect(views.at(-1)!.text).toBe("Hello!");
-    expect(performed).toEqual([{ emotion: "surprised", gesture: "wave" }]);
+    expect(performed).toEqual([
+      {
+        emotion: "surprised",
+        motion: { arms: "wave", head: "tilt", body: "still", size: "normal", speed: "normal" },
+      },
+    ]);
     expect(sent[0]).toMatchObject({ model: "qwen", thinking: { type: "disabled" } });
-    expect(sent[0]!.tools).toHaveLength(7);
+    expect(sent[0]!.tools).toHaveLength(8);
 
     for (const field of ["tool_choice", "output_config", "fallbacks"]) {
       expect(sent[0]).not.toHaveProperty(field);
@@ -706,7 +740,7 @@ describe("talking", () => {
   test("plays the default motion when the model picks one that does not exist", async () => {
     const { coach, views, performed, settings } = setup(undefined, { llm: "c" });
     settings.coach!.decidesItself = true;
-    answer = () => claudeSays('{"emotion":"happy","gesture":"dance"}');
+    answer = () => claudeSays('{"emotion":"happy","arms":"dance"}');
     coach.openTalk();
     await coach.talk(views[0]!.id, "hi");
 
@@ -1128,7 +1162,7 @@ describe("the moment to ask", () => {
 
       if (!("moment" in body.questions)) {
         return Response.json({
-          answers: { emotion: { choice: "happy" }, gesture: { choice: "none" } },
+          answers: { emotion: { choice: "happy" }, arms: { choice: "down" } },
         });
       }
 
@@ -1537,7 +1571,7 @@ describe("the moment to ask", () => {
             ? (asked.push({ state }),
               Response.json({ answers: { moment: answers.shift() ?? { choice: "wait" } } }))
             : Response.json({
-                answers: { emotion: { choice: "happy" }, gesture: { choice: "cheer" } },
+                answers: { emotion: { choice: "happy" }, arms: { choice: "fist" } },
               });
         }
         bodies.push(String(init.body));

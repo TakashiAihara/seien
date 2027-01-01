@@ -9,7 +9,7 @@ import { pipeline } from "node:stream/promises";
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const repository = "TakashiAihara/seien";
-const latestUrl = `https://api.github.com/repos/${repository}/releases/latest`;
+const releasesUrl = `https://api.github.com/repos/${repository}/releases`;
 const downloads = `https://github.com/${repository}/releases/download/`;
 /** A slow line may take long, but not say nothing for this long. */
 const silentForMs = 60_000;
@@ -23,10 +23,22 @@ export type Update = {
   sha256: string;
 };
 
-const parts = (version: string) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number);
+/** The numbers of "1.2.3" or "1.2.3-rc.4", with or without a v. The final version follows all its rcs. */
+export function versionParts(version: string): number[] | undefined {
+  const [, major, minor, patch, candidate] =
+    /^v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/.exec(version) ?? [];
 
-function isNewer(version: string, than: string): boolean {
-  const [a, b] = [parts(version), parts(than)];
+  return major === undefined
+    ? undefined
+    : [major, minor, patch, candidate ?? Number.POSITIVE_INFINITY].map(Number);
+}
+
+/** Whether this is a release candidate, such as "0.2.0-rc.1". */
+export const isCandidate = (version: string) =>
+  Number.isFinite(versionParts(version)?.[3] ?? Number.NaN);
+
+export function isNewer(version: string, than: string): boolean {
+  const [a, b] = [versionParts(version), versionParts(than)];
 
   if (!a || !b) {
     return false;
@@ -36,6 +48,12 @@ function isNewer(version: string, than: string): boolean {
 
   return first !== -1 && a[first]! > b[first]!;
 }
+
+/** The names of the files in a release. The Release workflow names them with this too. */
+export const fileNames = (version: string, electron: string) => ({
+  patch: `seien-patch-${version}-electron-${electron}.exe`,
+  installer: `seien-setup-${version}.exe`,
+});
 
 /** What to download from a release, as GitHub describes it; undefined when there is nothing newer. */
 export function updateIn(
@@ -51,11 +69,10 @@ export function updateIn(
   const files = (Array.isArray(assets) ? assets : []) as Record<string, unknown>[];
   const version = tag.replace(/^v/, "");
 
-  for (const [kind, name] of [
-    ["patch", `seien-patch-electron-${running.electron}.exe`],
-    ["installer", `seien-setup-${version}.exe`],
-  ] as const) {
-    const file = files.find((asset) => asset.name === name);
+  const names = fileNames(version, running.electron);
+
+  for (const kind of ["patch", "installer"] as const) {
+    const file = files.find((asset) => asset.name === names[kind]);
     const url = file?.browser_download_url;
     const sha256 = /^sha256:([0-9a-f]{64})$/.exec(String(file?.digest))?.[1];
 
@@ -68,12 +85,36 @@ export function updateIn(
   throw new Error(`Release ${tag} holds nothing that fits this seien`);
 }
 
-/** Asks GitHub for the latest release. It is told nothing but that someone asks. */
+/** The newest of the releases, in the order of their numbers and not of their dates. */
+function newestOf(releases: unknown): unknown {
+  let newest: { tag_name: string } | undefined;
+
+  for (const release of Array.isArray(releases) ? releases : []) {
+    const { tag_name: tag, draft } = release as { tag_name?: unknown; draft?: unknown };
+
+    if (typeof tag !== "string" || draft === true || !versionParts(tag)) {
+      continue;
+    }
+
+    if (!newest || isNewer(tag, newest.tag_name)) {
+      newest = release as { tag_name: string };
+    }
+  }
+
+  return newest;
+}
+
+/**
+ * Asks GitHub for the newest release, among the release candidates too if the user takes them. It is
+ * told nothing but that someone asks.
+ */
 export async function findUpdate(
   running: { version: string; electron: string },
+  candidates: boolean,
   via: Fetch = fetch,
 ): Promise<Update | undefined> {
-  const response = await via(latestUrl, {
+  // What GitHub calls the latest is never a release candidate.
+  const response = await via(`${releasesUrl}${candidates ? "?per_page=30" : "/latest"}`, {
     headers: { accept: "application/vnd.github+json" },
     signal: AbortSignal.timeout(20_000),
   });
@@ -87,7 +128,10 @@ export async function findUpdate(
     throw new Error(`GitHub answered ${response.status}`);
   }
 
-  return updateIn(await response.json(), running);
+  const answer: unknown = await response.json();
+  const release = candidates ? newestOf(answer) : answer;
+
+  return release === undefined ? undefined : updateIn(release, running);
 }
 
 /** Downloads the file and checks it against the hash in the release. Leaves nothing on failure. */

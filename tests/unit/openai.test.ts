@@ -1,3 +1,4 @@
+import { complete } from "../../src/main/openai";
 import { describe, expect, test } from "bun:test";
 import { readMoment } from "../../src/main/decider";
 import { failureOf, pickMoment, serverAddress, writeAsk, writeReply } from "../../src/main/llm";
@@ -182,4 +183,26 @@ test("reads the moment from what a model wrote", async () => {
   });
   expect(verdict).toEqual({ ask: true, choice: "ask", confidence: null });
   expect(JSON.stringify(sent[0]!.body)).not.toContain("pirate");
+});
+
+test("asks for one whole answer, because some servers stream when nothing is said about it", async () => {
+  const fetch = (async (_url: unknown, init?: RequestInit) => {
+    const { stream } = JSON.parse(String(init?.body));
+
+    return stream === false
+      ? Response.json({ choices: [{ message: { content: "Go!" }, finish_reason: "stop" }] })
+      : new Response('data: {"choices":[{"delta":{"content":"Go!"}}]}\n\ndata: [DONE]\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        });
+  }) as unknown as typeof globalThis.fetch;
+  const answer = await complete({
+    url: "https://own/v1",
+    apiKey: undefined,
+    model: "m",
+    system: "s",
+    messages: [{ role: "user", content: "hi" }],
+    timeout: 1000,
+    fetch,
+  });
+  expect(answer.content).toMatchObject([{ type: "text", text: "Go!" }]);
 });

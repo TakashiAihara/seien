@@ -178,6 +178,8 @@ export async function complete(options: {
     // No limit on the length: servers disagree on its name, and some refuse the other one.
     body: JSON.stringify({
       model,
+      // The default of the API, but some servers stream unless they are told not to.
+      stream: false,
       messages: [{ role: "system", content: system }, ...messages.flatMap(toChat)],
       ...(tools
         ? {
