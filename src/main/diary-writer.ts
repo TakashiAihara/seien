@@ -99,7 +99,8 @@ const telling = /[\p{Script=Han}\p{Script=Katakana}ー]{2}|[^\p{Script=Hiragana}
 function overlap(title: string, words: string): number {
   const [name, said] = [plain(title), plain(words)];
 
-  if (said === name) {
+  // A whole title counts even when it is short, such as 買い物, unless other words could hold it.
+  if (said === name || (said.includes(name) && /.[\p{Script=Han}]|[\p{Script=Han}]./u.test(name))) {
     return name.length;
   }
 
