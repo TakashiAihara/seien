@@ -13,6 +13,7 @@ import {
   laterChoices,
   type Locale,
   pickTask,
+  shortTitle,
   wordsFor,
 } from "./coach";
 import { createConversation } from "./conversation";
@@ -37,6 +38,7 @@ import { createKaneoSource } from "./kaneo";
 import {
   defaultLlmModel,
   failureOf,
+  type GotDone,
   describeLook,
   type Llm,
   logName,
@@ -275,6 +277,8 @@ export function createCoachController(options: {
   let togetherUntil: number | undefined;
   /** The last lines it asked with, the newest at the end. */
   let lately: string[] = [];
+  /** The last ways it praised, without the task, the newest at the end. */
+  let praised: string[] = [];
   let timer: NodeJS.Timeout | undefined;
   let firstTimer: NodeJS.Timeout | undefined;
 
@@ -841,6 +845,7 @@ export function createCoachController(options: {
           locale: options.locale,
           now,
           lately,
+          gotDone: gotDoneToday(),
           look: seen,
           fetch: episode.fetch(logName(model)),
         });
@@ -873,6 +878,22 @@ export function createCoachController(options: {
     // Claude saw the task's description and may repeat it, so its line stays out of the request to
     // the decision model.
     return { event: "ask", task, line: fixedLine };
+  }
+
+  /** What the user got done today, for the model to praise what is true. */
+  function gotDoneToday(): GotDone[] {
+    const day = diaryDay(new Date());
+    const how = { done: "finished", step: "did the first step", start: "began" } as const;
+    const deeds = options.deeds.on(day).map(({ kind, title }) => ({ what: title, how: how[kind] }));
+    const finished = new Set(deeds.filter((d) => d.how === "finished").map(({ what }) => what));
+    const ticked = options.tasks
+      .all()
+      .filter(({ doneAt }) => doneAt !== undefined && diaryDay(new Date(doneAt)) === day)
+      .filter(({ title }) => !finished.has(title))
+      .map(({ title }) => ({ what: title, how: how.done }));
+    const all = new Set([...finished, ...ticked.map(({ what }) => what)]);
+
+    return [...ticked, ...deeds.filter((d) => d.how === "finished" || !all.has(d.what))];
   }
 
   const askLine = (title: string) => freshest(words.asks(title), lately);
@@ -1141,7 +1162,10 @@ export function createCoachController(options: {
       return undefined;
     }
 
-    const line = words.done;
+    const ways = words.dones("");
+    const way = freshest(ways, praised);
+    praised = [...praised, way].slice(-ways.length);
+    const line = words.dones(shortTitle(task.title, 40))[ways.indexOf(way)]!;
 
     const lastPick = finishPick(task.id);
 
@@ -1475,6 +1499,7 @@ export function createCoachController(options: {
           tasks,
           asking: question?.task,
           said,
+          gotDone: gotDoneToday(),
           now: new Date(),
           notes: notes(),
         }),

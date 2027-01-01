@@ -160,7 +160,11 @@ const words = {
       `そろそろ「${title}」、いってみましょうか。応援しています！`,
       `「${title}」、少しだけ手をつけてみませんか？となりで見守っています！`,
     ],
-    done: "やりましたね！本当にすごいです。この調子でいきましょう！",
+    dones: (title: string) => [
+      `やりましたね！「${title}」、おつかれさまでした。すごいです！`,
+      `「${title}」、終わりましたね！ちゃんとやりきって、えらいです。`,
+      `おお、「${title}」が片付きましたね！取りかかった自分を、ほめてあげてください。`,
+    ],
     later: (hours: number) =>
       `わかりました。いつ声をかけましょう？選ばなければ ${hours} 時間後にしますね。`,
     promised: (at: string) => `では、${at} にまた声をかけますね。`,
@@ -203,7 +207,8 @@ const words = {
       `「${title}」を開いて、眺めるだけにしましょう。何もしなくて大丈夫です。`,
       "まず深呼吸を 1 回だけ。それも立派な一歩です。",
     ],
-    stepDone: "いいですね、もう始まっていますよ！このまま続けられそうですか？",
+    stepDone:
+      "最初の一歩、できましたね！いちばん重いところを越えましたよ。このまま続けられそうですか？",
     closeButton: "閉じる",
     greeting: "はい、どうしました？",
     thinking: "…",
@@ -274,7 +279,7 @@ const words = {
       },
       askDone: "今日できたことを教えてください。小さなことで大丈夫です。",
       askMore: (done: readonly string[]) =>
-        `今日できたのは、${done.slice(0, 3).join("、")}${done.length > 3 ? " など" : ""}ですね。ほかにもありますか？`,
+        `今日できたのは、${done.slice(0, 3).join("、")}${done.length > 3 ? " など" : ""}ですね。いいですね！ほかにもありますか？`,
       noMore: "ほかには無い",
       nothing: "特に無い",
       askUndone:
@@ -317,7 +322,11 @@ const words = {
       `Shall we go for "${title}"? I'm rooting for you!`,
       `Want to make a little start on "${title}"? I'm right here with you!`,
     ],
-    done: "You did it! That's great. Keep it going!",
+    dones: (title: string) => [
+      `You did it! "${title}" is done. That's great!`,
+      `"${title}" is finished! You saw it through, well done.`,
+      `Look at that, "${title}" is off the list! Be proud that you got to it.`,
+    ],
     later: (hours: number) =>
       `Got it. When should I ask again? If you don't pick, I'll ask in ${hours === 1 ? "an hour" : `${hours} hours`}.`,
     promised: (at: string) => `OK, I'll ask again on ${at}.`,
@@ -359,7 +368,7 @@ const words = {
       `Just open "${title}" and look at it. You don't have to do anything.`,
       "Just take one deep breath. That's a real step too.",
     ],
-    stepDone: "Nice, you've already started! Think you can keep going?",
+    stepDone: "You took the first step, and that's the hardest one! Think you can keep going?",
     closeButton: "Close",
     greeting: "Hi! What's up?",
     thinking: "…",
@@ -428,7 +437,7 @@ const words = {
       },
       askDone: "What did you get done today? Small things count.",
       askMore: (done: readonly string[]) =>
-        `Today you did this: ${done.slice(0, 3).join(", ")}${done.length > 3 ? " and more" : ""}. Anything else?`,
+        `Today you did this: ${done.slice(0, 3).join(", ")}${done.length > 3 ? " and more" : ""}. Well done! Anything else?`,
       noMore: "That's all",
       nothing: "Nothing",
       askUndone: "Is anything not finished yet, or on your mind? Only if you feel like telling me.",

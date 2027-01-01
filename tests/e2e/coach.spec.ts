@@ -187,7 +187,7 @@ test("asks for the most urgent task in Claude's words and records it as done", a
     const put = kaneo.requests.find((r) => r.method === "PUT")!;
     expect(put.body).toEqual({ status: "done" });
     await expect(bubble.locator("#text")).toHaveText(
-      "やりましたね！本当にすごいです。この調子でいきましょう！",
+      "やりましたね！「確定申告の書類を集める」、おつかれさまでした。すごいです！",
     );
     await expect(bubble.getByRole("button")).toHaveCount(0);
     await expect.poll(async () => (await performed()).length).toBe(2);
@@ -1210,7 +1210,7 @@ test("writes the day's diary with the user, in the folder they chose", async ({}
     const bubble = await pageAt(app, "bubble");
     const line = bubble.locator("#text");
     const press = (name: string) => bubble.getByRole("button", { name, exact: true }).click();
-    await expect(line).toHaveText("今日できたのは、皿洗いですね。ほかにもありますか？");
+    await expect(line).toHaveText("今日できたのは、皿洗いですね。いいですね！ほかにもありますか？");
     await bubble.waitForTimeout(1_200);
     await bubble.screenshot({ path: testInfo.outputPath("diary-done.png") });
     await bubble.getByPlaceholder("話す").fill("散歩もした");

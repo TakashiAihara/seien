@@ -294,7 +294,7 @@ describe("createCoachController", () => {
     await coach.askNow("tray");
     await coach.answer(views[0]!.id, "done");
 
-    expect(views[1]!.text).toContain("You did it!");
+    expect(views[1]!.text).toStartWith('You did it! "t1" is done. That\'s great!');
     expect(views[1]!.text).toContain("Only the comment in kaneo is missing.");
     expect(performed.at(-1)).toEqual({
       emotion: "happy",
@@ -1718,7 +1718,7 @@ describe("the diary", () => {
     const it = atHome(["Tax return", "Dishes", "Call the bank"]);
     it.own.change([{ kind: "finish", id: it.idOf("Dishes") }]);
     await it.coach.startDiary();
-    expect(it.view().text).toBe("Today you did this: Dishes. Anything else?");
+    expect(it.view().text).toBe("Today you did this: Dishes. Well done! Anything else?");
     await it.type("A walk");
     expect(it.view().text).toContain("Is anything not finished yet, or on your mind?");
     await it.type("tax return");
@@ -2022,7 +2022,7 @@ describe("the diary", () => {
     await it.coach.answer(it.views.at(-1)!.id, "step-done");
     await it.coach.startDiary();
     // The fake board still lists the finished task, so it is asked for again.
-    expect(it.views.at(-1)!.text).toBe("Today you did this: t1. Anything else?");
+    expect(it.views.at(-1)!.text).toBe("Today you did this: t1. Well done! Anything else?");
     it.coach.stop();
   });
 
@@ -2160,6 +2160,45 @@ describe("the diary", () => {
       expect(it.material.talks).toEqual([]);
       it.coach.stop();
     });
+  });
+});
+
+describe("praise", () => {
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  test("names what was done, in changing words, and the model knows it too", async () => {
+    const it = setup(() => {}, { llm: "k" });
+    it.settings.coach = { picks: false };
+    it.own.change(["Dishes", "Laundry", "Tax return"].map((title) => newTask(title)));
+    const bodies: { messages: { content: string }[] }[] = [];
+    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return Response.json({ content: [{ type: "text", text: "Go!" }], stop_reason: "end_turn" });
+    }) as unknown as typeof fetch;
+    const answer = (action: BubbleAction) => it.coach.answer(it.views.at(-1)!.id, action);
+
+    await it.coach.askNow("tray");
+    await answer("done");
+    const first = it.views.at(-1)!.text;
+    await it.coach.askNow("tray");
+    await answer("done");
+    const second = it.views.at(-1)!.text;
+    expect(first).toContain("Dishes");
+    expect(second).toContain("Laundry");
+    expect(second.replace("Laundry", "Dishes")).not.toBe(first);
+
+    await it.coach.askNow("tray");
+    const asked = bodies.map((body) => JSON.parse(body.messages[0]!.content).gotDoneToday);
+    expect(asked[0]).toBeUndefined();
+    expect(asked[2]).toEqual([
+      { what: "Dishes", how: "finished" },
+      { what: "Laundry", how: "finished" },
+    ]);
+    it.coach.stop();
   });
 });
 
