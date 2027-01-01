@@ -9,8 +9,8 @@ type IgnoreCall = { ignore: boolean; forward: boolean };
 const onAvatar = { ignore: false, forward: false };
 const offAvatar = { ignore: true, forward: true };
 
-// Framed with room above the head for raised arms, the body covers x 53 to 227, y 155 to 702 and
-// the flag covers x 275 to 347, y 185 to 261. The points away from the avatar are where a hit
+// Framed with room above the head for raised arms and in front of the feet for a step, the body
+// covers about x 57 to 224, y 163 to 688 and the flag about x 270 to 339, y 196 to 262. The points away from the avatar are where a hit
 // test flipped vertically or horizontally would find the flag or the body. Neighbouring probes
 // expect different answers, because the check only sees the app's most recent decision.
 const probes = [
@@ -18,7 +18,7 @@ const probes = [
   [5, 5, offAvatar],
   [311, 224, onAvatar],
   [5, 5, offAvatar],
-  [311, 197, onAvatar],
+  [311, 212, onAvatar],
   [311, 633, offAvatar],
   [140, 428, onAvatar],
   [311, 428, offAvatar],

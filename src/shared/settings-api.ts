@@ -30,8 +30,9 @@ export type ConnectionForm = {
   /** Whether seien looks for a new version once a day. */
   looksForUpdates: boolean;
   takesCandidates: boolean;
-  /** Whether the avatar follows the cursor with its eyes and reacts to petting. */
+  /** How much the avatar moves by itself while nothing happens. */
   idleAmount: IdleAmount;
+  /** Whether the avatar follows the cursor with its eyes and reacts to petting. */
   lively: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;
@@ -91,8 +92,9 @@ export type ConnectionUpdate = {
   /** Whether seien looks for a new version once a day. */
   looksForUpdates: boolean;
   takesCandidates: boolean;
-  /** Whether the avatar follows the cursor with its eyes and reacts to petting. */
+  /** How much the avatar moves by itself while nothing happens. */
   idleAmount: IdleAmount;
+  /** Whether the avatar follows the cursor with its eyes and reacts to petting. */
   lively: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;

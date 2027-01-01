@@ -1,10 +1,16 @@
-import { beforeEach, expect, spyOn, test } from "bun:test";
-import { execFileSync, spawn } from "node:child_process";
+import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { basename } from "node:path";
+import { PassThrough } from "node:stream";
 import { createForegroundReader, foregroundOf, startPowerShell } from "../../src/main/foreground";
 
 beforeEach(() => {
   spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 /** A process that answers each line it gets with what this code writes. */
@@ -51,6 +57,29 @@ test("asks one process again and again", async () => {
   expect(await reader.read()).toBeUndefined();
 });
 
+test("waits longer for the first answer, for which Windows has to prepare", async () => {
+  jest.useFakeTimers();
+  const stdout = new PassThrough();
+  let killed = false;
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout,
+    kill: () => (killed = true),
+  }) as unknown as ChildProcess;
+  const reader = createForegroundReader(() => child);
+
+  const first = reader.read();
+  jest.advanceTimersByTime(50_000);
+  expect(killed).toBe(false);
+  stdout.write('{"app":"Editor","state":5}\n');
+  expect(await first).toEqual({ app: "Editor", fullScreen: false });
+
+  const second = reader.read();
+  jest.advanceTimersByTime(21_000);
+  expect(await second).toBeUndefined();
+  expect(killed).toBe(true);
+});
+
 test("gives up after a few processes that end without an answer", async () => {
   let starts = 0;
   const start = answering("process.exit(1)");
@@ -80,7 +109,7 @@ test.if(process.platform === "win32")(
     expect(await reader.read()).toBeDefined();
     reader.stop();
   },
-  40_000,
+  90_000,
 );
 
 test.if(process.platform === "win32")(

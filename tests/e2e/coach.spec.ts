@@ -67,7 +67,18 @@ async function pageAt(app: ElectronApplication, name: string): Promise<Page> {
     .poll(() => app.windows().some((w) => w.url().endsWith(`/${name}.html`)), { timeout: 15_000 })
     .toBe(true);
 
-  return app.windows().find((w) => w.url().endsWith(`/${name}.html`))!;
+  const page = app.windows().find((w) => w.url().endsWith(`/${name}.html`))!;
+
+  if (name === "bubble") {
+    // Its text is there before the window is. A press in between can miss, because the window then
+    // takes its size and springs up. Nobody presses what they cannot see yet.
+    await expect.poll(() => isBubbleVisible(app), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => document.getElementById("bubble")!.getAnimations().length))
+      .toBe(0);
+  }
+
+  return page;
 }
 
 async function openSettings(app: ElectronApplication): Promise<Page> {

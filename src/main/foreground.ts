@@ -24,7 +24,8 @@ export type ForegroundReader = {
   stop(): void;
 };
 
-/** The first answer waits for PowerShell to start and to compile the declarations. */
+/** The first answer waits for PowerShell to start and to compile, which takes long on a busy computer. */
+const firstAnswerWithinMs = 60_000;
 const answerWithinMs = 20_000;
 /** After this many failures in a row, seien no longer tries until it is started again. */
 const givesUpAfter = 3;
@@ -178,6 +179,8 @@ export function createForegroundReader(
   /** Whoever asks while an answer is on its way gets the same one. */
   let reading: Promise<Foreground | undefined> | undefined;
   let failures = 0;
+  /** The process that has answered before, and has nothing left to prepare. */
+  let warm: ChildProcess | undefined;
 
   function drop(): void {
     const dropped = child;
@@ -220,7 +223,7 @@ export function createForegroundReader(
     }
 
     const line = await new Promise<string | undefined>((resolve) => {
-      const timer = setTimeout(drop, answerWithinMs);
+      const timer = setTimeout(drop, warm === process ? answerWithinMs : firstAnswerWithinMs);
       answered = (value) => {
         clearTimeout(timer);
         answered = undefined;
@@ -230,6 +233,10 @@ export function createForegroundReader(
     });
     const foreground = line === undefined ? undefined : foregroundOf(line);
     failures = foreground ? 0 : failures + 1;
+
+    if (foreground) {
+      warm = process;
+    }
 
     return foreground;
   }

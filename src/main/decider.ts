@@ -44,7 +44,7 @@ const emotionCriteria: Record<Emotion, string> = {
 const asks: Record<Part, string> = {
   arms: "pick what the avatar does with its arms.",
   head: "pick what the avatar does with its head.",
-  body: "pick what the avatar does with its upper body.",
+  body: "pick what the avatar does with its body.",
   size: "pick how big the avatar's movement is.",
   speed: "pick how fast the avatar moves.",
 };
