@@ -12,11 +12,13 @@ knows which settings are on.
 - Start seien, then choose `Choose avatar (.vrm)…` from the tray menu.
 - Drag the avatar to move it; the window is click-through outside the avatar.
 - It glances at a cursor that moves near it, and likes it when you pet its head: move the cursor back and
-  forth over it without a button.
-- It does not always stand the same way: after each thing it says it takes a stance that fits, and when
-  nothing happens it shifts now and then, looks around, or stretches. It keeps calmer after a hard talk,
-  after the diary, and while you work together. One setting under `Avatar` switches this, the glances and
-  the petting off.
+  forth over it without a button. The settings switch both off.
+- It does not always stand the same way: after each thing it says it takes a stance that fits.
+- It also moves when nothing happens: it shifts, looks around or tilts its head about twice a minute, and
+  every few minutes it stretches, yawns, lets a leg dangle or dances a little. In the morning it stretches
+  more, and late in the evening it yawns and nods off. It keeps calmer after a hard talk, after the diary and
+  while you work together, and still while something fills the screen, while you are in a call or away, and
+  while it rests. `Move by itself` in the settings makes this less, more, or none.
 - Resize the avatar from `Avatar size` in the menu, or by turning the wheel on it while you hold Ctrl.
 - Drag the speech bubble to where you want it next to the avatar; `Reset bubble position` in the menu
   puts it back above the head.
@@ -202,7 +204,7 @@ knows which settings are on.
   `Cheer me on about what I am doing now and then`.
 - Diary: `Offer to look back at the day with me`, `From` for the time, `Folder`, and
   `Remember what I say in it, to cheer me on later`.
-- Avatar: `Name`, and `Move by itself now and then, glance at the cursor, and react to petting`.
+- Avatar: `Name`, `Move by itself`, and `Glance at the cursor, and react to petting`.
 - New versions: `Look for a new version once a day`, and `Also offer release candidates`.
 - `Remove the saved key` next to a key deletes that key.
 

@@ -28,7 +28,7 @@ const probes = [
 function seed(userData: string, settings: object): string {
   const file = join(userData, "settings.json");
   mkdirSync(userData, { recursive: true });
-  writeFileSync(file, JSON.stringify({ lively: false, ...settings }));
+  writeFileSync(file, JSON.stringify({ lively: false, idleAmount: "off", ...settings }));
 
   return file;
 }
@@ -281,7 +281,7 @@ test("follows the cursor when dragged by the avatar and saves where it was dropp
     await page.mouse.up();
     await expect
       .poll(() => JSON.parse(readFileSync(settingsFile, "utf8")))
-      .toEqual({ window: { x: 147, y: 251 }, avatarPath, lively: false });
+      .toEqual({ window: { x: 147, y: 251 }, avatarPath, lively: false, idleAmount: "off" });
     await expect.poll(lastIgnoreCall, "the pointer was left off the avatar").toEqual(offAvatar);
 
     await putCursorAt(app, 1500, 1500);
@@ -477,7 +477,7 @@ test("ends the drag and saves when the pointer capture is lost", async ({}, test
 
     await expect
       .poll(() => JSON.parse(readFileSync(settingsFile, "utf8")))
-      .toEqual({ window: { x: 167, y: 231 }, avatarPath, lively: false });
+      .toEqual({ window: { x: 167, y: 231 }, avatarPath, lively: false, idleAmount: "off" });
     await settled(page);
     expect(await windowPosition(app)).toEqual([167, 231]);
   } finally {
@@ -557,6 +557,7 @@ test("notices the cursor near it and enjoys petting, unless it is told not to", 
     window: { x: 137, y: 211 },
     avatarPath: writeAvatar(testInfo.outputPath("box.vrm")),
     lively: true,
+    idleAmount: "few",
   });
   const { app, page } = await shownAvatar(userData);
 
@@ -578,7 +579,7 @@ test("notices the cursor near it and enjoys petting, unless it is told not to", 
     await expect.poll(sent).toContainEqual(["seien:gaze", null]);
     // The page that loads again has to be told again how much to move by itself.
     await page.reload();
-    await expect.poll(sent).toContainEqual(["seien:liveliness", "lively"]);
+    await expect.poll(sent).toContainEqual(["seien:liveliness", "few"]);
 
     const performed = async () => (await sent()).filter(([channel]) => channel === "seien:perform");
     // The head is the upper part of the box.

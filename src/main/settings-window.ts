@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 
+import { isIdleAmount } from "../shared/api";
 import type { ConnectionForm, ConnectionUpdate, SaveResult } from "../shared/settings-api";
 import { isStrength } from "./pace";
 import { loadPage, rendererPreload } from "./pages";
@@ -39,6 +40,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.togetherMinutes === "number" &&
     typeof v.looksForUpdates === "boolean" &&
     typeof v.takesCandidates === "boolean" &&
+    isIdleAmount(v.idleAmount) &&
     typeof v.lively === "boolean" &&
     typeof v.judges === "boolean" &&
     typeof v.sharesApp === "boolean" &&

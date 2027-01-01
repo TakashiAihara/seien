@@ -14,6 +14,7 @@ const instructions = form.elements.namedItem("instructions") as HTMLTextAreaElem
 const llmApi = form.elements.namedItem("llmApi") as HTMLSelectElement;
 const looksAt = form.elements.namedItem("looksAt") as HTMLTextAreaElement;
 const strength = form.elements.namedItem("strength") as HTMLSelectElement;
+const idleAmount = form.elements.namedItem("idleAmount") as HTMLSelectElement;
 const notCalls = form.elements.namedItem("notCalls") as HTMLTextAreaElement;
 const seenCalls = document.getElementById("seenCalls") as HTMLParagraphElement;
 const seenApps = document.getElementById("seenApps") as HTMLParagraphElement;
@@ -67,6 +68,7 @@ function render(current: ConnectionForm): void {
   field("togetherMinutes").value = String(current.togetherMinutes);
   field("looksForUpdates").checked = current.looksForUpdates;
   field("takesCandidates").checked = current.takesCandidates;
+  idleAmount.value = current.idleAmount;
   field("lively").checked = current.lively;
   field("judges").checked = current.judges;
   field("sharesApp").checked = current.sharesApp;
@@ -138,6 +140,7 @@ form.addEventListener("submit", (event) => {
       togetherMinutes: Number(field("togetherMinutes").value),
       looksForUpdates: field("looksForUpdates").checked,
       takesCandidates: field("takesCandidates").checked,
+      idleAmount: idleAmount.value as ConnectionUpdate["idleAmount"],
       lively: field("lively").checked,
       judges: field("judges").checked,
       sharesApp: field("sharesApp").checked,

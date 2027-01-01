@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { type IdleAmount, isIdleAmount } from "../shared/api";
 import { isAvatarPercent } from "./avatar-size";
 import type { Today } from "./day-picks";
 import { isStrength, type Strength } from "./pace";
@@ -84,6 +85,8 @@ export type Settings = {
   takesCandidates?: boolean;
   /** False when the avatar should not follow the cursor with its eyes, nor react to petting. */
   lively?: boolean;
+  /** How often the avatar moves by itself; normally when absent. */
+  idleAmount?: IdleAmount;
   window?: { x: number; y: number };
   avatarPath?: string;
   /** How big the avatar is, in percent; 100 when absent. */
@@ -312,6 +315,10 @@ export function loadSettings(file: string): Settings {
   if (isBubbleSpot(source.bubble)) {
     const { x, y, edge } = source.bubble;
     settings.bubble = { x, y, edge };
+  }
+
+  if (isIdleAmount(source.idleAmount) && source.idleAmount !== "normal") {
+    settings.idleAmount = source.idleAmount;
   }
 
   if (source.lively === false) {

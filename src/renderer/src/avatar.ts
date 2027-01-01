@@ -40,6 +40,7 @@ import {
   type Fidget,
   fidgetPose,
   fidgets,
+  gape,
   moodSeconds,
   squint,
   wanderingGaze,
@@ -66,6 +67,8 @@ type AvatarRenderer = {
 
 /** Room above the avatar's head, as a share of its height, so that raised arms stay in view. */
 export const headroom = 0.25;
+/** At most 30 frames a second while little happens; a display does not hit the time exactly. */
+const calmFrameMs = 1000 / 30 - 3;
 /** How long a new pose takes to replace the one that it interrupts. */
 const leaveSeconds = 0.35;
 /** Room below the feet, as a share of the window's height. A foot that steps forward needs it. */
@@ -115,6 +118,7 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
   let left:
     | { turns: Map<PoseBone, THREE.Quaternion>; hips: THREE.Vector3; start: number }
     | undefined;
+  let drawnAt = Number.NEGATIVE_INFINITY;
   let pointerMovedAt = Number.NEGATIVE_INFINITY;
   let dozing = false;
   /** From awake (0) to asleep (1). */
@@ -427,8 +431,9 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     const feels = emotion && seconds - emotion.start < moodSeconds ? emotion.name : "neutral";
     const next = idle.next(seconds, {
       liveliness:
-        dozing || calm.matches ? "still" : quiet && liveliness === "lively" ? "quiet" : liveliness,
+        dozing || calm.matches ? "still" : quiet && liveliness !== "still" ? "quiet" : liveliness,
       emotion: feels,
+      hour: new Date().getHours(),
       busy:
         isPerforming(seconds) ||
         isFidgeting(seconds) ||
@@ -636,7 +641,27 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     needsReCheck = true;
   });
 
+  /** Whether nothing moves that would look rough at half the frames. */
+  function isCalm(): boolean {
+    const now = timer.getElapsed();
+
+    return (
+      !needsReCheck &&
+      !left &&
+      dragPointerId === undefined &&
+      !stance.isMoving(now) &&
+      !(gesture && now - gesture.start < gesture.seconds)
+    );
+  }
+
   function frame(timestamp: number): void {
+    // Most of the day the avatar only breathes, which is no reason to keep the GPU busy.
+    if (isCalm() && timestamp - drawnAt < calmFrameMs) {
+      requestAnimationFrame(frame);
+      return;
+    }
+
+    drawnAt = timestamp;
     timer.update(timestamp);
 
     const delta = timer.getDelta();
@@ -653,6 +678,10 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
 
       if (expressionManager?.getExpression("blink")) {
         expressionManager.setValue("blink", Math.max(blinkWeight(seconds), dozed, closing));
+      }
+
+      if (expressionManager?.getExpression("aa")) {
+        expressionManager.setValue("aa", fidget ? gape(fidget.what, seconds - fidget.start) : 0);
       }
 
       pose(currentVrm, seconds);

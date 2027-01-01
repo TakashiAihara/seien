@@ -42,7 +42,7 @@ import { kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel, defaultLlmUrl } from "./llm";
 import { createDeeds, createDiary, defaultDiaryAt } from "./diary";
-import { createForegroundReader } from "./foreground";
+import { createForegroundReader, type Foreground } from "./foreground";
 import { pictureOf } from "./screen";
 import { createHistory } from "./history";
 import { createJournal } from "./journal";
@@ -68,6 +68,7 @@ import { coverServers, parseServers, secretValues } from "./mcp-config";
 import { createTaskList } from "./task-list";
 import { createTasksWindowOpener } from "./tasks-window";
 import { createToolTasks } from "./tool-tasks";
+import { inCall } from "./quiet";
 import { loadSettings, saveSettings, type Settings } from "./settings";
 import { createTalks } from "./talks";
 import { createWays } from "./ways";
@@ -412,8 +413,11 @@ if (!app.requestSingleInstanceLock()) {
     /** Names for the settings to offer. They are not written down. */
     const seenApps = new Set<string>();
     const seenCalls = new Set<string>();
+    /** What was in front when that was last looked at, which happens every minute. */
+    let inFront: Foreground | undefined;
     const noticeApp = async () => {
       const front = await foreground.read();
+      inFront = front;
 
       if (front?.app && seenApps.size < 30) {
         seenApps.add(front.app);
@@ -518,6 +522,17 @@ if (!app.requestSingleInstanceLock()) {
       window: () => win.getBounds(),
       send: (point) => win.webContents.send("seien:gaze", point),
     });
+    function livelinessNow(): Liveliness {
+      const amount = settings.idleAmount ?? "normal";
+      const hidden = inFront?.fullScreen || inCall(settings.coach, inFront?.calls);
+
+      if (amount === "off" || hidden || presence().away) {
+        return "still";
+      }
+
+      return coach?.isTogether() ? "quiet" : amount;
+    }
+
     let told: Liveliness | undefined;
     // A page that has just loaded knows nothing yet.
     win.webContents.on("did-finish-load", () => {
@@ -528,7 +543,7 @@ if (!app.requestSingleInstanceLock()) {
         eyes.look();
       }
 
-      const liveliness = !lively() ? "still" : coach?.isTogether() ? "quiet" : "lively";
+      const liveliness = livelinessNow();
 
       if (liveliness !== told && !win.isDestroyed() && !win.webContents.isLoading()) {
         told = liveliness;
@@ -586,6 +601,7 @@ if (!app.requestSingleInstanceLock()) {
           togetherMinutes: coachSettings.togetherMinutes ?? defaultTogetherMinutes,
           looksForUpdates: settings.looksForUpdates !== false,
           takesCandidates: settings.takesCandidates === true,
+          idleAmount: settings.idleAmount ?? "normal",
           lively: settings.lively !== false,
           judges: coachSettings.judges !== false,
           sharesApp: coachSettings.sharesApp === true,
@@ -625,12 +641,13 @@ if (!app.requestSingleInstanceLock()) {
         saveSecrets(secretsFile, after.keys, safeStorage);
 
         try {
-          const { looksForUpdates, takesCandidates, lively } = update;
+          const { looksForUpdates, takesCandidates, lively, idleAmount } = update;
           saveSettings(settingsFile, {
             ...settings,
             looksForUpdates,
             takesCandidates,
             lively,
+            idleAmount,
             coach: after.coach,
           });
         } catch (error) {
@@ -641,6 +658,7 @@ if (!app.requestSingleInstanceLock()) {
         settings.looksForUpdates = update.looksForUpdates;
         settings.takesCandidates = update.takesCandidates;
         settings.lively = update.lively;
+        settings.idleAmount = update.idleAmount;
         settings.coach = after.coach;
         keys = after.keys;
 

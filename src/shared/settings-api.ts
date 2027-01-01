@@ -1,3 +1,4 @@
+import type { IdleAmount } from "./api";
 /** The most characters the avatar's name can have, so that it stays a name. */
 export const maxNameLength = 20;
 
@@ -30,6 +31,7 @@ export type ConnectionForm = {
   looksForUpdates: boolean;
   takesCandidates: boolean;
   /** Whether the avatar follows the cursor with its eyes and reacts to petting. */
+  idleAmount: IdleAmount;
   lively: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;
@@ -90,6 +92,7 @@ export type ConnectionUpdate = {
   looksForUpdates: boolean;
   takesCandidates: boolean;
   /** Whether the avatar follows the cursor with its eyes and reacts to petting. */
+  idleAmount: IdleAmount;
   lively: boolean;
   /** How long the avatar works along before it asks how it is going. */
   togetherMinutes: number;

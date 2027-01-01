@@ -30,6 +30,7 @@ const keep: ConnectionUpdate = {
   togetherMinutes: 25,
   looksForUpdates: true,
   takesCandidates: false,
+  idleAmount: "normal",
   lively: true,
   judges: true,
   sharesApp: false,

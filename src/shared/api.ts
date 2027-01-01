@@ -3,8 +3,17 @@ import type { Performance } from "./performance";
 /** A place in pixels, from the top left corner. */
 export type Point = { x: number; y: number };
 
-/** How much the avatar moves when nothing happens. */
-export const livelinesses = ["still", "quiet", "lively"] as const;
+/** How often the avatar moves by itself, as the user chose. */
+export const idleAmounts = ["off", "few", "normal", "many"] as const;
+export type IdleAmount = (typeof idleAmounts)[number];
+export const isIdleAmount = (value: unknown): value is IdleAmount =>
+  (idleAmounts as readonly unknown[]).includes(value);
+
+/**
+ * How much the avatar moves when nothing happens now: not at all, only in calm ways, or as often as
+ * the user chose.
+ */
+export const livelinesses = ["still", "quiet", "few", "normal", "many"] as const;
 export type Liveliness = (typeof livelinesses)[number];
 
 export type SeienApi = {
