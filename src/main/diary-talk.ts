@@ -1,13 +1,12 @@
 import type { BubbleAction, BubbleView } from "../shared/bubble-api";
 import type { ActivityLog, Episode } from "./activity-log";
-import { type CoachEvent, type Locale, pickTask, shortTitle, wordsFor } from "./coach";
+import { type CoachEvent, type Locale, pickTask, wordsFor } from "./coach";
 import {
   type Deeds,
   type Diary,
   type DiaryDraft,
   type DiaryItem,
   diaryDay,
-  type Fate,
   isEmpty,
   nextDayStart,
   sectionsOf,
@@ -19,8 +18,8 @@ import type { Notes } from "./memory";
 import { isOwnId, type TaskList, toTitle } from "./task-list";
 import type { CoachTask } from "./tasks";
 
-/** The questions of the evening, in this order. "fate" comes once for each unfinished thing. */
-type Part = "done" | "undone" | "fate" | "first" | "review";
+/** The questions of the evening, in this order. What becomes of the tasks is not among them. */
+type Part = "done" | "undone" | "review";
 
 type Evening = {
   day: string;
@@ -31,12 +30,10 @@ type Evening = {
   part: Part;
   /** What was asked last, for the model to understand the answer. */
   question: string;
-  /** Unfinished things the user was asked about, or left as they are. */
-  settled: Set<string>;
-  /** The unfinished thing in question. */
-  about?: string;
-  /** What the buttons offer to start with tomorrow. */
-  choices: DiaryItem[];
+  /** What the user asked to have on their list. */
+  list: DiaryItem[];
+  /** The user told something painful, so that no task has a place after it. */
+  hard: boolean;
   /** The user said or chose something, so that there is something to keep. */
   answered: boolean;
   /** An answer that has not found its place yet. */
@@ -72,8 +69,8 @@ export type DiaryHost = {
     episode: Episode,
     work: (stale: () => boolean) => Promise<Reaction | undefined>,
   ): Promise<void>;
-  /** Keeps the task out of the asks until then. */
-  putOff(id: string, until: Date, how: { first: boolean; small: boolean }): void;
+  /** Keeps the task out of the asks until then; with `first`, it comes first at that time. */
+  putOff(id: string, until: Date, first: boolean): void;
   /** Opens the file in the user's editor. */
   open(file: string): void;
   /** Remembers what the user said, if they want that. */
@@ -84,7 +81,7 @@ export type DiaryTalk = {
   /** Offers to write the diary. */
   offer(): void;
   start(): Promise<void>;
-  /** Whether the bubble belongs to the diary now. */
+  /** Whether the bubble belongs to the diary now, or to the question after it. */
   active(): boolean;
   /** Whether the user took up the offer. */
   started(): boolean;
@@ -99,17 +96,7 @@ export type DiaryTalk = {
   expire(now: Date): void;
 };
 
-/** How many unfinished things are asked about one by one; more would be a trial. */
-const mostFates = 3;
-const mostChoices = 3;
 const silenceMs = 30 * 60_000;
-
-const choiceActions = ["diary-first-1", "diary-first-2", "diary-first-3"] as const;
-const fateActions: Partial<Record<BubbleAction, Fate>> = {
-  "diary-tomorrow": "tomorrow",
-  "diary-smaller": "smaller",
-  "diary-drop": "drop",
-};
 
 /** How long after the day's start the other tasks for tomorrow may come up: at 9, as after "later". */
 const morningHours = 4;
@@ -121,6 +108,8 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
   let evening: Evening | undefined;
   /** The day of an offer the user has not answered. */
   let offered: string | undefined;
+  /** The question after the diary: whether to come back to these tasks tomorrow. */
+  let asking: { episode: Episode; tasks: CoachTask[]; at: number } | undefined;
   /** The file that the last line is about. */
   let written: string | undefined;
 
@@ -156,7 +145,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
     now.lastAt = Date.now();
     let question: string;
     let buttons: BubbleView["buttons"];
-    let placeholder: string | undefined = words.field;
+    let placeholder: string = words.field;
 
     if (part === "done") {
       question =
@@ -165,23 +154,6 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
     } else if (part === "undone") {
       question = words.askUndone;
       buttons = [button("diary-next", words.nothing)];
-    } else if (part === "fate") {
-      question = words.askFate(now.about!);
-      buttons = [
-        button("diary-tomorrow", words.fateButtons.tomorrow),
-        button("diary-smaller", words.fateButtons.smaller),
-        button("diary-drop", words.fateButtons.drop),
-        button("diary-next", words.leave),
-      ];
-      // Without a model, nobody could tell what a typed answer means here.
-      placeholder = host.model() ? words.field : undefined;
-    } else if (part === "first") {
-      now.choices = choicesOf(now);
-      question = words.askFirst;
-      buttons = [
-        ...now.choices.map(({ text }, index) => button(choiceActions[index]!, shortTitle(text))),
-        button("diary-next", words.undecided),
-      ];
     } else {
       const empty = isEmpty(draft);
       question = empty ? words.reviewEmpty : words.review;
@@ -197,79 +169,20 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
 
     now.question = question;
     const shown = part === "review" && !isEmpty(draft) ? `\n\n${read(now)}` : "";
-    host.ask(
-      episode,
-      `${lead === "" ? "" : `${lead}\n`}${question}${shown}`,
-      [...buttons, close],
-      placeholder === undefined
-        ? undefined
-        : { placeholder, ...(value === undefined ? {} : { value }) },
-    );
+    host.ask(episode, `${lead === "" ? "" : `${lead}\n`}${question}${shown}`, [...buttons, close], {
+      placeholder,
+      ...(value === undefined ? {} : { value }),
+    });
 
     // The other questions can hold what the user said, which is not for the decision model.
-    const plain = { done: words.askDone, undone: words.askUndone, fate: words.askUndone };
-
-    return reaction({ ...plain, first: words.askFirst, review: words.review }[part]);
+    return reaction({ done: words.askDone, undone: words.askUndone, review: words.review }[part]);
   }
 
-  /** The diary as the user reads it before it is kept, with what keeping it does to the tasks. */
-  function read({ draft }: Evening): string {
-    const effect = (task: string | undefined, fate: Fate | "done") =>
-      task === undefined || (fate !== "done" && fate !== "drop")
-        ? ""
-        : isOwnId(task)
-          ? fate === "done"
-            ? words.willFinish
-            : words.willRemove
-          : words.willStay;
-    const marked: DiaryDraft = {
-      ...draft,
-      done: draft.done.map((d) => ({ text: d.text + (d.task ? effect(d.task, "done") : "") })),
-      undone: draft.undone.map(({ text, fate }) => ({ text, ...(fate ? { fate } : {}) })),
-    };
-
-    return sectionsOf(marked, host.locale)
-      .map(({ title, lines }) => {
-        const all =
-          title === words.undoneTitle
-            ? lines.map((l, index) => {
-                const { task, fate } = draft.undone[index]!;
-                return l + (fate ? effect(task, fate) : "");
-              })
-            : lines;
-
-        return `${title}\n${all.map((l) => `・${l}`).join("\n")}`;
-      })
+  /** The diary as the user reads it before it is kept. */
+  const read = ({ draft }: Evening) =>
+    sectionsOf(draft, host.locale)
+      .map(({ title, lines }) => `${title}\n${lines.map((l) => `・${l}`).join("\n")}`)
       .join("\n");
-  }
-
-  /** Up to three things to start with tomorrow: what was moved there, then what seien would ask for. */
-  function choicesOf({ draft, open }: Evening): DiaryItem[] {
-    const moved = draft.undone.filter(({ fate }) => fate === "tomorrow" || fate === "smaller");
-    const gone = new Set([
-      ...draft.done.map(({ task }) => task),
-      ...draft.undone.filter(({ fate }) => fate === "drop").map(({ task }) => task),
-      ...moved.map(({ task }) => task),
-    ]);
-    let left = open.filter(({ id }) => !gone.has(id));
-    const choices: DiaryItem[] = moved.map(({ text, task }) => ({
-      text,
-      ...(task ? { task } : {}),
-    }));
-
-    while (choices.length < mostChoices) {
-      const next = pickTask(left, {}, new Date());
-
-      if (!next) {
-        break;
-      }
-
-      choices.push({ text: toLine(next.title), task: next.id });
-      left = left.filter((task) => task !== next);
-    }
-
-    return choices.slice(0, mostChoices);
-  }
 
   /** Stays with what the user just said. The next question waits until they want to go on. */
   function stayWith(now: Evening, line: string): Reaction {
@@ -282,34 +195,10 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
     return reaction(words.askDone);
   }
 
-  /** Goes on to the next question that is still open. */
-  function goOn(now: Evening, lead = ""): Reaction {
-    const { part, draft, settled } = now;
+  const goOn = (now: Evening, lead = ""): Reaction =>
+    askFor(now, now.part === "done" ? "undone" : "review", lead);
 
-    if (part === "done") {
-      return askFor(now, "undone", lead);
-    }
-
-    if (part === "undone" || part === "fate") {
-      const next =
-        settled.size < mostFates
-          ? draft.undone.find(({ text, fate }) => fate === undefined && !settled.has(text))
-          : undefined;
-
-      if (next) {
-        settled.add(next.text);
-        now.about = next.text;
-
-        return askFor(now, "fate", lead);
-      }
-
-      return askFor(now, draft.first ? "review" : "first", lead);
-    }
-
-    return askFor(now, "review", lead);
-  }
-
-  /** The open task with this title, or a word of it that fits no other. */
+  /** The open task with exactly this title. */
   function taskNamed(open: readonly CoachTask[], text: string): CoachTask | undefined {
     const plain = (value: string) => value.normalize("NFKC").replaceAll(/\s+/g, "").toLowerCase();
     const found = open.filter(({ title }) => plain(title) === plain(text));
@@ -333,8 +222,6 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
       draft.done.push(item);
     } else if (part === "undone") {
       draft.undone.push(item);
-    } else if (part === "first") {
-      draft.first = item;
     } else {
       draft.words.push({ text });
     }
@@ -344,9 +231,9 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
     change.done.length +
       change.undone.length +
       change.words.length +
-      change.decide.length +
+      change.list.length +
       change.remove.length ===
-      0 && change.first === undefined;
+    0;
 
   /** Writes the file. Throws when that fails, with nothing changed. */
   function write({ day, draft, episode }: Evening): string {
@@ -356,65 +243,75 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
     return file;
   }
 
-  /** Does to the tasks what the diary says about them. */
-  function settleTasks({ draft, episode }: Evening): void {
-    const now = new Date();
-    const dayStart = nextDayStart(now);
-    const morning = new Date(dayStart.getTime() + morningHours * 60 * 60_000);
+  /** Brings the list in line with what the user told, and says what it did. */
+  function settleTasks({ draft, list, open, episode }: Evening): string[] {
     const isOpen = (id: string) => host.tasks.open().some((task) => task.id === id);
+    const told = new Set(draft.done.map(({ task }) => task));
+    const finished = open.filter(({ id }) => told.has(id) && isOwnId(id) && isOpen(id));
+    const elsewhere = open.filter(({ id }) => told.has(id) && !isOwnId(id));
+    const titles = new Set(host.tasks.open().map(({ title }) => title));
+    const added = [...new Set(list.map(({ text }) => toTitle(text)))].filter((t) => !titles.has(t));
+    const changes = [
+      ...finished.map(({ id }) => ({ kind: "finish" as const, id })),
+      ...added.map((title) => ({
+        kind: "add" as const,
+        task: { title, dueDate: null, priority: "none" as const },
+      })),
+    ];
 
-    /** The task of an item, put on seien's own list when it has none. */
-    function idOf(item: DiaryItem): string {
-      if (item.task !== undefined) {
-        return item.task;
-      }
-
-      const task = { title: toTitle(item.text), dueDate: null, priority: "none" as const };
-      host.tasks.change([{ kind: "add", task }]);
-      const { id } = host.tasks.open().at(-1)!;
-      episode.record("tasks-changed", { by: "the diary", changes: [{ kind: "add", id, task }] });
-
-      return id;
+    if (changes.length > 0) {
+      host.tasks.change(changes);
+      episode.record("tasks-changed", { by: "the diary", changes });
     }
 
-    function change(kind: "finish" | "remove", id: string): void {
-      if (isOwnId(id) && isOpen(id)) {
-        host.tasks.change([{ kind, id }]);
-        episode.record("tasks-changed", { by: "the diary", changes: [{ kind, id }] });
-      }
-    }
-
-    for (const { task } of draft.done) {
-      if (task !== undefined) {
-        change("finish", task);
-      }
-    }
-
-    const ids = new Map<string, string>();
-
-    for (const item of draft.undone) {
-      if (item.fate === "drop") {
-        if (item.task !== undefined) {
-          change("remove", item.task);
-        }
-      } else if (item.fate !== undefined) {
-        const id = idOf(item);
-        ids.set(item.text, id);
-        host.putOff(id, morning, { first: false, small: item.fate === "smaller" });
-      }
-    }
-
-    if (draft.first) {
-      const { text, task } = draft.first;
-      const same = draft.undone.find((u) => u.text === text || (task && u.task === task));
-      const id = (same && ids.get(same.text)) ?? idOf(draft.first);
-      host.putOff(id, dayStart, { first: true, small: same?.fate === "smaller" });
-    }
+    return [
+      ...(finished.length > 0 ? [words.finished(finished.map(({ title }) => title))] : []),
+      ...(elsewhere.length > 0 ? [words.elsewhere(elsewhere.map(({ title }) => title))] : []),
+      ...(added.length > 0 ? [words.listed(added)] : []),
+    ];
   }
 
-  /** The user is content with the diary: keeps it, and sets the tasks up for tomorrow. */
+  /** The open tasks that the user said are not finished, the most pressing one first. */
+  function unfinished({ draft, open }: Evening): CoachTask[] {
+    const done = new Set(draft.done.map(({ task }) => task));
+    const told = new Set(draft.undone.map(({ task }) => task));
+    let left = open.filter(({ id }) => told.has(id) && !done.has(id));
+    const sorted: CoachTask[] = [];
+
+    for (let next = pickTask(left, {}, new Date()); next; next = pickTask(left, {}, new Date())) {
+      sorted.push(next);
+      left = left.filter((task) => task !== next);
+    }
+
+    return sorted;
+  }
+
+  /** The user said whether they want to hear of these tasks tomorrow. */
+  function planTomorrow(tasks: readonly CoachTask[], wanted: boolean): string {
+    const dayStart = nextDayStart(new Date());
+
+    if (!wanted) {
+      const dayAfter = nextDayStart(dayStart);
+
+      for (const { id } of tasks) {
+        host.putOff(id, dayAfter, false);
+      }
+
+      return words.willNotAsk;
+    }
+
+    const morning = new Date(dayStart.getTime() + morningHours * 60 * 60_000);
+    // Only one comes by itself. The others are free again after that, like any task.
+    tasks.forEach(({ id }, index) =>
+      host.putOff(id, index === 0 ? dayStart : morning, index === 0),
+    );
+
+    return words.willAsk(tasks[0]!.title);
+  }
+
+  /** The user is content with the diary: keeps it, and only then turns to the tasks. */
   function keep(now: Evening, edit: boolean): Reaction {
-    const { episode, draft } = now;
+    const { episode } = now;
 
     try {
       written = write(now);
@@ -427,29 +324,44 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
 
     evening = undefined;
     host.learn(now.said);
-    let line = draft.first ? words.kept(draft.first.text) : words.keptOnly;
+    const lines: string[] = [words.kept];
+    const left = now.hard ? [] : unfinished(now);
 
     try {
-      settleTasks(now);
+      lines.push(...settleTasks(now));
     } catch (error) {
-      console.warn("Failed to set up tomorrow's tasks", error);
-      episode.record("failed", { what: "set up tomorrow's tasks", error });
-      line = `${words.keptOnly}\n${common.listFailed}`;
+      console.warn("Failed to change the tasks", error);
+      episode.record("failed", { what: "change the tasks after the diary", error });
+      lines.push(common.listFailed);
     }
 
-    host.tell(episode, line, [...(edit ? [] : [button("diary-open", words.openFile)]), close]);
+    if (left.length > 0) {
+      asking = { episode, tasks: left, at: Date.now() };
+      lines.push(words.askTomorrow(left.map(({ title }) => title)));
+      host.ask(episode, lines.join("\n"), [
+        button("diary-tomorrow", words.tomorrow),
+        button("diary-not-tomorrow", words.notTomorrow),
+        close,
+      ]);
+    } else {
+      host.tell(episode, lines.join("\n"), [
+        ...(edit ? [] : [button("diary-open", words.openFile)]),
+        close,
+      ]);
+    }
 
     if (edit) {
       host.open(written);
     }
 
-    return reaction(words.keptOnly);
+    return reaction(words.kept);
   }
 
   function end(reason: string): void {
     const now = evening;
     evening = undefined;
     offered = undefined;
+    asking = undefined;
 
     if (!now) {
       return;
@@ -479,6 +391,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
 
   async function start(day: string): Promise<void> {
     offered = undefined;
+    asking = undefined;
     const episode = host.log.episode();
     episode.record("diary-started", { day });
 
@@ -497,9 +410,9 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
         open,
         part: "done",
         question: "",
-        settled: new Set(),
+        list: [],
+        hard: false,
         said: [],
-        choices: [],
         answered: false,
         lastAt: Date.now(),
       };
@@ -509,7 +422,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
   }
 
   return {
-    active: () => evening !== undefined || offered !== undefined,
+    active: () => evening !== undefined || offered !== undefined || asking !== undefined,
     started: () => evening !== undefined,
     end,
 
@@ -539,6 +452,9 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
       if (offered !== undefined && offered !== diaryDay(now)) {
         offered = undefined;
         host.hide();
+      } else if (asking && now.getTime() - asking.at >= silenceMs) {
+        asking = undefined;
+        host.hide();
       } else if (evening && now.getTime() - evening.lastAt >= silenceMs) {
         end("the user was silent for a while");
         host.hide();
@@ -557,6 +473,24 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
         return;
       }
 
+      if (asking && (action === "diary-tomorrow" || action === "diary-not-tomorrow")) {
+        const { episode, tasks } = asking;
+        asking = undefined;
+        episode.record("answered", { answer: action, tasks: tasks.map(({ id }) => id) });
+        let line: string;
+
+        try {
+          line = planTomorrow(tasks, action === "diary-tomorrow");
+        } catch (error) {
+          console.warn("Failed to plan tomorrow", error);
+          episode.record("failed", { what: "plan tomorrow", error });
+          line = common.listFailed;
+        }
+
+        host.tell(episode, line, [button("diary-open", words.openFile), close]);
+        return;
+      }
+
       if (action === "diary-open" && written !== undefined) {
         host.open(written);
         host.hide();
@@ -569,7 +503,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
         return;
       }
 
-      const { episode, part, draft } = now;
+      const { episode, part } = now;
       episode.record("answered", { answer: action, part });
 
       if (part === "review" && action === "diary-discard") {
@@ -591,22 +525,7 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
             : undefined;
         }
 
-        const fate = fateActions[action];
-        const choice = now.choices[(choiceActions as readonly string[]).indexOf(action)];
-
-        if (part === "fate" && fate) {
-          const about = draft.undone.find(({ text }) => text === now.about);
-
-          if (about) {
-            about.fate = fate;
-          }
-        } else if (part === "first" && choice) {
-          draft.first = choice;
-        } else if (action !== "diary-next") {
-          return undefined;
-        }
-
-        return goOn(now);
+        return action === "diary-next" ? goOn(now) : undefined;
       });
     },
 
@@ -672,10 +591,12 @@ export function createDiaryTalk(host: DiaryHost): DiaryTalk {
         // What the model made up is not in the diary, but what the user said has to be.
         if (change && !(change.invented && holdsNothing(change))) {
           now.draft = changeDiary(now.draft, change);
+          now.list.push(...change.list);
         } else {
           putDown(now, text);
         }
 
+        now.hard ||= change?.stay === true;
         now.lastAt = Date.now();
 
         return change?.stay ? stayWith(now, change.reply) : goOn(now, change?.reply);

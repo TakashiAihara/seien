@@ -324,11 +324,7 @@ export function createCoachController(options: {
 
     tell: (episode, text, buttons) => say(episode, text, buttons, 20_000),
 
-    putOff(id, until, { first, small }) {
-      const others = (options.settings.coach?.startSmall ?? []).filter((other) => other !== id);
-      (options.settings.coach ??= {}).startSmall = small ? [...others, id].slice(-20) : others;
-      snooze({ id }, until, first);
-    },
+    putOff: (id, until, first) => snooze({ id }, until, first),
   });
 
   const picks = createDayPicks({
@@ -823,27 +819,6 @@ export function createCoachController(options: {
 
       say(episode, words.nothing, closeOnly(), 10_000);
       return { event: "nothing", task: undefined, line: words.nothing };
-    }
-
-    const small = options.settings.coach?.startSmall ?? [];
-
-    // The evening before, the user wanted to begin this one with a tiny step.
-    if (small.includes(task.id)) {
-      const begin: Question = {
-        task,
-        line: askLine(task.title),
-        source: tasks,
-        episode,
-        steps: [],
-        at: Date.now(),
-        saw: false,
-      };
-      options.settings.coach!.startSmall = small.filter((id) => id !== task.id);
-      saveQuietly();
-      question = begin;
-      options.history.add("asked");
-
-      return shrink(begin, stale);
     }
 
     const fixedLine = askLine(task.title);

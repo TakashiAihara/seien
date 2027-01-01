@@ -673,7 +673,6 @@ if (!app.requestSingleInstanceLock()) {
           promises: _promises,
           plannedOn: _plannedOn,
           diaryOn: _diaryOn,
-          startSmall: _startSmall,
           quietUntil: _quietUntil,
           pausedUntil: _pausedUntil,
           asked: _asked,

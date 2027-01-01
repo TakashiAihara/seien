@@ -70,8 +70,6 @@ export type CoachSettings = {
   quietUntil?: string;
   /** The last day whose diary it offered to write. */
   diaryOn?: string;
-  /** Ids of tasks to begin with a tiny step the next time they come up. */
-  startSmall?: string[];
   /** Task id to the time (ISO 8601) before which the task is not asked again. */
   snoozes?: Record<string, string>;
   /** The tasks the user chose a time for, by task id, and that time. */
@@ -246,10 +244,6 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (nonEmptyString(source.diaryOn)) {
     coach.diaryOn = source.diaryOn;
-  }
-
-  if (Array.isArray(source.startSmall)) {
-    coach.startSmall = source.startSmall.filter(nonEmptyString);
   }
 
   for (const name of ["intervalMinutes", "togetherMinutes"] as const) {

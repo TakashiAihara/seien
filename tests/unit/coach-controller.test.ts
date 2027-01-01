@@ -1714,27 +1714,18 @@ describe("the diary", () => {
     return bodies;
   }
 
-  test("is written without a model, in the user's own words", async () => {
+  test("is written without a model, in the user's own words, and turns to the tasks after it", async () => {
     const it = atHome(["Tax return", "Dishes", "Call the bank"]);
     it.own.change([{ kind: "finish", id: it.idOf("Dishes") }]);
     await it.coach.startDiary();
     expect(it.view().text).toBe("Today you did this: Dishes. Anything else?");
     await it.type("A walk");
-    expect(it.view().text).toContain("Is anything not finished yet?");
+    expect(it.view().text).toContain("Is anything not finished yet, or on your mind?");
     await it.type("tax return");
-    expect(it.view().text).toBe('What shall we do about "tax return"?');
-    expect(it.view().input).toBeUndefined();
-    await it.press("diary-smaller");
-    expect(it.view().text).toContain("What shall we start with tomorrow?");
-    expect(
-      it
-        .view()
-        .buttons.map(({ label }) => label)
-        .slice(0, 2),
-    ).toEqual(["tax return", "Call the bank"]);
-    await it.press("diary-first-1");
+    // Nothing is asked about the task while the diary is being written.
+    expect(it.view().text).toStartWith("This is what I'll keep.");
+    expect(it.buttons()).toEqual(["diary-keep", "diary-edit", "diary-discard", "close"]);
     await it.type("Tired but fine");
-    expect(it.view().text).toContain("・tax return → smaller, tomorrow");
     expect(existsSync(it.file())).toBe(false);
     await it.press("diary-keep");
     expect(it.text()).toBe(`# 2026-12-31
@@ -1744,51 +1735,70 @@ describe("the diary", () => {
 - Dishes
 - A walk
 
-## Not finished yet
+## Not finished, or on my mind
 
-- tax return → smaller, tomorrow
+- tax return
 
 ## A word about the day
 
 - Tired but fine
-
-## First thing tomorrow
-
-- tax return
 `);
+    expect(it.view().text).toBe(
+      'It\'s in your diary. Good work today!\nShall I ask you about "Tax return" again tomorrow?',
+    );
+    expect(it.buttons()).toEqual(["diary-tomorrow", "diary-not-tomorrow", "close"]);
+    expect(it.view().input).toBeUndefined();
+    await it.press("diary-tomorrow");
+    expect(it.view().text).toBe('All right. I\'ll start with "Tax return" in the morning.');
     const id = it.idOf("Tax return");
     expect(new Date(it.settings.coach!.promises![id]!)).toEqual(new Date(2027, 0, 1, 5));
-    expect(it.settings.coach!.startSmall).toEqual([id]);
     await it.press("diary-open");
     expect(it.opened).toEqual([it.file()]);
 
-    // The next morning it comes up first, as a tiny step.
+    // The next morning it comes up first.
     jest.setSystemTime(new Date(2027, 0, 1, 8));
     await it.coach.askNow("promised");
-    expect(it.view().text).toBe(
-      'Then just put one thing you need for "Tax return" in front of you. That\'s all.',
+    expect(it.view().text).toContain("Tax return");
+    it.coach.stop();
+  });
+
+  test("leaves the tasks alone for tomorrow when the user wants that", async () => {
+    const it = atHome(["Tax return"]);
+    await it.coach.startDiary();
+    await it.press("diary-next");
+    await it.type("Tax return");
+    await it.press("diary-keep");
+    await it.press("diary-not-tomorrow");
+    expect(it.view().text).toContain("I won't bring it up tomorrow.");
+    expect(it.own.open()).toHaveLength(1);
+    expect(it.settings.coach!.promises).toEqual({});
+    expect(new Date(it.settings.coach!.snoozes![it.idOf("Tax return")]!)).toEqual(
+      new Date(2027, 0, 2, 5),
     );
-    expect(it.settings.coach!.startSmall).toEqual([]);
     it.coach.stop();
   });
 
   test("talks with the model, which sorts what the user said", async () => {
-    const it = atHome(["Tax return", "Old idea"], { llm: "k" });
-    const tax = it.idOf("Tax return");
-    const old = it.idOf("Old idea");
+    const it = atHome(["Tax return", "Book a dentist", "Dishes"], { llm: "k" });
+    const [tax, dentist, dishes] = ["Tax return", "Book a dentist", "Dishes"].map(it.idOf);
     const bodies = modelSays(
       {
         reply: "A walk, how nice.",
         done: [
           { text: "Went for a walk", quote: "a walk" },
           { text: "Slept well", quote: "slept well" },
+          { text: "Did the dishes", quote: "the dishes", task: dishes },
         ],
-        undone: [{ text: "Old idea", quote: "forget the old idea", task: old, fate: "drop" }],
       },
       {
         reply: "All right.",
-        undone: [{ text: "Tax return", quote: "taxes", task: tax, fate: "tomorrow" }],
-        first: { text: "Tax return", quote: "taxes", task: tax },
+        undone: [
+          { text: "Dentist", quote: "the dentist", task: dentist },
+          { text: "Taxes", quote: "taxes", task: tax },
+        ],
+        // A wish fits no task, whatever the model says.
+        words: [{ text: "Wants to get up earlier", quote: "get up earlier", task: tax }],
+        list: [{ text: "Buy milk", quote: "put milk on my list" }],
       },
       {
         reply: "Changed.",
@@ -1797,33 +1807,89 @@ describe("the diary", () => {
       },
     );
     await it.coach.startDiary();
-    await it.type("a walk, and forget the old idea");
+    await it.type("a walk, and the dishes");
     expect(it.view().text).toStartWith("A walk, how nice.\nIs anything");
-    await it.type("taxes, tomorrow first");
-    // Everything is settled, so the diary is there to look over.
-    expect(it.view().text).toContain("・Old idea → let go (removed from your list)");
+    await it.type("taxes and the dentist. I'd like to get up earlier. put milk on my list");
+    expect(it.view().text).toContain("・Wants to get up earlier");
+    expect(it.view().text).not.toContain("list");
     await it.type("it was a run");
+    expect(it.own.open()).toHaveLength(3);
     await it.press("diary-keep");
     expect(it.text()).toContain("- Went for a run\n");
     expect(it.text()).not.toContain("walk");
     expect(it.text()).not.toContain("Slept");
-    expect(it.own.open().map(({ title }) => title)).toEqual(["Tax return"]);
-    expect(Object.keys(it.settings.coach!.promises!)).toEqual([tax]);
+    expect(it.own.open().map(({ title }) => title)).toEqual([
+      "Tax return",
+      "Book a dentist",
+      "Buy milk",
+    ]);
+    // One question for all of them.
+    expect(it.view().text).toBe(
+      [
+        "It's in your diary. Good work today!",
+        'I marked "Dishes" as done on your list, too.',
+        'I put "Buy milk" on your list.',
+        'Shall I ask you about "Tax return" and "Book a dentist" again tomorrow?',
+      ].join("\n"),
+    );
+    await it.press("diary-tomorrow");
+    expect(Object.keys(it.settings.coach!.promises!)).toEqual([tax!]);
+    expect(new Date(it.settings.coach!.snoozes![dentist!]!)).toEqual(new Date(2027, 0, 1, 9));
     expect(JSON.parse(bodies[1]!.messages[0]!.content)).toMatchObject({
-      theUserAnswered: "taxes, tomorrow first",
-      diary: { done: [{ id: "d1", text: "Went for a walk" }] },
+      theUserAnswered: "taxes and the dentist. I'd like to get up earlier. put milk on my list",
+      diary: { done: [{ id: "d1", text: "Went for a walk" }, { id: "d2" }] },
     });
     // The memory grows from what was said once the diary is kept.
     expect(it.material.talks).toHaveLength(3);
-    expect(it.material.talks[1]).toMatchObject({
+    expect(it.material.talks[0]).toMatchObject({
       diary: "2026-12-31",
-      user: "taxes, tomorrow first",
-      avatar: "All right.",
+      user: "a walk, and the dishes",
+      avatar: "A walk, how nice.",
     });
-    expect(it.talks.search({ words: ["taxes"] })[0]).toMatchObject({
-      user: "a walk, and forget the old idea",
+    expect(it.talks.search({ words: ["dishes"] })[0]).toMatchObject({
+      user: "a walk, and the dishes",
       forDiaryAsked: "What did you get done today? Small things count.",
     });
+    it.coach.stop();
+  });
+
+  test("says that a task of another tool is still open there", async () => {
+    const it = setup(() => {}, { kaneo: "k", llm: "k" });
+    modelSays({ reply: "Nice.", done: [{ text: "Did it", quote: "t1", task: "t1" }] });
+    await it.coach.startDiary();
+    await it.coach.talk(it.views.at(-1)!.id, "the t1 task");
+    await it.coach.answer(it.views.at(-1)!.id, "diary-next");
+    await it.coach.answer(it.views.at(-1)!.id, "diary-keep");
+    expect(it.views.at(-1)!.text).toContain("still open where it came from");
+    it.coach.stop();
+  });
+
+  test("asks about no task after something painful, and lets the question go", async () => {
+    const it = atHome(["Tax return"], { llm: "k" });
+    const undone = [{ text: "Tax return", quote: "tax return", task: it.idOf("Tax return") }];
+    modelSays(
+      { reply: "I'm with you.", stay: true, undone },
+      { reply: "All right.", undone },
+      { reply: "All right." },
+    );
+    await it.coach.startDiary();
+    await it.type("I cried over the tax return");
+    await it.press("diary-next");
+    await it.press("diary-next");
+    await it.press("diary-keep");
+    expect(it.buttons()).toEqual(["diary-open", "close"]);
+
+    it.settings.coach = { picks: false, plannedOn: "2026-12-31", intervalMinutes: 600 };
+    it.coach.start();
+    await it.coach.startDiary();
+    await it.type("not the tax return");
+    await it.press("diary-next");
+    await it.press("diary-keep");
+    expect(it.buttons()).toContain("diary-tomorrow");
+    await pass(32);
+    expect(it.buttons()).not.toContain("diary-tomorrow");
+    await it.press("diary-not-tomorrow");
+    expect(it.settings.coach!.snoozes ?? {}).toEqual({});
     it.coach.stop();
   });
 
@@ -1833,8 +1899,6 @@ describe("the diary", () => {
     await it.coach.startDiary();
     await it.type("cleaned my desk");
     await it.type("the garden");
-    await it.press("diary-next");
-    await it.press("diary-next");
     await it.press("diary-keep");
     expect(it.text()).toContain("- cleaned my desk\n");
     expect(it.text()).toContain("- the garden\n");
@@ -1847,7 +1911,6 @@ describe("the diary", () => {
     await it.coach.startDiary();
     await it.type("A walk");
     await it.type("Tax return");
-    await it.press("diary-drop");
     await it.press("close");
     expect(it.isVisible()).toBe(false);
     expect(it.text()).toContain("- A walk\n");
@@ -1864,7 +1927,6 @@ describe("the diary", () => {
     await it.coach.startDiary();
     await it.press("diary-next");
     await it.press("diary-next");
-    await it.press("diary-next");
     await it.press("diary-discard");
     expect(existsSync(it.file())).toBe(false);
     it.coach.stop();
@@ -1875,7 +1937,6 @@ describe("the diary", () => {
     writeFileSync(it.file(), "---\ntags: [daily]\n---\nMy note\n");
     await it.coach.startDiary();
     await it.type("A walk");
-    await it.press("diary-next");
     await it.press("diary-next");
     await it.press("diary-edit");
     expect(it.text()).toBe(
@@ -1889,7 +1950,6 @@ describe("the diary", () => {
     const it = atHome([]);
     await it.coach.startDiary();
     await it.type("A walk");
-    await it.press("diary-next");
     await it.press("diary-next");
     // A folder in the place of the file.
     mkdirSync(it.file());
@@ -1971,7 +2031,6 @@ describe("the diary", () => {
     await it.coach.startDiary();
     await it.type("A walk");
     await it.press("diary-next");
-    await it.press("diary-next");
     await it.press("diary-discard");
     it.settings.coach!.learnsFromDiary = false;
     await it.coach.startDiary();
@@ -1995,7 +2054,7 @@ describe("the diary", () => {
     expect(it.view().text).toBe("That sounds really hard. Do you want to tell me more?");
     expect(it.view().input).toBeDefined();
     await it.press("diary-next");
-    expect(it.view().text).toContain("Is anything not finished yet?");
+    expect(it.view().text).toContain("Is anything not finished yet, or on your mind?");
     it.coach.stop();
   });
 

@@ -9,21 +9,13 @@ import { readJsonFile, writeJsonFile, writeWholeFile } from "./json-file";
 const dayStartsAt = 5;
 export const defaultDiaryAt = "21:00";
 
-/** What to do about something that is not finished. */
-export const fates = ["tomorrow", "smaller", "drop"] as const;
-export type Fate = (typeof fates)[number];
-export const isFate = (value: unknown): value is Fate =>
-  (fates as readonly unknown[]).includes(value);
-
 /** Something in the diary, with the open task it is about, if there is one. */
 export type DiaryItem = { text: string; task?: string };
 export type DiaryDraft = {
   done: DiaryItem[];
-  undone: (DiaryItem & { fate?: Fate })[];
+  undone: DiaryItem[];
   /** What the user wants to say about the day. */
   words: DiaryItem[];
-  /** What to start with tomorrow. */
-  first?: DiaryItem;
 };
 
 export const isClock = (value: unknown): value is string =>
@@ -59,8 +51,8 @@ export function isPast(clock: string, now: Date): boolean {
   return sinceDayStart(now.getHours(), now.getMinutes()) >= sinceDayStart(hours, minutes);
 }
 
-export const isEmpty = ({ done, undone, words, first }: DiaryDraft): boolean =>
-  done.length + undone.length + words.length === 0 && first === undefined;
+export const isEmpty = ({ done, undone, words }: DiaryDraft): boolean =>
+  done.length + undone.length + words.length === 0;
 
 /** The parts of the diary that hold something, with their titles. */
 export function sectionsOf(
@@ -71,14 +63,8 @@ export function sectionsOf(
 
   return [
     { title: words.doneTitle, lines: draft.done.map(({ text }) => text) },
-    {
-      title: words.undoneTitle,
-      lines: draft.undone.map(({ text, fate }) =>
-        fate === undefined ? text : `${text} → ${words.fates[fate]}`,
-      ),
-    },
+    { title: words.undoneTitle, lines: draft.undone.map(({ text }) => text) },
     { title: words.wordsTitle, lines: draft.words.map(({ text }) => text) },
-    { title: words.firstTitle, lines: draft.first ? [draft.first.text] : [] },
   ].filter(({ lines }) => lines.length > 0);
 }
 
