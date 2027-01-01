@@ -518,15 +518,21 @@ if (!app.requestSingleInstanceLock()) {
     const eyes = createGaze({
       // While they work together, eyes that follow would feel like being watched.
       allowed: () => !coach?.isTogether(),
+      allowedFar: () => !covered() && !presence().away,
+      now: () => performance.now() / 1000,
+      random: Math.random,
       cursor: () => screen.getCursorScreenPoint(),
       window: () => win.getBounds(),
       send: (point) => win.webContents.send("seien:gaze", point),
     });
+    function covered(): boolean {
+      return inFront?.fullScreen === true || inCall(settings.coach, inFront?.calls);
+    }
+
     function livelinessNow(): Liveliness {
       const amount = settings.idleAmount ?? "normal";
-      const hidden = inFront?.fullScreen || inCall(settings.coach, inFront?.calls);
 
-      if (amount === "off" || hidden || presence().away) {
+      if (amount === "off" || covered() || presence().away) {
         return "still";
       }
 

@@ -11,7 +11,7 @@ knows which settings are on.
 
 - Start seien, then choose `Choose avatar (.vrm)…` from the tray menu.
 - Drag the avatar to move it; the window is click-through outside the avatar.
-- It glances at a cursor that moves near it, and likes it when you pet its head: move the cursor back and
+- It glances at a cursor that moves near it, and every few minutes also at one far across the screen. It likes it when you pet its head: move the cursor back and
   forth over it without a button. The settings switch both off.
 - It does not always stand the same way: after each thing it says it takes a stance that fits.
 - It also moves when nothing happens: it shifts, looks around or tilts its head about twice a minute, and

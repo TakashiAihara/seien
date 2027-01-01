@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { createGaze, nearby } from "../../src/main/gaze";
+import { createGaze, farBreak, farSeconds, nearby } from "../../src/main/gaze";
 import {
   createAttention,
   createPetting,
@@ -28,6 +28,9 @@ describe("the cursor", () => {
     let allowed = true;
     const gaze = createGaze({
       allowed: () => allowed,
+      allowedFar: () => false,
+      now: () => 0,
+      random: () => 0,
       cursor: () => cursor,
       window: () => window,
       send: (point) => sent.push(point),
@@ -45,6 +48,81 @@ describe("the cursor", () => {
     gaze.look();
     gaze.look();
     expect(sent).toEqual([{ x: 50, y: 20 }, { x: 51, y: 20 }, null, { x: 51, y: 20 }, null]);
+  });
+});
+
+describe("a cursor far away", () => {
+  const far = { x: 9000, y: 0 };
+
+  function watching() {
+    const sent: (object | null)[] = [];
+    const it = {
+      sent,
+      now: 0,
+      cursor: { ...far },
+      allowedFar: true,
+      run: (() => {}) as (seconds: number) => void,
+    };
+    const gaze = createGaze({
+      allowed: () => true,
+      allowedFar: () => it.allowedFar,
+      now: () => it.now,
+      random: () => 0,
+      cursor: () => it.cursor,
+      window: () => window,
+      send: (point) => sent.push(point),
+    });
+    /** Ten looks a second, with the cursor moving all the time. */
+    it.run = (seconds) => {
+      for (let step = 0; step < seconds * 10; step += 1) {
+        it.now += 0.1;
+        it.cursor = { x: it.cursor.x + 1, y: it.cursor.y };
+        gaze.look();
+      }
+    };
+
+    return Object.assign(it, { look: gaze.look });
+  }
+
+  test("gets a look of a few seconds now and then", () => {
+    const it = watching();
+    it.run(farBreak.from - 1);
+    expect(it.sent).toEqual([]);
+    it.run(2);
+    expect(it.sent[0]).toMatchObject({ y: -100 });
+    it.run(farSeconds);
+    expect(it.sent.at(-1)).toBeNull();
+    expect(it.sent.length).toBeLessThanOrEqual(farSeconds * 10 + 2);
+    it.sent.length = 0;
+    it.run(farBreak.from - 5);
+    expect(it.sent).toEqual([]);
+    it.run(8);
+    expect(it.sent.length).toBeGreaterThan(0);
+  });
+
+  test("waits until it moves", () => {
+    const it = watching();
+    it.look();
+    it.now = farBreak.to;
+    it.look();
+    it.look();
+    expect(it.sent).toEqual([]);
+    it.cursor = { x: 8000, y: 0 };
+    it.look();
+    expect(it.sent).toHaveLength(1);
+  });
+
+  test("gets none while the avatar should not bother, which also ends a look", () => {
+    const it = watching();
+    it.allowedFar = false;
+    it.run(farBreak.to);
+    expect(it.sent).toEqual([]);
+    it.allowedFar = true;
+    it.run(1);
+    expect(it.sent.at(-1)).not.toBeNull();
+    it.allowedFar = false;
+    it.run(0.1);
+    expect(it.sent.at(-1)).toBeNull();
   });
 });
 
