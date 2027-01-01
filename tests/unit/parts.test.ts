@@ -21,7 +21,10 @@ const upper = 0.23;
 const lower = 0.21;
 const toFingers = 0.15;
 
-/** Where the elbow and the fingertips are as the avatar feels it, from the middle of its shoulders. */
+/**
+ * Where the fingertips and the parts of the lower arm are as the avatar feels it, from the middle of
+ * its shoulders.
+ */
 function reach(motion: Motion, t: number, version: string, side: "left" | "right") {
   const facing = facingOf(version);
   const { turns } = armTurns(motion, t, facing);

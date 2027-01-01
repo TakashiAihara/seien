@@ -562,10 +562,12 @@ test("notices the cursor near it and enjoys petting, unless it is told not to", 
   const { app, page } = await shownAvatar(userData);
 
   try {
-    await app.evaluate(({ BrowserWindow }) => {
+    await app.evaluate(({ BrowserWindow, powerMonitor }) => {
       const contents = BrowserWindow.getAllWindows()[0]!.webContents;
       const send = contents.send.bind(contents);
       const sent: unknown[][] = [];
+      // Nobody presses a key on the computer that tests, and the avatar stays still for nobody.
+      powerMonitor.getSystemIdleTime = () => 0;
       (globalThis as unknown as { sent: unknown[][] }).sent = sent;
       contents.send = (channel: string, ...args: unknown[]) => {
         sent.push([channel, ...args]);
