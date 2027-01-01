@@ -40,6 +40,9 @@ describe("assemble", () => {
         "diary",
       ),
     ).toMatchObject({ motion: plain });
+    expect(pick({ emotion: "happy", arms: "down", body: "march" }, "diary")).toMatchObject({
+      motion: plain,
+    });
   });
 
   test("lets the body and the head give way to the arms and a bow", () => {

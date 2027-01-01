@@ -24,7 +24,7 @@ export const parts = {
     "open",
   ],
   head: ["still", "nod", "tilt", "up", "down"],
-  body: ["still", "lean-in", "lean-back", "sway", "bounce", "bow"],
+  body: ["still", "lean-in", "lean-back", "sway", "bounce", "march", "bow"],
   size: ["normal", "small", "big"],
   speed: ["normal", "slow", "quick"],
 } as const;

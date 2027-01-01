@@ -37,7 +37,6 @@ export function headOffsets(gaze: Gaze, eyes: boolean, facing: Facing): PoseOffs
 
   return {
     turns: { head: [facing.forward * gaze.pitch * share, gaze.yaw * share, 0] },
-    lift: 0,
   };
 }
 

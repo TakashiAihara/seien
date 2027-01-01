@@ -49,6 +49,7 @@ import { blinkWeight } from "./motion";
 import { armTurns, faceStrength, fingerTurns, motionOffsets, motionSeconds } from "./parts";
 import { lowerArms } from "./pose";
 import { alongArc, createStance } from "./standing";
+import { gestureFooting, motionFooting } from "./steps";
 
 type AvatarRenderer = {
   parse(bytes: ArrayBuffer): Promise<VRM>;
@@ -67,8 +68,8 @@ type AvatarRenderer = {
 export const headroom = 0.25;
 /** How long a new pose takes to replace the one that it interrupts. */
 const leaveSeconds = 0.35;
-/** Room below the feet, as a share of the window's height. */
-const footRoom = 0.025;
+/** Room below the feet, as a share of the window's height. A foot that steps forward needs it. */
+const footRoom = 0.045;
 
 type Rest = {
   bones: Map<PoseBone, { node: THREE.Object3D; rest: THREE.Quaternion }>;
@@ -212,9 +213,9 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     };
   }
 
-  function placeLower(bones: Rest["bones"], { hips, legs }: LowerPose, lift: number): void {
+  function placeLower(bones: Rest["bones"], { hips, legs }: LowerPose): void {
     const node = bones.get("hips")?.node;
-    node?.position.copy(hips.position).setY(hips.position.y + lift);
+    node?.position.copy(hips.position);
     node?.quaternion.copy(hips.turn);
     bones.get("leftUpperLeg")?.node.quaternion.copy(legs.left.upper);
     bones.get("leftLowerLeg")?.node.quaternion.copy(legs.left.lower);
@@ -306,6 +307,7 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
       if (typeof what === "string") {
         const added = gestureOffsets(what, t, facing);
         offsets = addOffsets(offsets, added);
+        footing = addFooting(footing, gestureFooting(what, t));
 
         for (const bone of armBones) {
           const hanging = rest.bones.get(bone)?.rest;
@@ -317,6 +319,7 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
         }
       } else {
         offsets = addOffsets(offsets, motionOffsets(what, t, facing));
+        footing = addFooting(footing, motionFooting(what, t));
         fingers = fingerTurns(what, t, facing);
         const arms = armTurns(what, t, facing);
 
@@ -344,7 +347,7 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement): AvatarRenderer 
     }
 
     if (rest.lower) {
-      placeLower(rest.bones, poseLower(rest.lower, footing, facing), offsets.lift);
+      placeLower(rest.bones, poseLower(rest.lower, footing, facing));
     }
 
     growOutOfLeft(rest.bones, seconds);

@@ -78,7 +78,7 @@ test.each(names)("%s begins and ends where the avatar stands", (name) => {
   for (const version of ["0", "1"]) {
     for (const t of [-1, 0, fidgets[name].seconds, 99]) {
       const { offsets, footing, arms } = fidgetPose(name, t, 1, facingOf(version));
-      expect(offsets).toEqual({ turns: {}, lift: 0 });
+      expect(offsets).toEqual({ turns: {} });
       expect(footing).toEqual({});
       expect(arms.weight).toBe(0);
       expect(squint(name, t)).toBe(0);

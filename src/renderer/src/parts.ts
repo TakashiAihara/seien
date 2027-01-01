@@ -44,7 +44,7 @@ export const armPoses: Record<Exclude<Arms, "down">, ArmsPose> = {
 };
 
 /** How often the arms swing during a motion of usual speed. */
-const armBeats: Partial<Record<Arms, number>> = {
+export const armBeats: Partial<Record<Arms, number>> = {
   wave: 3,
   "wave-both": 3,
   fist: 2,
@@ -54,7 +54,7 @@ const armBeats: Partial<Record<Arms, number>> = {
   open: 1,
 };
 
-const sizes: Record<Motion["size"], number> = { small: 0.65, normal: 1, big: 1.3 };
+export const sizes: Record<Motion["size"], number> = { small: 0.65, normal: 1, big: 1.3 };
 const lengths: Record<Motion["speed"], number> = { slow: 1.35, normal: 1, quick: 0.75 };
 
 /** How long a motion lasts. */
@@ -67,7 +67,7 @@ export const faceStrength = ({ size }: Motion): number =>
 /** The arms, as turns that replace the resting pose by `weight`. */
 export type ArmTurns = { weight: number; turns: Partial<Record<PoseBone, Quaternion>> };
 
-const swing = (t: number, cycles: number, seconds: number) =>
+export const swing = (t: number, cycles: number, seconds: number) =>
   Math.sin((2 * Math.PI * cycles * t) / seconds);
 
 /** Turns both bones of an arm so that they point where the pose says. */
@@ -139,15 +139,14 @@ export function fingerTurns(
   ]);
 }
 
-/** What the head and the body add to the resting pose `t` seconds into a motion. */
+/** What the head and the upper body add to the resting pose `t` seconds into a motion. */
 export function motionOffsets(motion: Motion, t: number, facing: Facing): PoseOffsets {
   const seconds = motionSeconds(motion);
   const e = envelope(t, seconds) * sizes[motion.size];
   const turns: Partial<Record<PoseBone, Turn>> = {};
-  let lift = 0;
 
   if (e === 0) {
-    return { turns, lift };
+    return { turns };
   }
 
   const fwd = facing.forward;
@@ -188,16 +187,18 @@ export function motionOffsets(motion: Motion, t: number, facing: Facing): PoseOf
       turns.spine = [0, 0, side * 0.08 * swing(t, 1.5, seconds) * e];
       turns.chest = [0, 0, side * 0.03 * swing(t, 1.5, seconds) * e];
       break;
-    case "bounce":
-      lift = 0.035 * Math.abs(swing(t, 2, seconds)) * e;
+    case "march":
+      turns.spine = [fwd * 0.03 * e, 0, side * 0.04 * swing(t, 2.5, seconds) * e];
       break;
     case "bow":
       turns.spine = [fwd * 0.3 * e, 0, 0];
       turns.chest = [fwd * 0.12 * e, 0, 0];
       break;
+    // These are the work of the legs.
+    case "bounce":
     case "still":
       break;
   }
 
-  return { turns, lift };
+  return { turns };
 }

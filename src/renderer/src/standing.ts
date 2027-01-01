@@ -117,7 +117,6 @@ export function standingIn(stance: Stance, mirrored: boolean, facing: Facing): S
     // The face stays toward the viewer when the body turns.
     offsets: {
       turns: { spine: turnOf(look.spine), head: [head[0], head[1] - yaw, head[2]] },
-      lift: 0,
     },
     footing: mirrored ? mirrorFooting(footing) : footing,
   };
@@ -163,7 +162,7 @@ function blend(from: Standing, to: Standing, share: number): Standing {
   return {
     arms,
     by,
-    offsets: { turns, lift: 0 },
+    offsets: { turns },
     footing: stepFooting(from.footing, to.footing, share),
   };
 }

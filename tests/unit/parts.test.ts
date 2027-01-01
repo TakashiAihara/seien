@@ -104,7 +104,7 @@ test.each([...parts.speed])("a %s motion starts and ends at rest", (speed) => {
 
     for (const t of [-1, 0, motionSeconds(motion), 99]) {
       expect(armTurns(motion, t, facing)).toEqual({ weight: 0, turns: {} });
-      expect(motionOffsets(motion, t, facing)).toEqual({ turns: {}, lift: 0 });
+      expect(motionOffsets(motion, t, facing)).toEqual({ turns: {} });
       expect(fingerTurns(motion, t, facing).every(([, turn]) => turn.every((v) => v === 0))).toBe(
         true,
       );

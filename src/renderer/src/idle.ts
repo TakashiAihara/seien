@@ -57,7 +57,7 @@ export function fidgetPose(fidget: Fidget, t: number, side: 1 | -1, facing: Faci
   const e = ease(t, seconds);
   const turns: Partial<Record<PoseBone, Turn>> = {};
   const pose: FidgetPose = {
-    offsets: { turns, lift: 0 },
+    offsets: { turns },
     footing: {},
     arms: { weight: 0, turns: {} },
   };
