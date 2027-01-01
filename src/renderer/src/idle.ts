@@ -99,7 +99,7 @@ export const gape = (fidget: Fidget, t: number): number =>
 
 const stretched: ArmPose = { upper: [0.42, 1, 0.05], lower: [0.05, 1, -0.05] };
 /** A hand in front of the mouth. */
-const covering: ArmPose = { upper: [0.28, -0.85, 0.5], lower: [-0.42, 1, 0.42] };
+const covering: ArmPose = { upper: [0.28, -0.85, 0.5], lower: [-0.64, 1, 0.4] };
 const dancing = (beat: number): ArmPose => ({
   upper: [0.5, -0.85, 0.3],
   lower: [0.3 + 0.25 * beat, 0.45 + 0.35 * beat, 0.8],
