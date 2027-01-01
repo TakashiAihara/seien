@@ -67,7 +67,18 @@ async function pageAt(app: ElectronApplication, name: string): Promise<Page> {
     .poll(() => app.windows().some((w) => w.url().endsWith(`/${name}.html`)), { timeout: 15_000 })
     .toBe(true);
 
-  return app.windows().find((w) => w.url().endsWith(`/${name}.html`))!;
+  const page = app.windows().find((w) => w.url().endsWith(`/${name}.html`))!;
+
+  if (name === "bubble") {
+    // Its text is there before the window is. A press in between can miss, because the window then
+    // takes its size and springs up. Nobody presses what they cannot see yet.
+    await expect.poll(() => isBubbleVisible(app), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => document.getElementById("bubble")!.getAnimations().length))
+      .toBe(0);
+  }
+
+  return page;
 }
 
 async function openSettings(app: ElectronApplication): Promise<Page> {
@@ -144,7 +155,9 @@ test("asks for the most urgent task in Claude's words and records it as done", a
       "書類集め、いまなら 10 分で終わります。いきましょう！",
     );
     await expect.poll(() => isBubbleVisible(app)).toBe(true);
-    await expect.poll(performed).toEqual([{ emotion: "surprised", motion }]);
+    await expect
+      .poll(performed)
+      .toEqual([{ emotion: "surprised", motion, stance: "any", quiet: false }]);
 
     const messages = claude.requests.filter((r) => r.path.startsWith("/v1/messages"));
     expect(messages).toHaveLength(1);
@@ -168,6 +181,7 @@ test("asks for the most urgent task in Claude's words and records it as done", a
       "head",
       "size",
       "speed",
+      "stance",
     ]);
     expect(JSON.parse(decision.state).event).toBe("ask");
     // Claude saw the task's description, so what it wrote is not passed on.
@@ -184,7 +198,7 @@ test("asks for the most urgent task in Claude's words and records it as done", a
     const put = kaneo.requests.find((r) => r.method === "PUT")!;
     expect(put.body).toEqual({ status: "done" });
     await expect(bubble.locator("#text")).toHaveText(
-      "やりましたね！本当にすごいです。この調子でいきましょう！",
+      "やりましたね！「確定申告の書類を集める」、おつかれさまでした。すごいです！",
     );
     await expect(bubble.getByRole("button")).toHaveCount(0);
     await expect.poll(async () => (await performed()).length).toBe(2);
@@ -260,7 +274,9 @@ test("uses the fixed line and motion without keys for Claude and the decision mo
     await expect(bubble.locator("#text")).toHaveText(
       "「確定申告の書類を集める」、いまやってみませんか？あなたならできます！",
     );
-    await expect.poll(performed).toEqual([{ emotion: "happy", gesture: "wave" }]);
+    await expect
+      .poll(performed)
+      .toEqual([{ emotion: "happy", gesture: "wave", stance: "any", quiet: false }]);
     expect(claude.requests).toHaveLength(0);
   } finally {
     await quit(app);
@@ -299,6 +315,8 @@ test("puts a task off when the user answers later, and asks for the next one", a
       .toEqual({
         emotion: "relaxed",
         gesture: "nod",
+        stance: "any",
+        quiet: false,
       });
 
     const saved = JSON.parse(readFileSync(settingsFile, "utf8")) as {
@@ -412,7 +430,9 @@ test("says it could not read the tasks when kaneo fails", async ({}, testInfo) =
     await expect(bubble.locator("#text")).toHaveText(
       "タスクを読めませんでした。設定と接続を確かめてください。",
     );
-    await expect.poll(performed).toEqual([{ emotion: "sad", gesture: "none" }]);
+    await expect
+      .poll(performed)
+      .toEqual([{ emotion: "sad", gesture: "none", stance: "any", quiet: false }]);
     await bubble.getByRole("button", { name: "閉じる" }).click();
     await expect.poll(() => isBubbleVisible(app)).toBe(false);
   } finally {
@@ -452,7 +472,9 @@ test("talks with the user without kaneo, and keeps the talk in the log", async (
     await field.press("Enter");
     await expect(bubble.locator("#text")).toHaveText("おつかれさま！今日はどんな一日でしたか？");
     await expect(field).toHaveValue("");
-    await expect.poll(performed).toEqual([{ emotion: "happy", gesture: "nod" }]);
+    await expect
+      .poll(performed)
+      .toEqual([{ emotion: "happy", gesture: "nod", stance: "any", quiet: false }]);
     await expect(bubble.locator("#bubble")).toHaveAttribute("data-mood", "happy");
 
     // An empty message is not sent; the next one carries what was said before.
@@ -1199,25 +1221,27 @@ test("writes the day's diary with the user, in the folder they chose", async ({}
     const bubble = await pageAt(app, "bubble");
     const line = bubble.locator("#text");
     const press = (name: string) => bubble.getByRole("button", { name, exact: true }).click();
-    await expect(line).toHaveText("今日できたのは、皿洗いですね。ほかにもありますか？");
+    await expect(line).toHaveText("今日できたのは、皿洗いですね。いいですね！ほかにもありますか？");
+    await bubble.waitForTimeout(1_200);
+    await bubble.screenshot({ path: testInfo.outputPath("diary-done.png") });
     await bubble.getByPlaceholder("話す").fill("散歩もした");
     await press("送る");
     await expect(line).toContainText("散歩、気持ちよさそうですね。\nまだ終わっていない");
+    await bubble.waitForTimeout(1_800);
+    await bubble.screenshot({ path: testInfo.outputPath("diary-undone.png") });
     await bubble.getByPlaceholder("話す").fill("確定申告がまだ。眠かった。");
     await press("送る");
-    await expect(line).toContainText("「確定申告の準備」は、どうしましょう？");
-    await bubble.screenshot({ path: testInfo.outputPath("diary-fate.png") });
-    await press("明日に回す");
-    await expect(line).toContainText("明日は、どれから始めましょう？");
-    await bubble.screenshot({ path: testInfo.outputPath("diary-first.png") });
-    await press("確定申告の準備");
     await expect(line).toContainText("・散歩した");
     await expect(line).not.toContainText("早起き");
     // The letters come one after another.
     await bubble.waitForTimeout(1_800);
     await bubble.screenshot({ path: testInfo.outputPath("diary-review.png") });
     await press("残す");
-    await expect(line).toContainText("明日は「確定申告の準備」から声をかけますね。");
+    await expect(line).toContainText("「確定申告の準備」のことは、明日また声をかけましょうか？");
+    await bubble.waitForTimeout(1_800);
+    await bubble.screenshot({ path: testInfo.outputPath("diary-after.png") });
+    await press("お願い");
+    await expect(line).toContainText("明日の朝、「確定申告の準備」から声をかけますね。");
 
     const [name] = readdirSync(folder);
     expect(name).toMatch(/^\d{4}-\d\d-\d\d\.md$/);
@@ -1228,17 +1252,13 @@ test("writes the day's diary with the user, in the folder they chose", async ({}
 - 皿洗い
 - 散歩した
 
-## まだ終わっていないこと
+## まだのこと、気になること
 
-- 確定申告の準備 → 明日へ
+- 確定申告の準備
 
 ## ひとこと
 
 - 眠かった
-
-## 明日の最初の 1 つ
-
-- 確定申告の準備
 `);
     const saved = JSON.parse(readFileSync(join(userData, "settings.json"), "utf8"));
     expect(Object.keys(saved.coach.promises)).toEqual(["own-tax"]);

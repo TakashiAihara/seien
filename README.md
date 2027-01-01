@@ -11,8 +11,15 @@ knows which settings are on.
 
 - Start seien, then choose `Choose avatar (.vrm)…` from the tray menu.
 - Drag the avatar to move it; the window is click-through outside the avatar.
-- It glances at a cursor that moves near it, and likes it when you pet its head: move the cursor back and
-  forth over it without a button. The settings switch both off.
+- It glances at a cursor that moves near it, and every few minutes also at one far across the
+  screen. It likes it when you pet its head: move the cursor back and forth over it without a button. The
+  settings switch both off.
+- It does not always stand the same way: after each thing it says it takes a stance that fits.
+- It also moves when nothing happens: it shifts, looks around or tilts its head about twice a minute, and
+  every few minutes it stretches, yawns, lets a leg dangle or dances a little. In the morning it stretches
+  more, and late in the evening it yawns and nods off. It keeps calmer after a hard talk, after the diary and
+  while you work together, and still while something fills the screen, while you are in a call or away, and
+  while it rests. `Move by itself` in the settings makes this less, more, or none.
 - Resize the avatar from `Avatar size` in the menu, or by turning the wheel on it while you hold Ctrl.
 - Drag the speech bubble to where you want it next to the avatar; `Reset bubble position` in the menu
   puts it back above the head.
@@ -27,8 +34,8 @@ knows which settings are on.
   `tasks.json` in the app's data folder; finished tasks can be reopened for 30 days.
 - In the morning it asks once what the day is for, instead of its first ask: pick up to three tasks, type
   something new, or leave it to seien. It asks for those first, and when they are done, whether you want to go
-  on or call it a day. It skips the question when you chose tomorrow's first task in your diary the evening
-  before. `Pick tasks for today…` in the menu does it at any time, and the settings switch it off.
+  on or call it a day. It skips the question when you asked it in the evening to come back to a task.
+  `Pick tasks for today…` in the menu does it at any time, and the settings switch it off.
 - To also be asked for the tasks of a [kaneo](https://kaneo.app) project, enter its address, the
   project ID and an API key in `Settings…`.
 - seien asks you for one open task at a time in a speech bubble, most urgent first, and records your
@@ -119,12 +126,17 @@ knows which settings are on.
 
 - In the evening it writes your diary with you. Once a day from 21:00, while you are there and nothing fills
   the screen, it offers to look back at the day; `Diary…` in the menu starts at any time.
-  - It names what it saw you finish and asks what else you did, what is not finished yet, and what to start
-    with tomorrow. With a model it answers you and sorts what you say; without one, your words go in as they
-    are. You read the text, correct it, and only then keep it. When you stop midway or say nothing for 30
-    minutes, what you said so far is kept.
-  - Something unfinished can move to tomorrow, become a tiny step, or be let go. It never counts, blames, or
-    writes down what you did not say.
+  - It names what it saw you finish and asks what else you did, and what is not finished or on your mind.
+    With a model it answers you and sorts what you say; without one, your words go in as they are. You read
+    the text, correct it, and only then keep it. When you stop midway or say nothing for 30 minutes, what you
+    said so far is kept.
+  - While you write, it asks nothing about your tasks. A wish or a worry is only written down. It never counts,
+    blames, or writes down what you did not say.
+  - After you keep the diary, a task on your list that you called done is marked as done, and the avatar says
+    so. Tasks from other tools stay as they are. When you said that a task on the list is not finished, it asks
+    once: "Shall I ask you about it again tomorrow?" With yes, the next morning starts with that task. With no,
+    it does not come up the next day, and it stays on the list. With a model, you can also ask it to put
+    something on the list.
   - Each day is one Markdown file, in the `diary` folder of the app's data folder or a folder you choose, such
     as an Obsidian vault. A file that is there already is kept, and the diary goes below. Diaries are never
     deleted.
@@ -198,7 +210,7 @@ knows which settings are on.
   `Cheer me on about what I am doing now and then`.
 - Diary: `Offer to look back at the day with me`, `From` for the time, `Folder`, and
   `Remember what I say in it, to cheer me on later`.
-- Avatar: `Name`, and `Glance at the cursor, and react to petting`.
+- Avatar: `Name`, `Move by itself`, and `Glance at the cursor, and react to petting`.
 - New versions: `Look for a new version once a day`, and `Also offer release candidates`.
 - `Remove the saved key` next to a key deletes that key.
 

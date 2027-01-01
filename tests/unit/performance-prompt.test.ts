@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { performancePrompt, readPerformance } from "../../src/main/decider";
 import { serverAddress } from "../../src/main/llm";
 import { emotions, parts } from "../../src/shared/performance";
+import { stanceNames } from "../../src/shared/stance";
 
 test("performancePrompt names every choice", () => {
-  for (const choice of [...emotions, ...Object.values(parts).flat()]) {
+  for (const choice of [...emotions, ...Object.values(parts).flat(), ...stanceNames]) {
     expect(performancePrompt("ask")).toContain(`- ${choice}: `);
   }
 });

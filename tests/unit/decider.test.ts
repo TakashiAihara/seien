@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { decidePerformance, DeciderError, performanceQuestions } from "../../src/main/decider";
 import { emotions, partNames } from "../../src/shared/performance";
+import { stanceNames } from "../../src/shared/stance";
 
 type Call = { url: string; init: RequestInit | undefined };
 
@@ -39,6 +40,7 @@ describe("decidePerformance", () => {
             emotion: { choice: "happy" },
             arms: { choice: "fist", confidence: 0.8 },
             head: { choice: "nod" },
+            stance: { choice: "hips" },
           },
         },
         calls,
@@ -48,6 +50,7 @@ describe("decidePerformance", () => {
     expect(performance).toEqual({
       emotion: "happy",
       motion: { arms: "fist", head: "nod", body: "still", size: "normal", speed: "normal" },
+      stance: "hips",
     });
     expect(calls).toHaveLength(1);
     expect((calls[0]!.init!.headers as Record<string, string>).authorization).toBe("Bearer k");
@@ -72,10 +75,13 @@ describe("decidePerformance", () => {
           return [name, Object.keys(criteria)];
         }),
       );
-    expect(Object.keys(criteriaOf("ask"))).toEqual(["emotion", ...partNames]);
+    expect(Object.keys(criteriaOf("ask"))).toEqual(["emotion", ...partNames, "stance"]);
     expect(criteriaOf("ask").emotion).toEqual([...emotions]);
     expect(criteriaOf("ask").arms).toContain("raised");
     expect(criteriaOf("diary").arms).not.toContain("raised");
+    expect(criteriaOf("ask").stance).toEqual(stanceNames);
+    expect(criteriaOf("diary").stance).toContain("front");
+    expect(criteriaOf("diary").stance).not.toContain("hips");
   });
 
   test("sends no authorization header without a key", async () => {

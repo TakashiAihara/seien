@@ -9,8 +9,8 @@ type IgnoreCall = { ignore: boolean; forward: boolean };
 const onAvatar = { ignore: false, forward: false };
 const offAvatar = { ignore: true, forward: true };
 
-// Framed with room above the head for raised arms, the body covers x 53 to 227, y 155 to 702 and
-// the flag covers x 275 to 347, y 185 to 261. The points away from the avatar are where a hit
+// Framed with room above the head for raised arms and in front of the feet for a step, the body
+// covers about x 57 to 224, y 163 to 688 and the flag about x 270 to 339, y 196 to 262. The points away from the avatar are where a hit
 // test flipped vertically or horizontally would find the flag or the body. Neighbouring probes
 // expect different answers, because the check only sees the app's most recent decision.
 const probes = [
@@ -18,7 +18,7 @@ const probes = [
   [5, 5, offAvatar],
   [311, 224, onAvatar],
   [5, 5, offAvatar],
-  [311, 197, onAvatar],
+  [311, 212, onAvatar],
   [311, 633, offAvatar],
   [140, 428, onAvatar],
   [311, 428, offAvatar],
@@ -28,7 +28,7 @@ const probes = [
 function seed(userData: string, settings: object): string {
   const file = join(userData, "settings.json");
   mkdirSync(userData, { recursive: true });
-  writeFileSync(file, JSON.stringify({ lively: false, ...settings }));
+  writeFileSync(file, JSON.stringify({ lively: false, idleAmount: "off", ...settings }));
 
   return file;
 }
@@ -281,7 +281,7 @@ test("follows the cursor when dragged by the avatar and saves where it was dropp
     await page.mouse.up();
     await expect
       .poll(() => JSON.parse(readFileSync(settingsFile, "utf8")))
-      .toEqual({ window: { x: 147, y: 251 }, avatarPath, lively: false });
+      .toEqual({ window: { x: 147, y: 251 }, avatarPath, lively: false, idleAmount: "off" });
     await expect.poll(lastIgnoreCall, "the pointer was left off the avatar").toEqual(offAvatar);
 
     await putCursorAt(app, 1500, 1500);
@@ -380,6 +380,7 @@ test("exposes only its own functions to the page and ignores malformed requests"
       "onAvatarChanged",
       "onDoze",
       "onGaze",
+      "onLiveliness",
       "onPerform",
       "openMenu",
       "petted",
@@ -476,7 +477,7 @@ test("ends the drag and saves when the pointer capture is lost", async ({}, test
 
     await expect
       .poll(() => JSON.parse(readFileSync(settingsFile, "utf8")))
-      .toEqual({ window: { x: 167, y: 231 }, avatarPath, lively: false });
+      .toEqual({ window: { x: 167, y: 231 }, avatarPath, lively: false, idleAmount: "off" });
     await settled(page);
     expect(await windowPosition(app)).toEqual([167, 231]);
   } finally {
@@ -556,14 +557,17 @@ test("notices the cursor near it and enjoys petting, unless it is told not to", 
     window: { x: 137, y: 211 },
     avatarPath: writeAvatar(testInfo.outputPath("box.vrm")),
     lively: true,
+    idleAmount: "few",
   });
   const { app, page } = await shownAvatar(userData);
 
   try {
-    await app.evaluate(({ BrowserWindow }) => {
+    await app.evaluate(({ BrowserWindow, powerMonitor }) => {
       const contents = BrowserWindow.getAllWindows()[0]!.webContents;
       const send = contents.send.bind(contents);
       const sent: unknown[][] = [];
+      // Nobody presses a key on the computer that tests, and the avatar stays still for nobody.
+      powerMonitor.getSystemIdleTime = () => 0;
       (globalThis as unknown as { sent: unknown[][] }).sent = sent;
       contents.send = (channel: string, ...args: unknown[]) => {
         sent.push([channel, ...args]);
@@ -575,6 +579,9 @@ test("notices the cursor near it and enjoys petting, unless it is told not to", 
     await expect.poll(sent).toContainEqual(["seien:gaze", { x: 10, y: 10 }]);
     await putCursorAt(app, 5000, 5000);
     await expect.poll(sent).toContainEqual(["seien:gaze", null]);
+    // The page that loads again has to be told again how much to move by itself.
+    await page.reload();
+    await expect.poll(sent).toContainEqual(["seien:liveliness", "few"]);
 
     const performed = async () => (await sent()).filter(([channel]) => channel === "seien:perform");
     // The head is the upper part of the box.

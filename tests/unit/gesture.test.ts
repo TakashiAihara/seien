@@ -23,7 +23,6 @@ describe("gestureOffsets", () => {
 
       for (const t of [-1, 0, duration, duration + 1]) {
         const offsets = gestureOffsets(gesture, t, vrm1);
-        expect(offsets.lift).toBe(0);
 
         for (const turn of Object.values(offsets.turns)) {
           expect(turn.every((v) => v === 0)).toBe(true);

@@ -12,13 +12,19 @@ export const poseBones = [
   "leftLowerArm",
   "rightUpperArm",
   "rightLowerArm",
+  "leftUpperLeg",
+  "leftLowerLeg",
+  "leftFoot",
+  "rightUpperLeg",
+  "rightLowerLeg",
+  "rightFoot",
 ] as const;
 export type PoseBone = (typeof poseBones)[number];
 
 /** Turns in radians about the bone's x, y and z axes, added on top of the resting pose. */
 export type Turn = readonly [number, number, number];
 
-export type PoseOffsets = { turns: Partial<Record<PoseBone, Turn>>; lift: number };
+export type PoseOffsets = { turns: Partial<Record<PoseBone, Turn>> };
 
 /**
  * Signs that let one set of numbers drive both VRM versions. VRM 0.x avatars are turned to face the
@@ -45,7 +51,7 @@ export const gestureSeconds: Record<Gesture, number> = {
 export const emotionSeconds = 6;
 const fadeSeconds = 0.3;
 
-function smoothstep(x: number): number {
+export function smoothstep(x: number): number {
   const t = Math.min(Math.max(x, 0), 1);
   return t * t * (3 - 2 * t);
 }
@@ -65,7 +71,6 @@ export function dozeOffsets(depth: number, facing: Facing): PoseOffsets {
       neck: [facing.forward * 0.12 * d, 0, 0],
       spine: [facing.forward * 0.04 * d, 0, 0],
     },
-    lift: 0,
   };
 }
 
@@ -86,10 +91,9 @@ export function gestureOffsets(gesture: Gesture, t: number, facing: Facing): Pos
   const duration = gestureSeconds[gesture];
   const e = envelope(t, duration);
   const turns: Partial<Record<PoseBone, Turn>> = {};
-  let lift = 0;
 
   if (e === 0) {
-    return { turns, lift };
+    return { turns };
   }
 
   const fwd = facing.forward;
@@ -124,7 +128,6 @@ export function gestureOffsets(gesture: Gesture, t: number, facing: Facing): Pos
       turns.leftLowerArm = [0, 0, raiseL * 0.2 * e];
       turns.rightLowerArm = [0, 0, raiseR * 0.2 * e];
       turns.head = [-fwd * 0.12 * e, 0, 0];
-      lift = 0.04 * Math.abs(wave(t, 1.5, duration)) * e;
       break;
     }
     case "bow": {
@@ -137,7 +140,7 @@ export function gestureOffsets(gesture: Gesture, t: number, facing: Facing): Pos
       break;
   }
 
-  return { turns, lift };
+  return { turns };
 }
 
 /** Small motions while nothing else happens: breathing and a slow sway. */
@@ -148,7 +151,6 @@ export function idleOffsets(seconds: number, facing: Facing): PoseOffsets {
       spine: [0, 0, 0.015 * Math.sin((2 * Math.PI * seconds) / 6)],
       head: [0, 0.05 * Math.sin((2 * Math.PI * seconds) / 7), 0],
     },
-    lift: 0,
   };
 }
 
@@ -160,7 +162,7 @@ export function addOffsets(a: PoseOffsets, b: PoseOffsets): PoseOffsets {
     turns[bone] = [base[0] + turn[0], base[1] + turn[1], base[2] + turn[2]];
   }
 
-  return { turns, lift: a.lift + b.lift };
+  return { turns };
 }
 
 /** The weight of the current expression `t` seconds after it was set. */

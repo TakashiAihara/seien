@@ -40,6 +40,9 @@ describe("assemble", () => {
         "diary",
       ),
     ).toMatchObject({ motion: plain });
+    expect(pick({ emotion: "happy", arms: "down", body: "march" }, "diary")).toMatchObject({
+      motion: plain,
+    });
   });
 
   test("lets the body and the head give way to the arms and a bow", () => {
@@ -49,6 +52,16 @@ describe("assemble", () => {
     expect(pick({ emotion: "sad", arms: "together", body: "bow", head: "down" })).toMatchObject({
       motion: { ...plain, arms: "together", body: "bow" },
     });
+  });
+
+  test("takes the stance only when it goes with the face and the moment", () => {
+    const stanceOf = (emotion: string, stance: string, event: "ask" | "diary" = "ask") =>
+      pick({ emotion, arms: "down", stance }, event)?.stance;
+    expect(stanceOf("happy", "behind")).toBe("behind");
+    expect(stanceOf("sad", "hips")).toBeUndefined();
+    expect(stanceOf("happy", "hips", "diary")).toBeUndefined();
+    expect(stanceOf("relaxed", "front", "diary")).toBe("front");
+    expect(stanceOf("happy", "toString")).toBeUndefined();
   });
 
   test("stands still where an answer is missing, and gives up without a face or any part", () => {

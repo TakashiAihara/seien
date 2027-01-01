@@ -5,10 +5,10 @@ import type { Arms, Motion } from "../../shared/performance";
 import { envelope, type Facing, type PoseBone, type PoseOffsets, type Turn } from "./gesture";
 
 /** A direction as the avatar feels it: outward from its middle, up, and toward the viewer. */
-type Way = readonly [out: number, up: number, front: number];
+export type Way = readonly [out: number, up: number, front: number];
 
 /** Where an arm points: the upper arm from the shoulder, and the lower arm from the elbow. */
-type ArmPose = { upper: Way; lower: Way };
+export type ArmPose = { upper: Way; lower: Way };
 
 /** The arms at a moment. `beat` swings between -1 and 1, and what is absent hangs down. */
 type ArmsPose = (beat: number) => { left?: ArmPose; right?: ArmPose };
@@ -16,10 +16,10 @@ type ArmsPose = (beat: number) => { left?: ArmPose; right?: ArmPose };
 const both = (pose: ArmPose) => ({ left: pose, right: pose });
 
 /**
- * The poses of the arms. Hands that touch the body stop just in front of it, for a body of usual
- * proportions; tests hold them there.
+ * The poses of the arms. Hands and lower arms in front of the body keep clear of loose clothes, for
+ * a body of usual proportions; tests hold them there.
  */
-const armPoses: Record<Exclude<Arms, "down">, ArmsPose> = {
+export const armPoses: Record<Exclude<Arms, "down">, ArmsPose> = {
   wave: (beat) => ({
     right: { upper: [0.7, 0.3, 0.3], lower: [0.15 + 0.35 * beat, 1, 0.2] },
   }),
@@ -33,18 +33,18 @@ const armPoses: Record<Exclude<Arms, "down">, ArmsPose> = {
   raised: (beat) => both({ upper: [0.6, 1 + 0.1 * beat, 0.1], lower: [0.35, 1, 0.1 + 0.1 * beat] }),
   clap: (beat) =>
     both({ upper: [0.45, -0.8, 0.6], lower: [-0.6 + 0.4 * Math.max(0, beat), 0.35, 1] }),
-  hips: () => both({ upper: [0.8, -0.75, -0.15], lower: [-0.42, -0.75, 0.4] }),
-  heart: () => ({ right: { upper: [0.4, -0.9, 0.3], lower: [-0.85, 0.5, 0.6] } }),
+  hips: () => both({ upper: [0.8, -0.75, -0.05], lower: [-0.38, -0.75, 0.48] }),
+  heart: () => ({ right: { upper: [0.38, -0.88, 0.56], lower: [-0.85, 0.5, 0.42] } }),
   together: (beat) => both({ upper: [0.4, -0.9, 0.35], lower: [-0.62, 0.6 + 0.05 * beat, 0.8] }),
   chin: () => ({
-    left: { upper: [0.35, -0.95, 0.35], lower: [-1, 0.05, 0.6] },
-    right: { upper: [0.3, -0.95, 0.35], lower: [-0.4, 1, 0.55] },
+    left: { upper: [0.35, -0.86, 0.6], lower: [-1, 0.05, 0.42] },
+    right: { upper: [0.3, -0.92, 0.5], lower: [-0.4, 1, 0.45] },
   }),
   open: (beat) => both({ upper: [0.55, -0.8, 0.4], lower: [0.6, 0.25 + 0.1 * beat, 0.75] }),
 };
 
 /** How often the arms swing during a motion of usual speed. */
-const armBeats: Partial<Record<Arms, number>> = {
+export const armBeats: Partial<Record<Arms, number>> = {
   wave: 3,
   "wave-both": 3,
   fist: 2,
@@ -54,7 +54,7 @@ const armBeats: Partial<Record<Arms, number>> = {
   open: 1,
 };
 
-const sizes: Record<Motion["size"], number> = { small: 0.65, normal: 1, big: 1.3 };
+export const sizes: Record<Motion["size"], number> = { small: 0.65, normal: 1, big: 1.3 };
 const lengths: Record<Motion["speed"], number> = { slow: 1.35, normal: 1, quick: 0.75 };
 
 /** How long a motion lasts. */
@@ -67,11 +67,11 @@ export const faceStrength = ({ size }: Motion): number =>
 /** The arms, as turns that replace the resting pose by `weight`. */
 export type ArmTurns = { weight: number; turns: Partial<Record<PoseBone, Quaternion>> };
 
-const swing = (t: number, cycles: number, seconds: number) =>
+export const swing = (t: number, cycles: number, seconds: number) =>
   Math.sin((2 * Math.PI * cycles * t) / seconds);
 
 /** Turns both bones of an arm so that they point where the pose says. */
-function turnsOf(
+export function turnsOf(
   { upper, lower }: ArmPose,
   outward: 1 | -1,
   front: 1 | -1,
@@ -139,15 +139,14 @@ export function fingerTurns(
   ]);
 }
 
-/** What the head and the body add to the resting pose `t` seconds into a motion. */
+/** What the head and the upper body add to the resting pose `t` seconds into a motion. */
 export function motionOffsets(motion: Motion, t: number, facing: Facing): PoseOffsets {
   const seconds = motionSeconds(motion);
   const e = envelope(t, seconds) * sizes[motion.size];
   const turns: Partial<Record<PoseBone, Turn>> = {};
-  let lift = 0;
 
   if (e === 0) {
-    return { turns, lift };
+    return { turns };
   }
 
   const fwd = facing.forward;
@@ -188,16 +187,18 @@ export function motionOffsets(motion: Motion, t: number, facing: Facing): PoseOf
       turns.spine = [0, 0, side * 0.08 * swing(t, 1.5, seconds) * e];
       turns.chest = [0, 0, side * 0.03 * swing(t, 1.5, seconds) * e];
       break;
-    case "bounce":
-      lift = 0.035 * Math.abs(swing(t, 2, seconds)) * e;
+    case "march":
+      turns.spine = [fwd * 0.03 * e, 0, side * 0.04 * swing(t, 2.5, seconds) * e];
       break;
     case "bow":
       turns.spine = [fwd * 0.3 * e, 0, 0];
       turns.chest = [fwd * 0.12 * e, 0, 0];
       break;
+    // These are the work of the legs.
+    case "bounce":
     case "still":
       break;
   }
 
-  return { turns, lift };
+  return { turns };
 }

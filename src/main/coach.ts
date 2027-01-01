@@ -47,6 +47,22 @@ export function activeSnoozes(snoozes: Record<string, string>, now: Date): Recor
   );
 }
 
+/** Names up to two titles, and says so when there are more. */
+function quoted(
+  titles: readonly string[],
+  before: string,
+  after: string,
+  and: string,
+  more: string,
+): string {
+  const named = titles.slice(0, 2).map((title) => `${before}${shortTitle(title, 40)}${after}`);
+
+  return (
+    named.join(titles.length > 2 ? and.replace(" and ", ", ") : and) +
+    (titles.length > 2 ? more : "")
+  );
+}
+
 /** A title that fits on a button. */
 export function shortTitle(title: string, most = 14): string {
   const letters = [...title];
@@ -144,7 +160,11 @@ const words = {
       `そろそろ「${title}」、いってみましょうか。応援しています！`,
       `「${title}」、少しだけ手をつけてみませんか？となりで見守っています！`,
     ],
-    done: "やりましたね！本当にすごいです。この調子でいきましょう！",
+    dones: (title: string) => [
+      `やりましたね！「${title}」、おつかれさまでした。すごいです！`,
+      `「${title}」、終わりましたね！ちゃんとやりきって、えらいです。`,
+      `おお、「${title}」が片付きましたね！取りかかった自分を、ほめてあげてください。`,
+    ],
     later: (hours: number) =>
       `わかりました。いつ声をかけましょう？選ばなければ ${hours} 時間後にしますね。`,
     promised: (at: string) => `では、${at} にまた声をかけますね。`,
@@ -187,7 +207,8 @@ const words = {
       `「${title}」を開いて、眺めるだけにしましょう。何もしなくて大丈夫です。`,
       "まず深呼吸を 1 回だけ。それも立派な一歩です。",
     ],
-    stepDone: "いいですね、もう始まっていますよ！このまま続けられそうですか？",
+    stepDone:
+      "最初の一歩、できましたね！いちばん重いところを越えましたよ。このまま続けられそうですか？",
     closeButton: "閉じる",
     greeting: "はい、どうしました？",
     thinking: "…",
@@ -258,16 +279,11 @@ const words = {
       },
       askDone: "今日できたことを教えてください。小さなことで大丈夫です。",
       askMore: (done: readonly string[]) =>
-        `今日できたのは、${done.slice(0, 3).join("、")}${done.length > 3 ? " など" : ""}ですね。ほかにもありますか？`,
+        `今日できたのは、${done.slice(0, 3).join("、")}${done.length > 3 ? " など" : ""}ですね。いいですね！ほかにもありますか？`,
       noMore: "ほかには無い",
       nothing: "特に無い",
-      askUndone: "まだ終わっていないことはありますか？理由は、話したければで大丈夫です。",
-      askFate: (text: string) => `「${text}」は、どうしましょう？`,
-      fates: { tomorrow: "明日へ", smaller: "小さくして明日へ", drop: "やめる" },
-      fateButtons: { tomorrow: "明日に回す", smaller: "小さくする", drop: "やめる" },
-      leave: "このまま",
-      askFirst: "明日は、どれから始めましょう？朝いちばんに声をかけますね。",
-      undecided: "決めない",
+      askUndone:
+        "まだ終わっていないことや、気になっていることはありますか？話したいことだけで大丈夫です。",
       review: "こう残しますね。直したい所や、ひとことがあれば、書いてください。",
       reviewEmpty: "今日はゆっくりの日でしたね。それも大事です。ひとことだけ残しますか？",
       reviewField: "直す所や、ひとこと",
@@ -276,19 +292,25 @@ const words = {
       edit: "残して自分で直す",
       discard: "残さない",
       end: "おやすみ",
-      willFinish: "（一覧でも「やった」にします）",
-      willRemove: "（一覧から消します）",
-      willStay: "（もとの場所には残ります）",
       notKept: "日記のファイルに書けませんでした。設定のフォルダを確かめてください。",
-      kept: (first: string) =>
-        `日記に残しました。明日は「${first}」から声をかけますね。おつかれさまでした！`,
-      keptOnly: "日記に残しました。今日もおつかれさまでした！",
+      kept: "日記に残しました。今日もおつかれさまでした！",
+      finished: (titles: readonly string[]) =>
+        `${quoted(titles, "「", "」", "と", "など")}は、一覧でも「やった」にしました。`,
+      elsewhere: (titles: readonly string[]) =>
+        `${quoted(titles, "「", "」", "と", "など")}は、もとの場所ではまだ終わっていません。`,
+      listed: (titles: readonly string[]) =>
+        `${quoted(titles, "「", "」", "と", "など")}を、一覧に足しました。`,
+      askTomorrow: (titles: readonly string[]) =>
+        `${quoted(titles, "「", "」", "と", "など")}のことは、明日また声をかけましょうか？`,
+      tomorrow: "お願い",
+      notTomorrow: "いらない",
+      willAsk: (title: string) => `わかりました。明日の朝、「${title}」から声をかけますね。`,
+      willNotAsk: "わかりました。明日は言いませんね。ゆっくり休んでください。",
       goodNight: "わかりました。今日もおつかれさまでした！",
       openFile: "日記を開く",
       doneTitle: "できたこと",
-      undoneTitle: "まだ終わっていないこと",
+      undoneTitle: "まだのこと、気になること",
       wordsTitle: "ひとこと",
-      firstTitle: "明日の最初の 1 つ",
       addedTitle: (time: string) => `日記 ${time}`,
     },
     noteDone: "seien: 「やった」と返事がありました。",
@@ -300,7 +322,11 @@ const words = {
       `Shall we go for "${title}"? I'm rooting for you!`,
       `Want to make a little start on "${title}"? I'm right here with you!`,
     ],
-    done: "You did it! That's great. Keep it going!",
+    dones: (title: string) => [
+      `You did it! "${title}" is done. That's great!`,
+      `"${title}" is finished! You saw it through, well done.`,
+      `Look at that, "${title}" is off the list! Be proud that you got to it.`,
+    ],
     later: (hours: number) =>
       `Got it. When should I ask again? If you don't pick, I'll ask in ${hours === 1 ? "an hour" : `${hours} hours`}.`,
     promised: (at: string) => `OK, I'll ask again on ${at}.`,
@@ -342,7 +368,7 @@ const words = {
       `Just open "${title}" and look at it. You don't have to do anything.`,
       "Just take one deep breath. That's a real step too.",
     ],
-    stepDone: "Nice, you've already started! Think you can keep going?",
+    stepDone: "You took the first step, and that's the hardest one! Think you can keep going?",
     closeButton: "Close",
     greeting: "Hi! What's up?",
     thinking: "…",
@@ -411,16 +437,10 @@ const words = {
       },
       askDone: "What did you get done today? Small things count.",
       askMore: (done: readonly string[]) =>
-        `Today you did this: ${done.slice(0, 3).join(", ")}${done.length > 3 ? " and more" : ""}. Anything else?`,
+        `Today you did this: ${done.slice(0, 3).join(", ")}${done.length > 3 ? " and more" : ""}. Well done! Anything else?`,
       noMore: "That's all",
       nothing: "Nothing",
-      askUndone: "Is anything not finished yet? You only need to say why if you want to.",
-      askFate: (text: string) => `What shall we do about "${text}"?`,
-      fates: { tomorrow: "tomorrow", smaller: "smaller, tomorrow", drop: "let go" },
-      fateButtons: { tomorrow: "Tomorrow", smaller: "Make it smaller", drop: "Let it go" },
-      leave: "Leave it",
-      askFirst: "What shall we start with tomorrow? I'll ask you first thing in the morning.",
-      undecided: "Not sure yet",
+      askUndone: "Is anything not finished yet, or on your mind? Only if you feel like telling me.",
       review: "This is what I'll keep. Tell me what to change, or add a word about the day.",
       reviewEmpty:
         "It was a quiet day, and that's fine too. Would you like to keep a word about it?",
@@ -430,19 +450,25 @@ const words = {
       edit: "Keep and edit",
       discard: "Don't keep it",
       end: "Good night",
-      willFinish: " (also done on your list)",
-      willRemove: " (removed from your list)",
-      willStay: " (stays where it came from)",
       notKept: "I couldn't write the diary file. Check the folder in the settings.",
-      kept: (first: string) =>
-        `It's in your diary. Tomorrow I'll start with "${first}". Good work today!`,
-      keptOnly: "It's in your diary. Good work today!",
+      kept: "It's in your diary. Good work today!",
+      finished: (titles: readonly string[]) =>
+        `I marked ${quoted(titles, '"', '"', " and ", " and more")} as done on your list, too.`,
+      elsewhere: (titles: readonly string[]) =>
+        `${quoted(titles, '"', '"', " and ", " and more")} is still open where it came from.`,
+      listed: (titles: readonly string[]) =>
+        `I put ${quoted(titles, '"', '"', " and ", " and more")} on your list.`,
+      askTomorrow: (titles: readonly string[]) =>
+        `Shall I ask you about ${quoted(titles, '"', '"', " and ", " and more")} again tomorrow?`,
+      tomorrow: "Yes, please",
+      notTomorrow: "No, thanks",
+      willAsk: (title: string) => `All right. I'll start with "${title}" in the morning.`,
+      willNotAsk: "All right, I won't bring it up tomorrow. Rest well.",
       goodNight: "All right. Good work today!",
       openFile: "Open the diary",
       doneTitle: "Done",
-      undoneTitle: "Not finished yet",
+      undoneTitle: "Not finished, or on my mind",
       wordsTitle: "A word about the day",
-      firstTitle: "First thing tomorrow",
       addedTitle: (time: string) => `Diary ${time}`,
     },
     noteDone: 'seien: the user answered "done".',

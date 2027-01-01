@@ -4,6 +4,7 @@ import { Vector3 } from "three";
 import { facingOf } from "../../src/renderer/src/gesture";
 import { armTurns, fingerTurns, motionOffsets, motionSeconds } from "../../src/renderer/src/parts";
 import { type Arms, isPerformance, type Motion, parts } from "../../src/shared/performance";
+import { alongLowerArm, clothedDepth } from "./loose-clothes";
 
 const still: Motion = {
   arms: "down",
@@ -19,9 +20,11 @@ const shoulder = 0.1;
 const upper = 0.23;
 const lower = 0.21;
 const toFingers = 0.15;
-const chest = { halfWidth: 0.13, depth: 0.07 };
 
-/** Where the elbow and the fingertips are as the avatar feels it, from the middle of its shoulders. */
+/**
+ * Where the fingertips and the parts of the lower arm are as the avatar feels it, from the middle of
+ * its shoulders.
+ */
 function reach(motion: Motion, t: number, version: string, side: "left" | "right") {
   const facing = facingOf(version);
   const { turns } = armTurns(motion, t, facing);
@@ -45,7 +48,10 @@ function reach(motion: Motion, t: number, version: string, side: "left" | "right
     front: z * facing.forward,
   });
 
-  return { elbow: felt(elbow), wrist: felt(along(lower)), tips: felt(along(lower + toFingers)) };
+  return {
+    tips: felt(along(lower + toFingers)),
+    lowerArm: alongLowerArm.map((share) => felt(along(share * (lower + toFingers)))),
+  };
 }
 
 const moments = (motion: Motion) =>
@@ -63,9 +69,8 @@ describe("arms", () => {
           for (const t of moments(motion)) {
             const arm = reach(motion, t, version, side);
 
-            for (const point of arm ? [arm.wrist, arm.tips] : []) {
-              const beside = Math.abs(point.out) > chest.halfWidth;
-              expect(beside || point.up > 0.05 || point.front > chest.depth).toBe(true);
+            for (const point of arm?.lowerArm ?? []) {
+              expect(point.up > 0.02 || point.front >= clothedDepth(point.out)).toBe(true);
               // The window is about 0.73 times as wide as the avatar is tall.
               expect(point.out).toBeLessThan(0.54);
             }
@@ -104,7 +109,7 @@ test.each([...parts.speed])("a %s motion starts and ends at rest", (speed) => {
 
     for (const t of [-1, 0, motionSeconds(motion), 99]) {
       expect(armTurns(motion, t, facing)).toEqual({ weight: 0, turns: {} });
-      expect(motionOffsets(motion, t, facing)).toEqual({ turns: {}, lift: 0 });
+      expect(motionOffsets(motion, t, facing)).toEqual({ turns: {} });
       expect(fingerTurns(motion, t, facing).every(([, turn]) => turn.every((v) => v === 0))).toBe(
         true,
       );
@@ -135,4 +140,8 @@ test("only whole performances get to the avatar", () => {
   expect(isPerformance({ emotion: "happy", motion: { arms: "wave" } })).toBe(false);
   expect(isPerformance({ emotion: "angry", motion: still })).toBe(false);
   expect(isPerformance({ emotion: "happy" })).toBe(false);
+  expect(isPerformance({ emotion: "sad", gesture: "none", stance: "hold" })).toBe(true);
+  expect(isPerformance({ emotion: "sad", gesture: "none", stance: "any", quiet: true })).toBe(true);
+  expect(isPerformance({ emotion: "sad", gesture: "none", stance: "fly" })).toBe(false);
+  expect(isPerformance({ emotion: "sad", gesture: "none", quiet: "yes" })).toBe(false);
 });
