@@ -1,11 +1,11 @@
-name: Release
+name: Release dry run
 
 # Every push to main publishes the next release candidate, such as 0.2.0-rc.3. Run by hand with
 # "stable", this publishes the newest candidate as the final version. The README has the details.
 on:
   push:
     branches:
-      - main
+      - debug-press
   workflow_dispatch:
     inputs:
       kind:
@@ -26,11 +26,11 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/debug-press'
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,7 +71,7 @@ jobs:
           $options = @("--target", $env:GITHUB_SHA, "--title", "seien $env:VERSION", "--notes", $notes, "--generate-notes")
           if ($env:VERSION -like "*-rc.*") { $options += "--prerelease" }
           if ($env:SINCE) { $options += @("--notes-start-tag", $env:SINCE) }
-          gh release create "v$env:VERSION" "dist/seien-setup-$env:VERSION.exe" $patch @options
-          if ($LASTEXITCODE -ne 0) { throw "the release failed" }
-          bun scripts/check-release.ts $env:VERSION $electron
-          if ($LASTEXITCODE -ne 0) { throw "an installed seien would not find this release" }
+          Write-Host ("would run: gh release create v$env:VERSION dist/seien-setup-$env:VERSION.exe $patch " + ($options -join " | "))
+          Get-Item "dist/seien-setup-$env:VERSION.exe", $patch | Select-Object Name, Length
+          Get-Content "dist/win-unpacked/resources/app.asar" -Raw | Select-String -Pattern '"version": ?"0\.2\.0-rc\.1"' -Quiet
+          (Get-Item dist/win-unpacked/seien.exe).VersionInfo | Select-Object FileVersion, ProductVersion
