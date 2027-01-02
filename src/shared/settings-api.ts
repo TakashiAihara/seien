@@ -48,6 +48,8 @@ export type ConnectionForm = {
   quietInAppointments: boolean;
   /** Whether it says in the morning what is on today, for which it reads the titles. */
   tellsDay: boolean;
+  /** Whether it says that an appointment is about to start, for which it reads the titles too. */
+  tellsNext: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
@@ -115,6 +117,8 @@ export type ConnectionUpdate = {
   quietInAppointments: boolean;
   /** Whether it says in the morning what is on today, for which it reads the titles. */
   tellsDay: boolean;
+  /** Whether it says that an appointment is about to start, for which it reads the titles too. */
+  tellsNext: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;

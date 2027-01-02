@@ -131,7 +131,12 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
   const seen: Look[] = [];
   const front: Foreground = { app: "Editor", fullScreen: false };
-  const calendar: { near?: "on" | "soon"; minutesToNext?: number; today?: Appointment[] } = {};
+  const calendar: {
+    near?: "on" | "soon";
+    minutesToNext?: number;
+    today?: Appointment[];
+    soon?: Appointment[];
+  } = {};
   const quiet: Quiet[] = [];
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
@@ -177,6 +182,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
       near: () => calendar.near,
       minutesToNext: () => calendar.minutesToNext,
       today: () => calendar.today,
+      soon: () => (calendar.soon ?? []).filter(({ start }) => start.getTime() > Date.now()),
     },
     look: async () => seen.at(-1),
     onQuiet: (state) => void quiet.push(state),
@@ -2745,6 +2751,113 @@ describe("the choice for today", () => {
     await it.type("I want to die");
     expect(it.view().text).toStartWith("Thank you for telling me.");
     expect(it.own.open()).toHaveLength(2);
+    it.coach.stop();
+  });
+});
+
+describe("the word before an appointment", () => {
+  function before(minutes: number, title = "Dentist") {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 31, 14, 0));
+    const it = setup(() => {}, { decider: "k-decider", llm: "k-llm" });
+    const sent: string[] = [];
+    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+      sent.push(String(init.body));
+
+      return new Response("{}", { status: 400 });
+    }) as unknown as typeof fetch;
+    it.settings.coach = { diary: false, intervalMinutes: 600, judges: false };
+    it.own.change([newTask("Tax return")]);
+    const start = new Date(Date.now() + minutes * 60_000);
+    const end = new Date(start.getTime() + 60 * 60_000);
+    const one: Appointment = { start, end, title, allDay: false, free: false, answer: "yes" };
+    it.calendar.soon = [one];
+    it.calendar.near = "soon";
+    const told = () => it.views.filter(({ text }) => text.includes(title)).length;
+
+    return { ...it, one, told, sent, view: () => it.views.at(-1)! };
+  }
+
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  test("comes once, and only the user gets to see the title", async () => {
+    const it = before(11);
+    it.coach.start();
+    await pass(1);
+    expect(it.view().text).toBe('"Dentist" in 10 minutes. Time to get ready.');
+    await pass(3);
+    expect(it.told()).toBe(1);
+    // It leaves by itself.
+    expect(it.isVisible()).toBe(true);
+    expect(it.sent[0]).toContain("Your next appointment is in 10 minutes");
+    expect(JSON.stringify([it.sent, it.logged, it.material, it.performed])).not.toContain(
+      "Dentist",
+    );
+
+    // It was moved.
+    it.calendar.soon = [{ ...it.one, start: new Date(Date.now() + 10 * 60_000) }];
+    await pass(1);
+    expect(it.told()).toBe(2);
+    it.coach.stop();
+  });
+
+  test("waits while the user is away, in a call or talking, but not past the start", async () => {
+    const it = before(9);
+    it.coach.start();
+    it.presence.away = true;
+    await pass(2);
+    it.presence.away = false;
+    it.front.fullScreen = true;
+    await pass(1);
+    it.front.fullScreen = false;
+    it.coach.openTalk();
+    await pass(1);
+    expect(it.told()).toBe(0);
+    await pass(2);
+    expect(it.view().text).toStartWith('"Dentist" in 4 minutes.');
+    it.coach.stop();
+
+    const late = before(3);
+    late.coach.start();
+    late.presence.away = true;
+    await pass(4);
+    late.presence.away = false;
+    await pass(2);
+    expect(late.told()).toBe(0);
+    late.coach.stop();
+  });
+
+  test("takes the place of an open question, which the user can get back", async () => {
+    const it = before(30);
+    it.calendar.soon = [];
+    delete it.calendar.near;
+    it.coach.start();
+    await it.coach.askNow("tray");
+    const asked = it.view().text;
+    it.calendar.soon = [it.one];
+    await pass(1);
+    expect(it.view().text).toContain("Dentist");
+    await it.coach.answer(it.view().id, "close");
+    it.coach.openTalk();
+    expect(asked).toContain("Tax return");
+    expect(it.view().text).toContain("Tax return");
+    it.coach.stop();
+  });
+
+  test("is not for the quiet hours or a day of rest", async () => {
+    const it = before(9);
+    it.coach.start();
+    it.settings.coach!.quietHours = { from: "13:00", to: "15:00" };
+    await pass(2);
+    delete it.settings.coach!.quietHours;
+    await it.coach.pause("day");
+    await pass(2);
+    expect(it.told()).toBe(0);
     it.coach.stop();
   });
 });

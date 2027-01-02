@@ -28,14 +28,14 @@ import {
 } from "./decider";
 import { soundsUnsafe } from "./care";
 import { createDayPicks, mostPicks, tasksNamed, type Today } from "./day-picks";
-import { type DayPlan, planOf } from "./day-plan";
+import { type DayPlan, planOf, spokenTitle } from "./day-plan";
 import { type Deeds, defaultDiaryAt, type Diary, diaryDay, isPast, nextDayStart } from "./diary";
 import { createDiaryTalk } from "./diary-talk";
 import { asksPerDay, goesWell, laterMinutes, type Pace, paceOf } from "./pace";
 import { inCall, inQuietHours, pausedUntil } from "./quiet";
 import type { Foreground } from "./foreground";
 import { type History, summarize } from "./history";
-import type { Agenda } from "./appointments";
+import type { Agenda, Appointment } from "./appointments";
 import { createKaneoSource } from "./kaneo";
 import {
   defaultLlmModel,
@@ -91,6 +91,10 @@ export const defaultTogetherMinutes = 25;
 const moreMinutes = 15;
 /** How soon after start the first ask comes. */
 const firstAskDelayMs = 15_000;
+/** After this long without a word, a talk can be interrupted for an appointment. */
+const talkPauseMs = 2 * 60_000;
+/** How long the word about an appointment stays. */
+const reminderStaysMs = 2 * 60_000;
 const checkEveryMs = 60_000;
 /** Right after an ask, nothing else comes up by itself. */
 const quietAfterAskMs = 5 * 60_000;
@@ -228,7 +232,7 @@ export function createCoachController(options: {
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
   /** What the user's calendar says of the time. */
-  agenda: Pick<Agenda, "near" | "minutesToNext" | "today"> & {
+  agenda: Pick<Agenda, "near" | "minutesToNext" | "today" | "soon"> & {
     /** Whether there is a calendar, even when the user does not want to go by it. */
     connected(): boolean;
   };
@@ -286,6 +290,8 @@ export function createCoachController(options: {
   let lately: string[] = [];
   /** The last ways it praised, without the task, the newest at the end. */
   let praised: string[] = [];
+  /** The appointments that the user was told of just before they start. */
+  const announcedNext = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
   let firstTimer: NodeJS.Timeout | undefined;
 
@@ -1754,18 +1760,24 @@ export function createCoachController(options: {
       diaryDay(new Date(question.at)) !== diaryDay(new Date()) &&
       !(busy || talking || present.away || diary.active()));
 
-  /** Whether something fills the screen, or the user is in a call or has an appointment. */
-  function covered(front: Foreground | undefined): boolean {
-    const appointment = options.agenda.near();
-    const reason = front?.fullScreen
+  /** Why the screen is not free for any word from seien, if it is not. */
+  const engagedIn = (front: Foreground | undefined): string | undefined =>
+    front?.fullScreen
       ? "something fills the screen"
       : inCall(options.settings.coach, front?.calls)
         ? "the user is in a call"
-        : appointment === "on"
-          ? "the calendar has an appointment now"
-          : appointment === "soon"
-            ? "the calendar has an appointment in a few minutes"
-            : undefined;
+        : undefined;
+
+  /** Whether something fills the screen, or the user is in a call or has an appointment. */
+  function covered(front: Foreground | undefined): boolean {
+    const appointment = options.agenda.near();
+    const reason =
+      engagedIn(front) ??
+      (appointment === "on"
+        ? "the calendar has an appointment now"
+        : appointment === "soon"
+          ? "the calendar has an appointment in a few minutes"
+          : undefined);
 
     // Once is enough for the log; this is looked at every minute.
     if (reason && reason !== heldBack) {
@@ -1824,6 +1836,58 @@ export function createCoachController(options: {
     saveQuietly();
   }
 
+  const nameOf = ({ start, title }: Appointment) => `${start.getTime()} ${title ?? ""}`;
+
+  /** The appointments that are about to start and that the user was not told of. */
+  const unannounced = (): Appointment[] =>
+    options.agenda.soon().filter((one) => !announcedNext.has(nameOf(one)));
+
+  /**
+   * Whether a word about the next appointment fits in now. It cannot wait long, so it may take the
+   * place of an open question, which comes back when the user clicks the avatar.
+   */
+  const mayRemind = (present: Presence): boolean =>
+    !(hushed() || present.away || busy || diary.active()) &&
+    !(talking && options.bubbleVisible() && Date.now() - lastTalkAt < talkPauseMs);
+
+  /** Tells the user once that an appointment is about to start. True when it did. */
+  async function remind(present: Presence): Promise<boolean> {
+    if (unannounced().length === 0 || !mayRemind(present)) {
+      return false;
+    }
+
+    // Windows was asked meanwhile, so everything is looked at again.
+    if (engagedIn(await options.foreground()) || !mayRemind(options.presence())) {
+      return false;
+    }
+
+    // Two that start at different times are two reminders.
+    const [next, ...others] = unannounced();
+
+    if (!next) {
+      return false;
+    }
+
+    const together = [
+      next,
+      ...others.filter(({ start }) => start.getTime() === next.start.getTime()),
+    ];
+    const minutes = Math.ceil((next.start.getTime() - Date.now()) / 60_000);
+    const titles = together.map(({ title }) => spokenTitle(title, options.locale));
+    const plain = words.day.soonPlain(minutes);
+    const episode = options.log.episode();
+
+    for (const one of together) {
+      announcedNext.add(nameOf(one));
+    }
+
+    picks.end();
+    say(episode, words.day.soon(minutes, titles), closeOnly(), reminderStaysMs, undefined, plain);
+    await react(episode, { event: "soon", task: undefined, line: plain });
+
+    return true;
+  }
+
   async function tick(): Promise<void> {
     diary.expire(new Date());
     // Read every time, because it also learns from it when the user came back.
@@ -1832,6 +1896,10 @@ export function createCoachController(options: {
 
     if (paused()) {
       quietAt = Date.now();
+      return;
+    }
+
+    if (await remind(present)) {
       return;
     }
 

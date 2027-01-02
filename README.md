@@ -71,6 +71,10 @@ knows which settings are on.
   during calls: while a program uses the microphone or the camera, and five minutes longer. It reads that from
   Windows, never what is said. Name programs that use the microphone for something else in the settings.
   If you allow it in the settings, the decision model is told the name of the app you are using.
+- Ten minutes before an appointment in your Google calendar, seien says so once: "'Dentist' in 10 minutes." If
+  you come back to the computer later, it says so then, but not once it has begun. It stays silent in a call,
+  while something fills the screen, in your quiet hours and while you rest. An open question makes way for it;
+  click the avatar to get it back.
 - Connect your Google calendar, and seien also stays quiet from ten minutes before an appointment until it
   ends. All-day entries, those marked as free and declined invitations do not count; tentative ones and
   invitations you have not answered do. Use `Ask for a task now` at any time. See Google calendar below.
@@ -195,7 +199,7 @@ seien works without Google. To let it go by your calendar, connect it once, unde
 - The titles are for you alone. seien shows them in the bubble as they are, without web addresses, and keeps
   them out of its log, its memory and every model. Ask the avatar about your day, and it knows the times only;
   `Pick tasks for today…` in the menu shows the titles again. With `Tell me in the morning what is on today`
-  off, seien does not even ask Google for them.
+  and `Tell me ten minutes before an appointment starts` both off, seien does not even ask Google for them.
 - Only your own calendar counts at first. Tick others under `Calendars that count` and save.
 - The decision model is told how many minutes are left until the next appointment, and the model that writes
   when the appointments of the day are. Neither gets anything else from your calendar.
@@ -239,7 +243,8 @@ seien works without Google. To let it go by your calendar, connect it once, unde
   - `Let the decision model choose the moment`, and `Also tell it which app I am using`.
   - `Forget when I was asked and how I answered` clears that record.
 - Google: the buttons described under Google calendar, `Stay quiet before and during my appointments`,
-  `Tell me in the morning what is on today`, and the calendars that count.
+  `Tell me in the morning what is on today`, `Tell me ten minutes before an appointment starts`, and the
+  calendars that count.
 - Looking at my screen: `Let the avatar look at the window I am using`, `Only in these apps, one per line`, and
   `Cheer me on about what I am doing now and then`.
 - Diary: `Offer to look back at the day with me`, `From` for the time, `Folder`, and

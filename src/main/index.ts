@@ -448,12 +448,13 @@ if (!app.requestSingleInstanceLock()) {
         ...google.secrets(),
       ],
     });
+    /** Whether the user wants to hear what their appointments are called. */
+    const titled = () => settings.coach?.tellsDay !== false || settings.coach.tellsNext !== false;
     const agenda = createAgenda({
       source: () =>
-        google.allows("calendar") &&
-        (settings.coach?.quietInAppointments !== false || settings.coach.tellsDay !== false)
+        google.allows("calendar") && (settings.coach?.quietInAppointments !== false || titled())
           ? createGoogleCalendar(google, settings.coach?.calendars ?? [ownCalendar], {
-              titles: settings.coach?.tellsDay !== false,
+              titles: titled(),
             })
           : undefined,
       changed: (appointments) => {
@@ -531,6 +532,7 @@ if (!app.requestSingleInstanceLock()) {
         minutesToNext: (at) =>
           settings.coach?.quietInAppointments === false ? undefined : agenda.minutesToNext(at),
         today: (at) => (settings.coach?.tellsDay === false ? undefined : agenda.today(at)),
+        soon: (at) => (settings.coach?.tellsNext === false ? [] : agenda.soon(at)),
       },
       look: createLook({
         apps: () => (settings.coach?.looks ? settings.coach.looksAt : undefined),
@@ -666,6 +668,7 @@ if (!app.requestSingleInstanceLock()) {
           notCalls: coachSettings.notCalls ?? [],
           quietInAppointments: coachSettings.quietInAppointments !== false,
           tellsDay: coachSettings.tellsDay !== false,
+          tellsNext: coachSettings.tellsNext !== false,
           calendars: coachSettings.calendars ?? [ownCalendar],
           seenApps: [...seenApps],
           seenCalls: [...seenCalls],

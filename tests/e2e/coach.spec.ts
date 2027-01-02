@@ -1290,6 +1290,78 @@ test("writes the day's diary with the user, in the folder they chose", async ({}
   }
 });
 
+/** Lets the app reach the fake instead of Google, whose page says yes at once, and choose its file. */
+async function standInForGoogle(app: ElectronApplication, google: Fake, file: string) {
+  const installed = { client_id: "test-client", client_secret: "google-secret" };
+  writeFileSync(file, JSON.stringify({ installed }));
+  await app.evaluate(
+    ({ shell, dialog, powerMonitor }, { url, file }) => {
+      // Nobody touches a test machine, so the user would count as away after five minutes.
+      powerMonitor.getSystemIdleTime = () => 0;
+      powerMonitor.getSystemIdleState = () => "active";
+      const real = globalThis.fetch;
+      globalThis.fetch = ((address: string, init?: RequestInit) => {
+        const { hostname, pathname, search } = new URL(address);
+        const ours = hostname.endsWith(".googleapis.com");
+
+        return real(ours ? `${url}${pathname}${search}` : address, init);
+      }) as typeof fetch;
+      shell.openExternal = async (address) => {
+        const { searchParams } = new URL(address);
+        const back = new URL(searchParams.get("redirect_uri")!);
+        back.searchParams.set("code", "google-code");
+        back.searchParams.set("state", searchParams.get("state")!);
+        void real(back);
+      };
+      dialog.showOpenDialog = (async () => ({
+        canceled: false,
+        filePaths: [file],
+      })) as typeof dialog.showOpenDialog;
+    },
+    { url: google.url, file },
+  );
+}
+
+test("says what is on today and what starts soon, and keeps the titles to itself", async ({}, testInfo) => {
+  test.setTimeout(200_000);
+  const start9 = new Date(Date.now() + 9 * 60_000);
+  const google = await fakeGoogle({
+    title: "Dentist",
+    start: start9,
+    end: new Date(start9.getTime() + 60 * 60_000),
+  });
+  fakes = [google];
+  const userData = testInfo.outputPath("user-data");
+  seed(userData, { picks: false, diary: false, tellsDay: true });
+  const { app } = await start(userData);
+
+  try {
+    await standInForGoogle(app, google, testInfo.outputPath("client.json"));
+    const settings = await openSettings(app);
+    await settings.locator('[data-google="choose"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
+    await settings.close();
+
+    // seien looks once a minute, and a slow Windows machine takes another to say what is in front.
+    await expect.poll(() => isBubbleVisible(app), { timeout: 130_000 }).toBe(true);
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toHaveText(/^あと [1-9] 分で「Dentist」です。/);
+    await bubble.screenshot({ path: testInfo.outputPath("soon.png") });
+
+    // Around midnight it is not on today any more.
+    if (start9.getDate() === new Date().getDate()) {
+      await app.evaluate(({ app }) => void app.emit("seien:pick-today"));
+      await expect(bubble.locator("#text")).toContainText("Dentist");
+      await expect(bubble.locator("#text")).toContainText("今日の予定は 1 件です。");
+      await bubble.screenshot({ path: testInfo.outputPath("today.png") });
+    }
+
+    expect(readLog(userData).text).not.toContain("Dentist");
+  } finally {
+    await quit(app);
+  }
+});
+
 test("connects Google from the settings, and then goes by the calendar", async ({}, testInfo) => {
   test.setTimeout(120_000);
   const now = Date.now();
@@ -1301,42 +1373,10 @@ test("connects Google from the settings, and then goes by the calendar", async (
   fakes = [google];
   const userData = testInfo.outputPath("user-data");
   const settingsFile = seed(userData, { picks: false, diary: false });
-  const clientFile = testInfo.outputPath("client.json");
-  writeFileSync(
-    clientFile,
-    JSON.stringify({ installed: { client_id: "test-client", client_secret: "google-secret" } }),
-  );
   const { app } = await start(userData);
 
   try {
-    // Google itself is out of reach of a test: its page says yes at once, and its addresses are ours.
-    await app.evaluate(
-      ({ shell, dialog, powerMonitor }, { url, file }) => {
-        // Nobody touches a test machine, so the user would count as away after five minutes.
-        powerMonitor.getSystemIdleTime = () => 0;
-        powerMonitor.getSystemIdleState = () => "active";
-        const real = globalThis.fetch;
-        globalThis.fetch = ((address: string, init?: RequestInit) => {
-          const { hostname, pathname, search } = new URL(address);
-          const ours = hostname.endsWith(".googleapis.com");
-
-          return real(ours ? `${url}${pathname}${search}` : address, init);
-        }) as typeof fetch;
-        shell.openExternal = async (address) => {
-          const { searchParams } = new URL(address);
-          const back = new URL(searchParams.get("redirect_uri")!);
-          back.searchParams.set("code", "google-code");
-          back.searchParams.set("state", searchParams.get("state")!);
-          void real(back);
-        };
-        dialog.showOpenDialog = (async () => ({
-          canceled: false,
-          filePaths: [file],
-        })) as typeof dialog.showOpenDialog;
-      },
-      { url: google.url, file: clientFile },
-    );
-
+    await standInForGoogle(app, google, testInfo.outputPath("client.json"));
     const settings = await openSettings(app);
     await expect(settings.locator("#googleStatus")).toHaveText("Not connected.");
     await expect(settings.locator("#calendars")).toBeHidden();

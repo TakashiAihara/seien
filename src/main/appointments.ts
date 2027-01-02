@@ -46,12 +46,22 @@ export type Agenda = {
   near(now?: Date): "on" | "soon" | undefined;
   /** Until the next one that has not begun; undefined when none is known within a day. */
   minutesToNext(now?: Date): number | undefined;
+  /** Those that start within a few minutes and have not begun. */
+  soon(now?: Date): Appointment[];
   /**
    * What is still ahead on this day, or on right now, in order; undefined while nothing was read. What
    * goes on for a day or longer counts as all day.
    */
   today(now?: Date): Appointment[] | undefined;
 };
+
+/** The same meeting may stand on several calendars of the user. */
+function once(appointments: Appointment[]): Appointment[] {
+  const key = ({ start, end, title }: Appointment) =>
+    `${start.getTime()} ${end.getTime()} ${title ?? ""}`;
+
+  return [...new Map(appointments.map((one) => [key(one), one])).values()];
+}
 
 /** Keeps the appointments of the next day at hand. Without a source, it knows of none. */
 export function createAgenda(options: {
@@ -164,15 +174,16 @@ export function createAgenda(options: {
       const tomorrow = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1);
       const ahead = ({ start, end }: Appointment) => start < tomorrow && end > at;
 
-      const all = [
+      return once([
         ...wholeDays.filter(ahead).map((one) => ({ ...one, allDay: true })),
         ...known.filter(ahead),
-      ];
-      // The same meeting may stand on several calendars of the user.
-      const key = ({ start, end, title }: Appointment) =>
-        `${start.getTime()} ${end.getTime()} ${title ?? ""}`;
+      ]);
+    },
 
-      return [...new Map(all.map((one) => [key(one), one])).values()];
+    soon(at = new Date(clock())) {
+      const until = at.getTime() + leadMinutes * 60_000;
+
+      return once(known.filter(({ start }) => start > at && start.getTime() <= until));
     },
   };
 }

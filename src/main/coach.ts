@@ -12,6 +12,7 @@ export type CoachEvent =
   | "plan"
   | "pick"
   | "day"
+  | "soon"
   | "error"
   | "talk"
   | "cheer"
@@ -142,6 +143,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   plan: { emotion: "happy", gesture: "wave" },
   pick: { emotion: "happy", gesture: "wave" },
   day: { emotion: "happy", gesture: "bow" },
+  soon: { emotion: "relaxed", gesture: "wave" },
   error: { emotion: "sad", gesture: "none" },
   talk: { emotion: "happy", gesture: "nod" },
   cheer: { emotion: "happy", gesture: "cheer" },
@@ -257,6 +259,11 @@ const words = {
       freeBetween: (from: string, to: string) => `${from} から ${to} は空いています。`,
       freeFrom: (from: string) => `${from} からは空いています。`,
       told: "おはようございます！今日の予定をお伝えしますね。",
+      soon: (minutes: number, titles: readonly string[]) =>
+        `あと ${minutes} 分で「${titles.join("」と「")}」です。そろそろ準備しましょうか。`,
+      /** The same for the log and the models. */
+      soonPlain: (minutes: number) =>
+        `あと ${minutes} 分で、次の予定です。そろそろ準備しましょうか。`,
       start: "始める",
     },
     picks: {
@@ -434,6 +441,10 @@ const words = {
       freeBetween: (from: string, to: string) => `You are free from ${from} to ${to}.`,
       freeFrom: (from: string) => `You are free from ${from}.`,
       told: "Good morning! Here is your day.",
+      soon: (minutes: number, titles: readonly string[]) =>
+        `${titles.map((title) => `"${title}"`).join(" and ")} in ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Time to get ready.`,
+      soonPlain: (minutes: number) =>
+        `Your next appointment is in ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Time to get ready.`,
       start: "Let's start",
     },
     picks: {

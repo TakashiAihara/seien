@@ -167,6 +167,12 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     coach.tellsDay = false;
   }
 
+  if (update.tellsNext) {
+    delete coach.tellsNext;
+  } else {
+    coach.tellsNext = false;
+  }
+
   const calendars = [...new Set(update.calendars.filter(Boolean))];
 
   if (calendars.join() === ownCalendar) {
@@ -241,6 +247,7 @@ export function calendarsChanged(before: Connections, after: Connections): boole
   return (
     before.coach.quietInAppointments !== after.coach.quietInAppointments ||
     before.coach.tellsDay !== after.coach.tellsDay ||
+    before.coach.tellsNext !== after.coach.tellsNext ||
     before.coach.calendars?.join() !== after.coach.calendars?.join()
   );
 }

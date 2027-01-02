@@ -165,6 +165,22 @@ describe("the agenda", () => {
     expect(agenda.today(local(11, 30))).toHaveLength(4);
   });
 
+  test("names those that start within ten minutes, but not what has begun", async () => {
+    const { agenda } = setup([
+      from("10:00", "11:00", { title: "A" }),
+      from("10:00", "11:00", { title: "A" }),
+      from("10:05", "11:00", { title: "B" }),
+      from("10:05", "11:00", { title: "Free", free: true }),
+    ]);
+    await agenda.refresh();
+    const soon = (clock: string) => agenda.soon(at(clock)).map(({ title }) => title);
+    expect(soon("09:49")).toEqual([]);
+    expect(soon("09:50")).toEqual(["A"]);
+    expect(soon("09:55")).toEqual(["A", "B"]);
+    expect(soon("10:00")).toEqual(["B"]);
+    expect(soon("10:05")).toEqual([]);
+  });
+
   test("forgets everything once there is no calendar to go by", async () => {
     const { it, agenda, near } = setup([from("10:00", "11:00")]);
     await agenda.refresh();
