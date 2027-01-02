@@ -30,6 +30,7 @@ export function setupOf(options: {
   tools: number;
   system: string;
   version: string;
+  calendar: "connected" | "not connected";
   /** Why the avatar would not speak up by itself right now. */
   quietBecause: string[];
 }): Record<string, unknown> {
@@ -51,6 +52,8 @@ export function setupOf(options: {
     morningQuestion: on(coach.picks),
     quietHours: coach.quietHours ?? "none",
     quietDuringCalls: on(coach.quietInCalls),
+    googleCalendar: options.calendar,
+    quietBeforeAndDuringAppointments: on(coach.quietInAppointments),
     remembers: on(coach.remembers),
     diary:
       coach.diary === false ? "does not offer it" : `offers it from ${coach.diaryAt ?? "21:00"}`,

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type Connections, kaneoChanged, updateConnections } from "../../src/main/connections";
+import {
+  calendarsChanged,
+  type Connections,
+  kaneoChanged,
+  updateConnections,
+} from "../../src/main/connections";
 import type { ConnectionUpdate } from "../../src/shared/settings-api";
 
 const jev = "https://api.typesafe.ai/v1/systemone";
@@ -43,6 +48,8 @@ const keep: ConnectionUpdate = {
   quietTo: "",
   quietInCalls: true,
   notCalls: [],
+  quietInAppointments: true,
+  calendars: ["primary"],
   diaryAt: "21:00",
   diaryFolder: "",
   learnsFromDiary: true,
@@ -58,6 +65,24 @@ describe("updateConnections", () => {
     expect(next.coach.snoozes).toEqual(current.coach.snoozes);
     expect(next.coach.intervalMinutes).toBe(30);
     expect(kaneoChanged(current, next)).toBe(false);
+  });
+
+  test("keeps the calendars only when they are not just the user's own one", () => {
+    const set = updateConnections(current, {
+      ...keep,
+      quietInAppointments: false,
+      calendars: ["primary", "team"],
+    });
+    expect(set.coach).toMatchObject({
+      quietInAppointments: false,
+      calendars: ["primary", "team"],
+    });
+    const back = updateConnections({ ...current, coach: set.coach }, keep);
+    expect(back.coach).not.toHaveProperty("calendars");
+    expect(back.coach).not.toHaveProperty("quietInAppointments");
+    expect(updateConnections(current, { ...keep, calendars: [] }).coach.calendars).toEqual([]);
+    expect(calendarsChanged(current, set)).toBe(true);
+    expect(calendarsChanged(current, updateConnections(current, keep))).toBe(false);
   });
 
   test("sets the avatar's name on one line, and goes back to seien when it is emptied", () => {

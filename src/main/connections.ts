@@ -2,6 +2,7 @@ import { plainName } from "./identity";
 import type { ConnectionUpdate } from "../shared/settings-api";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultDiaryAt } from "./diary";
+import { ownCalendar } from "./google-calendar";
 import { defaultLlmModel, defaultLlmUrl, serverAddress } from "./llm";
 import { type KeyStore, type SecretName, secretNames } from "./secrets";
 import type { CoachSettings } from "./settings";
@@ -154,6 +155,20 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     coach.quietInCalls = false;
   }
 
+  if (update.quietInAppointments) {
+    delete coach.quietInAppointments;
+  } else {
+    coach.quietInAppointments = false;
+  }
+
+  const calendars = [...new Set(update.calendars.filter(Boolean))];
+
+  if (calendars.join() === ownCalendar) {
+    delete coach.calendars;
+  } else {
+    coach.calendars = calendars;
+  }
+
   const notCalls = [...new Set(update.notCalls.map((app) => app.trim()).filter(Boolean))];
 
   if (notCalls.length > 0) {
@@ -213,6 +228,14 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
   }
 
   return { coach, keys };
+}
+
+/** Whether seien now goes by other calendars, or no longer by any. */
+export function calendarsChanged(before: Connections, after: Connections): boolean {
+  return (
+    before.coach.quietInAppointments !== after.coach.quietInAppointments ||
+    before.coach.calendars?.join() !== after.coach.calendars?.join()
+  );
 }
 
 /** Whether tasks now come from another place, so that a question from before no longer applies. */

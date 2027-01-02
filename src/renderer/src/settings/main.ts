@@ -1,6 +1,8 @@
 import type { ConnectionUpdate } from "../../../shared/settings-api";
 import {
   type ConnectionForm,
+  type GoogleAction,
+  type GoogleState,
   type KeyState,
   maxInstructionsLength,
 } from "../../../shared/settings-api";
@@ -49,7 +51,88 @@ function keyUpdate(name: "kaneo" | "llm" | "decider"): string | null {
   return field(`${name}Remove`).checked ? null : field(`${name}Key`).value;
 }
 
+/** The calendars that count, as saved. The boxes take over once Google has sent the list. */
+let chosen: string[] = [];
+/** Counts the presses of the buttons for Google. */
+let googleCalls = 0;
+
+const googleWords: Record<GoogleState["status"], string> = {
+  none: "Not connected.",
+  ready: "Not connected. The file from Google is saved.",
+  connected: "Connected.",
+  expired: "Google no longer lets seien in. Connect again.",
+  unreadable: "Connected, but this system cannot read the saved access right now.",
+};
+
+function renderGoogle({ status: standing, problem, calendars }: GoogleState): void {
+  const text = document.getElementById("googleStatus") as HTMLParagraphElement;
+  text.textContent = [googleWords[standing], problem].filter(Boolean).join(" ");
+  text.dataset.state = problem ? "error" : standing === "connected" ? "ok" : "";
+  document.getElementById("googleSteps")!.hidden = standing === "connected";
+
+  const shown: Partial<Record<GoogleAction, boolean>> = {
+    connect: standing === "ready" || standing === "expired",
+    disconnect: standing === "connected",
+  };
+
+  for (const [action, show] of Object.entries(shown)) {
+    form.querySelector<HTMLButtonElement>(`[data-google="${action}"]`)!.hidden = !show;
+  }
+
+  // Ticks that are not saved yet outlast the list.
+  chosen = calendarsChosen();
+  document.getElementById("calendars")!.hidden = calendars.length === 0;
+  document.getElementById("calendarList")!.replaceChildren(
+    ...calendars.map(({ id, name }) => {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      label.className = "check";
+      box.type = "checkbox";
+      box.name = "calendar";
+      box.value = id;
+      box.checked = chosen.includes(id);
+      label.append(box, ` ${name}`);
+
+      return label;
+    }),
+  );
+}
+
+function calendarsChosen(): string[] {
+  const boxes = [...form.querySelectorAll<HTMLInputElement>('input[name="calendar"]')];
+
+  return boxes.length === 0 ? chosen : boxes.filter((box) => box.checked).map((box) => box.value);
+}
+
+for (const button of form.querySelectorAll<HTMLButtonElement>("[data-google]")) {
+  button.addEventListener("click", () => {
+    const text = document.getElementById("googleStatus") as HTMLParagraphElement;
+    const action = button.dataset.google as GoogleAction;
+    text.dataset.state = "";
+
+    if (action === "choose" || action === "connect") {
+      text.textContent = "Go on in your browser, where Google asks whether you allow it.";
+    }
+
+    googleCalls += 1;
+    const call = googleCalls;
+    void window.seienSettings.google(action).then((state) => {
+      // An earlier press that was given up must not write over the later one.
+      if (call === googleCalls) {
+        renderGoogle(state);
+      }
+    });
+  });
+}
+
 function render(current: ConnectionForm): void {
+  chosen = current.calendars;
+  field("quietInAppointments").checked = current.quietInAppointments;
+
+  for (const box of form.querySelectorAll<HTMLInputElement>('input[name="calendar"]')) {
+    box.checked = chosen.includes(box.value);
+  }
+
   field("kaneoUrl").value = current.kaneoUrl;
   field("kaneoProjectId").value = current.kaneoProjectId;
   llmApi.value = current.llmApi;
@@ -148,6 +231,8 @@ form.addEventListener("submit", (event) => {
       looksAt: linesOf(looksAt),
       quietInCalls: field("quietInCalls").checked,
       notCalls: linesOf(notCalls),
+      quietInAppointments: field("quietInAppointments").checked,
+      calendars: calendarsChosen(),
       cheers: field("cheers").checked,
       picks: field("picks").checked,
       diary: field("diary").checked,
@@ -182,4 +267,12 @@ document.getElementById("chooseDiaryFolder")!.addEventListener("click", () => {
   });
 });
 
-void window.seienSettings.load().then(render);
+void window.seienSettings
+  .load()
+  .then(render)
+  .then(() => window.seienSettings.google())
+  .then((state) => {
+    if (googleCalls === 0) {
+      renderGoogle(state);
+    }
+  });

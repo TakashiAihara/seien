@@ -169,6 +169,48 @@
         >
       </fieldset>
 
+      <fieldset id="google">
+        <legend>Google (optional)</legend>
+        <p class="note">
+          Lets seien read your Google calendar, so that it stays quiet before and during
+          appointments. It asks Google only for when they are and whether you accepted, never for
+          titles, places or people.
+        </p>
+        <p id="googleStatus"></p>
+        <ol id="googleSteps">
+          <li>
+            <button type="button" data-google="set-up">Open Google's page…</button>
+            <span class="note"
+              >Sign in, agree to Google's terms, press Continue, and then Download JSON. This makes
+              a key that only works for your account.</span
+            >
+          </li>
+          <li>
+            <button type="button" data-google="choose">Choose the downloaded file…</button>
+            <span class="note"
+              >Your browser opens once more, and you allow seien to see your calendars. You do all
+              of this only once.</span
+            >
+          </li>
+        </ol>
+        <p>
+          <button type="button" data-google="connect">Connect again…</button>
+          <button type="button" data-google="disconnect">Disconnect</button>
+        </p>
+        <label class="check"
+          ><input name="quietInAppointments" type="checkbox" /> Stay quiet before and during my
+          appointments</label
+        >
+        <p class="note">
+          From ten minutes before one starts until it ends. All-day entries, those marked as free,
+          and invitations you declined do not count.
+        </p>
+        <div id="calendars" hidden>
+          <p>Calendars that count</p>
+          <div id="calendarList"></div>
+        </div>
+      </fieldset>
+
       <fieldset>
         <legend>Looking at my screen (Windows only)</legend>
         <label class="check"

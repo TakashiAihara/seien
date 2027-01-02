@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { type ElectronApplication, type Page, expect, test } from "@playwright/test";
 import { makeVrm } from "../fixtures/make-vrm";
 import { launch, quit } from "./app";
-import { type Fake, fakeClaude, fakeDecider, fakeKaneo } from "./fakes";
+import { type Fake, fakeClaude, fakeDecider, fakeGoogle, fakeKaneo } from "./fakes";
 
 const kaneoKey = "kaneo-test-key";
 const claudeKey = "claude-test-key";
@@ -1285,6 +1285,119 @@ test("writes the day's diary with the user, in the folder they chose", async ({}
     await expect(line).toContainText("0120-279-338 よりそいホットライン");
     await bubble.waitForTimeout(3_000);
     await bubble.screenshot({ path: testInfo.outputPath("care.png") });
+  } finally {
+    await quit(app);
+  }
+});
+
+test("connects Google from the settings, and then goes by the calendar", async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const now = Date.now();
+  const minute = 60_000;
+  const google = await fakeGoogle({
+    start: new Date(now - 5 * minute),
+    end: new Date(now + 60 * minute),
+  });
+  fakes = [google];
+  const userData = testInfo.outputPath("user-data");
+  const settingsFile = seed(userData, { picks: false, diary: false });
+  const clientFile = testInfo.outputPath("client.json");
+  writeFileSync(
+    clientFile,
+    JSON.stringify({ installed: { client_id: "test-client", client_secret: "google-secret" } }),
+  );
+  const { app } = await start(userData);
+
+  try {
+    // Google itself is out of reach of a test: its page says yes at once, and its addresses are ours.
+    await app.evaluate(
+      ({ shell, dialog, powerMonitor }, { url, file }) => {
+        // Nobody touches a test machine, so the user would count as away after five minutes.
+        powerMonitor.getSystemIdleTime = () => 0;
+        powerMonitor.getSystemIdleState = () => "active";
+        const real = globalThis.fetch;
+        globalThis.fetch = ((address: string, init?: RequestInit) => {
+          const { hostname, pathname, search } = new URL(address);
+          const ours = hostname.endsWith(".googleapis.com");
+
+          return real(ours ? `${url}${pathname}${search}` : address, init);
+        }) as typeof fetch;
+        shell.openExternal = async (address) => {
+          const { searchParams } = new URL(address);
+          const back = new URL(searchParams.get("redirect_uri")!);
+          back.searchParams.set("code", "google-code");
+          back.searchParams.set("state", searchParams.get("state")!);
+          void real(back);
+        };
+        dialog.showOpenDialog = (async () => ({
+          canceled: false,
+          filePaths: [file],
+        })) as typeof dialog.showOpenDialog;
+      },
+      { url: google.url, file: clientFile },
+    );
+
+    const settings = await openSettings(app);
+    await expect(settings.locator("#googleStatus")).toHaveText("Not connected.");
+    await expect(settings.locator("#calendars")).toBeHidden();
+    await expect(settings.locator('[data-google="disconnect"]')).toBeHidden();
+    await settings.locator("#google").scrollIntoViewIfNeeded();
+    await settings.screenshot({ path: testInfo.outputPath("google-before.png") });
+    await settings.locator('[data-google="choose"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
+    await expect(settings.locator("#googleSteps")).toBeHidden();
+    await expect(settings.locator("#calendarList label")).toHaveText(["My calendar", "Team"]);
+    await settings.screenshot({ path: testInfo.outputPath("google-after.png") });
+
+    await settings.getByLabel("Team").check();
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+    expect(JSON.parse(readFileSync(settingsFile, "utf8")).coach.calendars).toEqual([
+      "primary",
+      "team@example.com",
+    ]);
+    await expect
+      .poll(() => google.requests.some(({ path }) => path.includes("team%40example.com/events")))
+      .toBe(true);
+
+    // The appointment is on, so the first ask does not come by itself.
+    await expect
+      .poll(
+        () =>
+          readLog(userData)
+            .entries.filter(({ type }) => type === "held-back" || type === "failed")
+            .map(({ reason, what }) => reason ?? what),
+        // On a slow Windows machine, the first look at what is in front takes up to a minute.
+        { timeout: 80_000 },
+      )
+      .toContain("the calendar has an appointment now");
+    expect(await isBubbleVisible(app)).toBe(false);
+
+    await settings.locator('[data-google="disconnect"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText(
+      "Not connected. The file from Google is saved.",
+    );
+    expect(google.requests.at(-1)!.path).toBe("/revoke");
+
+    // A tick that is not saved yet stays while the connection changes.
+    await settings.locator('[data-google="connect"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
+    await settings.getByLabel("Team").uncheck();
+    await settings.locator('[data-google="disconnect"]').click();
+    await expect(settings.locator("#calendars")).toBeHidden();
+    await settings.locator('[data-google="connect"]').click();
+    await expect(settings.getByLabel("My calendar")).toBeChecked();
+    await expect(settings.getByLabel("Team")).not.toBeChecked();
+
+    const { text, entries } = readLog(userData);
+    expect(entries.some(({ type }) => type === "appointments")).toBe(true);
+
+    for (const secret of ["google-secret", "google-access", "google-refresh", "example.com"]) {
+      expect(text).not.toContain(secret);
+      expect(readFileSync(join(userData, "settings.json"), "utf8").includes(secret)).toBe(
+        secret === "example.com",
+      );
+    }
   } finally {
     await quit(app);
   }

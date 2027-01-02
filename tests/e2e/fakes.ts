@@ -155,3 +155,38 @@ export function fakeDecider(choices: Record<string, string>): Promise<Fake> {
     },
   }));
 }
+
+/** Google's token and calendar addresses, for a user with one appointment at the given time. */
+export function fakeGoogle(appointment: { start: Date; end: Date }): Promise<Fake> {
+  return start(({ path }) => {
+    if (path.startsWith("/token")) {
+      return {
+        status: 200,
+        body: {
+          access_token: "google-access",
+          refresh_token: "google-refresh",
+          expires_in: 3600,
+          scope: "https://www.googleapis.com/auth/calendar.readonly",
+        },
+      };
+    }
+
+    if (path.startsWith("/calendar/v3/users/me/calendarList")) {
+      return {
+        status: 200,
+        body: {
+          items: [
+            { id: "team@example.com", summary: "Team" },
+            { id: "me@example.com", summary: "My calendar", primary: true },
+          ],
+        },
+      };
+    }
+
+    const time = (at: Date) => ({ dateTime: at.toISOString() });
+    return {
+      status: 200,
+      body: { items: [{ start: time(appointment.start), end: time(appointment.end) }] },
+    };
+  });
+}

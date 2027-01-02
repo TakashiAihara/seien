@@ -44,6 +44,9 @@ export type ConnectionForm = {
   /** Whether seien stays quiet while a program uses the microphone or the camera, and which do not count. */
   quietInCalls: boolean;
   notCalls: string[];
+  /** Whether it stays quiet before and during appointments, and the calendars that count. */
+  quietInAppointments: boolean;
+  calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
   /** Whether seien may look at the window in front, and the apps where it may. */
@@ -106,6 +109,9 @@ export type ConnectionUpdate = {
   /** Whether seien stays quiet while a program uses the microphone or the camera, and which do not count. */
   quietInCalls: boolean;
   notCalls: string[];
+  /** Whether it stays quiet before and during appointments, and the calendars that count. */
+  quietInAppointments: boolean;
+  calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
   /** Whether seien may look at the window in front, and the apps where it may. */
@@ -128,9 +134,31 @@ export type ConnectionUpdate = {
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
 
+/**
+ * "ready" has the file from Google but no access; "expired" had access until Google took it back;
+ * "unreadable" has both, but the system cannot decrypt them right now.
+ */
+export type GoogleStatus = "none" | "ready" | "connected" | "expired" | "unreadable";
+
+/** The connection to Google as the settings window shows it. */
+export type GoogleState = {
+  status: GoogleStatus;
+  /** What went wrong, for the user. */
+  problem?: string;
+  /** The calendars there, the user's own first. */
+  calendars: { id: string; name: string }[];
+};
+
+/**
+ * What the buttons do, which takes effect at once and not on save: open Google's page that makes the
+ * file, choose that file and connect, connect again, or give the access back.
+ */
+export type GoogleAction = "set-up" | "choose" | "connect" | "disconnect";
+
 export type SettingsApi = {
   load(): Promise<ConnectionForm>;
   save(update: ConnectionUpdate): Promise<SaveResult>;
   /** Lets the user pick a folder; undefined when they did not. */
   chooseFolder(): Promise<string | undefined>;
+  google(action?: GoogleAction): Promise<GoogleState>;
 };

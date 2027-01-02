@@ -19,6 +19,7 @@ test("the guide has the topics of the README, and nothing for those who build se
     "Diary",
     "Looking at your screen",
     "Extensions",
+    "Google calendar",
     "Keys and the log",
     "Settings",
     "New versions",
@@ -71,6 +72,7 @@ const setup = setupOf({
   tools: 2,
   system: "Windows",
   version: "1.2.3",
+  calendar: "not connected",
   quietBecause: ["these are the quiet hours"],
 });
 
