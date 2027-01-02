@@ -195,6 +195,17 @@ export function createGoogle(options: {
     }
   }
 
+  /** Ends access at Google. False, and a line in the console, when Google could not be told. */
+  async function giveBack(refreshToken: string): Promise<boolean> {
+    const response = await post(revokeAddress, { token: refreshToken }).catch(() => undefined);
+
+    if (response && !response.ok) {
+      console.warn(`Google answered ${response.status} when seien gave its access back`);
+    }
+
+    return response?.ok === true;
+  }
+
   async function token(client: Client, form: Record<string, string>) {
     const response = await post(tokenAddress, {
       client_id: client.id,
@@ -384,7 +395,7 @@ export function createGoogle(options: {
       // Nothing here uses it any more. The same client gets new access instead, which giving this back
       // would end.
       if (former.refreshToken && former.client?.id !== client.id) {
-        void post(revokeAddress, { token: former.refreshToken }).catch(() => undefined);
+        void giveBack(former.refreshToken);
       }
     },
 
@@ -415,7 +426,7 @@ export function createGoogle(options: {
         if (mine !== attempt) {
           // Giving it back ends all access of this client, so not while it is merely connecting anew.
           if (left === attempt || stored.client?.id !== client.id) {
-            await post(revokeAddress, { token: given.refreshToken }).catch(() => undefined);
+            await giveBack(given.refreshToken);
           }
 
           throw new GoogleError("You changed the connection meanwhile. Connect again.");
@@ -435,9 +446,7 @@ export function createGoogle(options: {
 
       // seien has already forgotten it. Google forgets it too, if it can be reached.
       if (refreshToken) {
-        const response = await post(revokeAddress, { token: refreshToken }).catch(() => undefined);
-
-        if (!response?.ok) {
+        if (!(await giveBack(refreshToken))) {
           throw new GoogleError(
             "Disconnected here, but Google could not be told. Remove seien in your Google account too.",
           );

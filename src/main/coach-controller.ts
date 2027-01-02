@@ -292,6 +292,7 @@ export function createCoachController(options: {
   let praised: string[] = [];
   /** What the bubble shows, or showed last. */
   let lastShown: Omit<BubbleView, "id"> | undefined;
+  let shownAt = 0;
   /** What made way for the word about an appointment, and would otherwise be lost. */
   let setAside: { by: number; view: Omit<BubbleView, "id">; asksForPlan: boolean } | undefined;
   /** The appointments that the user was told of just before they start. */
@@ -684,6 +685,7 @@ export function createCoachController(options: {
     talking = false;
     setAside = undefined;
     lastShown = view;
+    shownAt = Date.now();
     options.bubble().show({ id: viewId, ...view }, how);
   }
 
@@ -1761,12 +1763,11 @@ export function createCoachController(options: {
     return !inUse && !busy && !present.away;
   }
 
-  /** The same, but a question that was left open the day before does not hold up the morning. */
+  /** The same, but what was left open the day before does not hold up the morning. */
   const freeForDay = (present: Presence): boolean =>
     free(present) ||
-    (question !== undefined &&
-      diaryDay(new Date(question.at)) !== diaryDay(new Date()) &&
-      !(busy || talking || present.away || diary.active()));
+    (diaryDay(new Date(shownAt)) !== diaryDay(new Date()) &&
+      !(busy || present.away || diary.active()));
 
   /** Why the screen is not free for any word from seien, if it is not. */
   const engagedIn = (front: Foreground | undefined): string | undefined =>
@@ -1852,10 +1853,12 @@ export function createCoachController(options: {
 
   /**
    * Whether a word about the next appointment fits in now. It cannot wait long, so it may take the
-   * place of an open question, which comes back when the user clicks the avatar.
+   * place of an open question, which comes back when the user clicks the avatar. While a model still
+   * thinks about what to say, it waits for the next minute, or those words would take its place.
    */
   const mayRemind = (present: Presence): boolean =>
-    !(hushed() || present.away || busy || diary.active()) &&
+    // An offer to write the diary may stay unanswered all evening, and only the talk itself counts.
+    !(hushed() || present.away || busy || judging || diary.started()) &&
     !(talking && options.bubbleVisible() && Date.now() - lastTalkAt < talkPauseMs);
 
   /** Tells the user once that an appointment is about to start. True when it did. */
@@ -1892,8 +1895,10 @@ export function createCoachController(options: {
     // A question about a task is kept anyway. One with a field to type into would be gone.
     const view = options.bubbleVisible() && !question && lastShown?.input ? lastShown : undefined;
     const asksForPlan = planView === viewId;
+    const before = setAside;
     say(episode, words.day.soon(minutes, titles), closeOnly(), reminderStaysMs, undefined, plain);
-    setAside = view && { by: viewId, view, asksForPlan };
+    // Of two words in a row, the second finds the first in the bubble.
+    setAside = view ? { by: viewId, view, asksForPlan } : before && { ...before, by: viewId };
     await react(episode, { event: "soon", task: undefined, line: plain });
 
     return true;

@@ -2744,19 +2744,33 @@ describe("the choice for today", () => {
     late.coach.stop();
   });
 
-  test("a question left open the day before does not hold up the appointments", async () => {
-    const it = morning(["Tax return"]);
-    it.settings.coach!.picks = false;
-    jest.setSystemTime(new Date(2026, 11, 30, 20, 0));
-    it.coach.start();
-    await pass(1);
-    expect(it.view().text).toContain("Tax return");
-    jest.setSystemTime(new Date(2026, 11, 31, 8, 0));
-    it.calendar.today = [on(10, "Dentist")];
-    await pass(1);
-    expect(it.view().text).toContain("Dentist");
-    it.coach.stop();
-  });
+  test.each([
+    ["a question", "Tax return", ["Tax return"]],
+    ["praise for the whole day", "You did everything", []],
+  ])(
+    "%s left open the day before does not hold up the appointments",
+    async (_what, line, tasks) => {
+      const it = morning(tasks);
+      it.settings.coach!.picks = false;
+      jest.setSystemTime(new Date(2026, 11, 30, 20, 0));
+
+      if (tasks.length === 0) {
+        it.own.change([newTask("Dishes")]);
+        await it.coach.pickToday();
+        await it.press("pick-1");
+        await it.press("done");
+      }
+
+      it.coach.start();
+      await pass(1);
+      expect(it.view().text).toContain(line);
+      jest.setSystemTime(new Date(2026, 11, 31, 8, 0));
+      it.calendar.today = [on(10, "Dentist")];
+      await pass(1);
+      expect(it.view().text).toContain("Dentist");
+      it.coach.stop();
+    },
+  );
 
   test("gives way when the user may be in danger", async () => {
     const it = morning(["Tax return", "Dishes"]);
@@ -2892,9 +2906,52 @@ describe("the word before an appointment", () => {
     none.calendar.soon = [none.one];
     await pass(1);
     expect(none.told()).toBe(1);
+    // Another one follows before the user looks.
+    none.calendar.soon = [{ ...none.one, title: "Meeting" }];
+    await pass(1);
+    expect(none.view().text).toContain("Meeting");
     none.coach.openTalk();
     expect(none.view().text).toBe(plan.text);
     none.coach.stop();
+  });
+
+  test("lets a model that still thinks about the moment finish first", async () => {
+    const it = before(40);
+    it.calendar.soon = [];
+    delete it.calendar.near;
+    it.settings.coach = { diary: false, tellsDay: false, picks: false };
+    it.coach.start();
+    await pass(1);
+    await it.coach.answer(it.view().id, "close");
+    const waiting: ((response: Response) => void)[] = [];
+    globalThis.fetch = (() =>
+      new Promise((resolve) => waiting.push(resolve))) as unknown as typeof fetch;
+    await pass(15);
+    expect(waiting).toHaveLength(1);
+    it.calendar.soon = [{ ...it.one, start: new Date(Date.now() + 9 * 60_000) }];
+    await pass(1);
+    expect(it.told()).toBe(0);
+
+    globalThis.fetch = (async () => new Response("{}", { status: 400 })) as unknown as typeof fetch;
+    waiting.forEach((answer) => answer(new Response("{}", { status: 400 })));
+    await pass(3);
+    expect(it.told()).toBe(1);
+    it.coach.stop();
+  });
+
+  test("does not wait for an answer to the offer of the diary", async () => {
+    const it = before(30);
+    it.calendar.soon = [];
+    delete it.calendar.near;
+    const asked = { day: "2026-12-31", times: 99 };
+    it.settings.coach = { strength: "gentle", asked, judges: false, diaryAt: "13:00" };
+    it.coach.start();
+    await pass(1);
+    expect(it.view().buttons.map(({ action }) => action)).toContain("diary-start");
+    it.calendar.soon = [it.one];
+    await pass(3);
+    expect(it.told()).toBe(1);
+    it.coach.stop();
   });
 
   test("is not for the quiet hours or a day of rest", async () => {
