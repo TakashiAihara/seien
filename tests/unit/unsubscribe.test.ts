@@ -8,7 +8,7 @@ const good: Record<string, string[]> = {
     "mx.google.com;\r\n  dkim=pass header.i=@example.com header.s=s1 header.b=abc;\r\n  spf=pass smtp.mailfrom=x@example.com;\r\n  dmarc=pass (p=NONE) header.from=example.com",
   ],
   "DKIM-Signature": [
-    "v=1; a=rsa-sha256; d=example.com; s=s1;\r\n h=From:Subject:List-Unsubscribe:\r\n List-Unsubscribe-Post; bh=x; b=y=",
+    "v=1; a=rsa-sha256; d=example.com; s=s1;\r\n h=From:Subject:List-Unsubscribe:\r\n List-Unsubscribe-Post; bh=x; b=abc\r\n def=",
   ],
   "List-Unsubscribe": [`<mailto:stop@example.com>, <${address}>`],
   "List-Unsubscribe-Post": ["List-Unsubscribe=One-Click"],
@@ -32,10 +32,39 @@ test("one press is enough when the sender says so and has signed it", () => {
 
 test.each([
   ["it does not offer one click", { "List-Unsubscribe-Post": [] }],
-  ["the signature leaves the headers out", { "DKIM-Signature": ["d=example.com; h=From:Subject"] }],
+  [
+    "the signature leaves the headers out",
+    { "DKIM-Signature": ["d=example.com; h=From:Subject; b=abcdef="] },
+  ],
+  [
+    "a signature that did not hold covers them in the name of the same domain",
+    {
+      "DKIM-Signature": [
+        "d=example.com; h=List-Unsubscribe:List-Unsubscribe-Post; b=xyz=",
+        "d=example.com; h=From:Subject; b=abcdef=",
+      ],
+    },
+  ],
+  [
+    "another signature copies how the one that held begins",
+    {
+      "DKIM-Signature": [
+        "d=example.com; h=List-Unsubscribe:List-Unsubscribe-Post; b=abcdef=",
+        "d=example.com; h=From:Subject; b=abcdef=",
+      ],
+    },
+  ],
+  [
+    "Gmail does not say which signature held",
+    {
+      "Authentication-Results": [
+        "mx.google.com; dkim=pass header.i=@example.com; dmarc=pass header.from=example.com",
+      ],
+    },
+  ],
   [
     "another domain signed them, whose signature did not hold",
-    { "DKIM-Signature": ["d=evil.example; h=List-Unsubscribe:List-Unsubscribe-Post"] },
+    { "DKIM-Signature": ["d=evil.example; h=List-Unsubscribe:List-Unsubscribe-Post; b=abcdef="] },
   ],
 ])("the user goes to the page when %s", (_why, change: Record<string, string[]>) => {
   expect(way(change)).toEqual(page);

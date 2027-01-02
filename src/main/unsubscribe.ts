@@ -20,28 +20,46 @@ function checkedByGmail(headers: Headers): string | undefined {
 export const isGenuine = (headers: Headers): boolean =>
   /\bdmarc=pass\b/i.test(checkedByGmail(headers) ?? "");
 
-/** The domains whose signature holds. */
-const signers = (checked: string): string[] =>
-  [...checked.matchAll(/\bdkim=pass\b[^;]*?\bheader\.(?:i=[^@\s;]*@|d=)([\w.-]+)/gi)].map(
-    ([, domain]) => domain!.toLowerCase(),
+/** The signatures that hold: whose they are, and how they begin, which tells them from others. */
+const holding = (checked: string) =>
+  checked
+    .split(";")
+    .filter((result) => /\bdkim=pass\b/i.test(result))
+    .flatMap((result) => {
+      const domain = /\bheader\.(?:i=[^@\s]*@|d=)([\w.-]+)/i.exec(result)?.[1];
+      const begin = /\bheader\.b="?([\w+/=]+)/i.exec(result)?.[1];
+
+      return domain && begin ? [{ domain: domain.toLowerCase(), begin }] : [];
+    });
+
+/**
+ * Whether one of the signatures that hold covers both headers, so that nobody else added them. Anyone
+ * on the way could add a signature that only looks like it, and then neither counts.
+ */
+function isSigned(headers: Headers, checked: string): boolean {
+  const signatures = headers("DKIM-Signature").map(
+    (signature) =>
+      new Map(
+        signature.split(";").map((tag): [string, string] => {
+          const at = tag.indexOf("=");
+
+          return [tag.slice(0, at).trim().toLowerCase(), tag.slice(at + 1).replaceAll(/\s+/g, "")];
+        }),
+      ),
   );
 
-/** Whether one of the signatures that hold covers both headers, so that nobody else added them. */
-function isSigned(headers: Headers, domains: string[]): boolean {
-  return headers("DKIM-Signature").some((signature) => {
-    const tags = new Map(
-      signature.split(";").map((tag): [string, string] => {
-        const at = tag.indexOf("=");
-
-        return [tag.slice(0, at).trim().toLowerCase(), tag.slice(at + 1).replaceAll(/\s+/g, "")];
-      }),
+  return holding(checked).some(({ domain, begin }) => {
+    const same = signatures.filter(
+      (tags) => tags.get("d")?.toLowerCase() === domain && tags.get("b")?.startsWith(begin),
     );
-    const covered = (tags.get("h") ?? "").toLowerCase().split(":");
 
     return (
-      domains.includes((tags.get("d") ?? "").toLowerCase()) &&
-      covered.includes("list-unsubscribe") &&
-      covered.includes("list-unsubscribe-post")
+      same.length > 0 &&
+      same.every((tags) => {
+        const covered = (tags.get("h") ?? "").toLowerCase().split(":");
+
+        return covered.includes("list-unsubscribe") && covered.includes("list-unsubscribe-post");
+      })
     );
   });
 }
@@ -90,7 +108,7 @@ export function wayOutOf(headers: Headers): WayOut | undefined {
     );
 
     return {
-      kind: oneClick && isSigned(headers, signers(checked)) ? "one-click" : "page",
+      kind: oneClick && isSigned(headers, checked) ? "one-click" : "page",
       address,
     };
   }
