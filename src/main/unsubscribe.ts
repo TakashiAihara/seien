@@ -42,7 +42,11 @@ function isSigned(headers: Headers, domains: string[]): boolean {
   });
 }
 
-/** An address on the open web. What a mail says must not reach into the user's own network. */
+/**
+ * An address on the open web, going by its name. What a mail says must not reach into the user's own
+ * network. A public name can still lead there, and then only a server with a certificate for that
+ * name would be heard.
+ */
 function onTheWeb(text: string): string | undefined {
   const url = URL.parse(text);
 

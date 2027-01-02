@@ -225,7 +225,7 @@ export function createMailbox(options: {
   let source: MailSource | undefined;
   let readAt: number | undefined;
   let reading = false;
-  /** A newsletter with its way out, ready to be asked about, and those without one. */
+  /** A newsletter with its way out, ready to be asked about, and the mails without one. */
   let offer: Extract<Notice, { kind: "newsletter" }> | undefined;
   let hopeless = new Set<string>();
   /** Counts the resets, so that an answer from before is not kept. */
@@ -265,7 +265,7 @@ export function createMailbox(options: {
 
     const candidates = unopenedOf(read, new Date(clock()))
       .map((mail) => ({ mail, key: senderKey(mail) }))
-      .filter(({ key }) => isOpen(key, clock()) && !hopeless.has(key));
+      .filter(({ key, mail }) => isOpen(key, clock()) && !hopeless.has(mail.id));
 
     for (const { mail, key } of candidates.slice(0, lookInto)) {
       if (offer?.key === key) {
@@ -278,7 +278,8 @@ export function createMailbox(options: {
         return { kind: "newsletter", key, mail, way };
       }
 
-      hopeless.add(key);
+      // The next mail of the same sender may have one.
+      hopeless.add(mail.id);
     }
 
     return undefined;
@@ -332,10 +333,15 @@ export function createMailbox(options: {
         mails = read;
       }
 
-      const found = await findOffer(current, read);
+      try {
+        const found = await findOffer(current, read);
 
-      if (started === generation) {
-        offer = found;
+        if (started === generation) {
+          offer = found;
+        }
+      } catch (error) {
+        // The mail itself was read, and the next look tries again.
+        console.warn("Could not look for a way out of a newsletter", error);
       }
     } catch (error) {
       if (started === generation) {

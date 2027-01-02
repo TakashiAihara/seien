@@ -83,6 +83,7 @@ function mailbox(mails: Mail[], file = join(mkdtempSync(join(tmpdir(), "seien-ma
     looked: 0,
     on: true,
     fails: false,
+    stuck: false,
     complete: true,
     wants: { answers: true, newsletters: true },
     way: { kind: "mail" } as WayOut | undefined,
@@ -100,6 +101,11 @@ function mailbox(mails: Mail[], file = join(mkdtempSync(join(tmpdir(), "seien-ma
     },
     async wayOut() {
       it.looked += 1;
+
+      if (it.stuck) {
+        throw new Error("asked too much");
+      }
+
       return it.way;
     },
     forget: () => void (it.forgets += 1),
@@ -269,4 +275,28 @@ test("does not ask when there is no way out, when more is to come, or when it is
   expect(box.next()).toBeDefined();
   it.wants.newsletters = false;
   expect(box.next()).toBeUndefined();
+});
+
+test("looks for a way out again in the next mail, and after a look that failed", async () => {
+  const all = issues(4);
+  const { it, box, failed } = mailbox(all);
+  it.stuck = true;
+  await box.refresh();
+  expect(box.next()).toBeUndefined();
+  // The mail itself was read, so this is no reason to slow down or to tell the user.
+  expect(failed).toEqual([]);
+
+  it.stuck = false;
+  it.way = undefined;
+  it.at += hour;
+  await box.refresh();
+  it.at += hour;
+  await box.refresh();
+  expect(it.looked).toBe(2);
+
+  it.way = { kind: "mail" };
+  all.unshift({ ...all[0]!, id: "the-next", at: new Date(now) });
+  it.at += hour;
+  await box.refresh();
+  expect(box.next()).toMatchObject({ kind: "newsletter", mail: { id: "the-next" } });
 });
