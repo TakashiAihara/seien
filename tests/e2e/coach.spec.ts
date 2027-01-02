@@ -1446,9 +1446,9 @@ test("asks whether to stop a newsletter that nobody opens, and stops it on a pre
     "List-Unsubscribe": "<https://news.example.com/stop?u=1>",
     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     "Authentication-Results":
-      "mx.google.com; dkim=pass header.i=@example.com; dmarc=pass header.from=example.com",
+      "mx.google.com; dkim=pass header.i=@example.com header.b=yyyy; dmarc=pass header.from=example.com",
     "DKIM-Signature":
-      "v=1; d=example.com; h=From:List-Unsubscribe:List-Unsubscribe-Post; bh=x; b=y",
+      "v=1; d=example.com; h=From:List-Unsubscribe:List-Unsubscribe-Post; bh=x; b=yyyyzzzz",
   };
   const week = 7 * 24 * 60 * 60_000;
   const google = await fakeGoogle({
