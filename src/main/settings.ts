@@ -49,6 +49,8 @@ export type CoachSettings = {
   tellsNext?: boolean;
   /** Whether it tells of mail that seems to wait for an answer, when the user lets it see that. */
   tellsMail?: boolean;
+  /** Whether it asks about newsletters that the user never opens. */
+  stopsMail?: boolean;
   /** The calendars that count; the user's own one when absent. */
   calendars?: string[];
   /** Whether the decision model is told which app the user is in; not unless they say so. */
@@ -203,6 +205,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (source.tellsMail === false) {
     coach.tellsMail = false;
+  }
+
+  if (source.stopsMail === false) {
+    coach.stopsMail = false;
   }
 
   if (nonEmptyString(source.toldDayOn)) {

@@ -36,6 +36,7 @@ const valid: ConnectionUpdate = {
   tellsDay: true,
   tellsNext: true,
   tellsMail: true,
+  stopsMail: true,
   calendars: ["primary"],
   diaryAt: "21:00",
   diaryFolder: "",

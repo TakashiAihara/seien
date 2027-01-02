@@ -201,9 +201,9 @@ export function fakeGoogle({
       }
 
       if (pathname.endsWith("/messages")) {
-        const label = searchParams.get("labelIds") ?? "";
+        const wanted = searchParams.getAll("labelIds");
         const messages = Object.entries(mails)
-          .filter(([, { labels }]) => labels.includes(label))
+          .filter(([, { labels }]) => wanted.every((label) => labels.includes(label)))
           .map(([id]) => ({ id, threadId: id.split("-")[0] }));
         return { status: 200, body: { messages } };
       }

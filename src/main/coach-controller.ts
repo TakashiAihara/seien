@@ -55,7 +55,7 @@ import {
   writeStep,
 } from "./llm";
 import type { Look } from "./look";
-import type { Mail, Mailbox } from "./mail";
+import type { Mail, Mailbox, Notice } from "./mail";
 import type { MaterialStore, ReactionAnswer } from "./material";
 import type { Memory, NoteChange, Notes } from "./memory";
 import type { Presence } from "./presence";
@@ -244,6 +244,9 @@ export function createCoachController(options: {
     /** Whether the user lets seien see who wrote to them. */
     connected(): boolean;
     open(mail: Mail): void;
+    openPage(address: string): void;
+    /** Asks the sender of a newsletter to stop it. False when they did not take it. */
+    unsubscribe(address: string): Promise<boolean>;
   };
   /** Looks at the window in front, if the user allows that; it may fail. */
   look: () => Promise<Look | undefined>;
@@ -307,7 +310,7 @@ export function createCoachController(options: {
     | { by: number; view: Omit<BubbleView, "id">; asksForPlan: boolean; ofDiary: boolean }
     | undefined;
   /** The mail the bubble speaks of, or last spoke of. */
-  let mailShown: { viewId: number; mail: Mail; episode: Episode } | undefined;
+  let mailShown: { viewId: number; notice: Notice; episode: Episode } | undefined;
   let lastMailAt = 0;
   /** The appointments that the user was told of just before they start. */
   const announcedNext = new Set<string>();
@@ -1924,27 +1927,117 @@ export function createCoachController(options: {
     return true;
   }
 
-  /** Tells the user of a mail that seems to wait for an answer. */
-  async function tellOfMail(mail: Mail): Promise<void> {
-    const { locale } = options;
+  /** What the avatar says of a mail, and the same without who wrote it and what it is about. */
+  function wordsOf(notice: Notice): {
+    shown: string;
+    plain: string;
+    buttons: BubbleView["buttons"];
+  } {
+    const { from, subject } = notice.mail;
+    const name = spokenTitle(from.name || from.address, options.locale, from.address);
+    const later = { action: "mail-later" as const, label: words.mail.later };
+
+    if (notice.kind === "answer") {
+      return {
+        shown: words.mail.waits(name, spokenTitle(subject, options.locale, words.mail.untitled)),
+        plain: words.mail.waitsPlain,
+        buttons: [
+          { action: "mail-open", label: words.mail.open },
+          later,
+          { action: "mail-none", label: words.mail.none },
+        ],
+      };
+    }
+
+    const { way } = notice;
+    const [how, label] =
+      way.kind === "one-click"
+        ? [words.mail.stopAsk, words.mail.stop]
+        : way.kind === "page"
+          ? [words.mail.stopPage(new URL(way.address).hostname), words.mail.openPage]
+          : [words.mail.stopByMail, words.mail.openMail];
+
+    return {
+      shown: `${words.mail.unopened(name)}${options.locale === "ja" ? "" : " "}${how}`,
+      plain: words.mail.unopenedPlain,
+      buttons: [
+        { action: "mail-stop", label },
+        { action: "mail-keep", label: words.mail.keep },
+        later,
+      ],
+    };
+  }
+
+  /** Tells the user of a mail that seems to wait for an answer, or of a newsletter nobody opens. */
+  async function tellOfMail(notice: Notice): Promise<void> {
     const episode = options.log.episode();
-    const from = spokenTitle(mail.from.name || mail.from.address, locale, mail.from.address);
-    const subject = spokenTitle(mail.subject, locale, words.mail.untitled);
-    const buttons: BubbleView["buttons"] = [
-      { action: "mail-open", label: words.mail.open },
-      { action: "mail-later", label: words.mail.later },
-      { action: "mail-none", label: words.mail.none },
-    ];
-    const plain = words.mail.waitsPlain;
-    say(episode, words.mail.waits(from, subject), buttons, mailStaysMs, undefined, plain);
-    mailShown = { viewId, mail, episode };
+    const { shown, plain, buttons } = wordsOf(notice);
+    say(episode, shown, buttons, mailStaysMs, undefined, plain);
+    mailShown = { viewId, notice, episode };
     lastMailAt = Date.now();
-    options.mail.told(mail);
+    options.mail.told(notice);
     await react(episode, { event: "mail", task: undefined, line: plain });
   }
 
+  /** Does what the user chose for a newsletter: asks its sender, or leads the user to where they can. */
+  async function stopNewsletter(
+    notice: Extract<Notice, { kind: "newsletter" }>,
+    episode: Episode,
+  ): Promise<void> {
+    const { way, mail } = notice;
+
+    if (way.kind !== "one-click") {
+      options.bubble().hide();
+      options.mail.settle(notice);
+
+      if (way.kind === "page") {
+        options.mail.openPage(way.address);
+      } else {
+        options.mail.open(mail);
+      }
+
+      return;
+    }
+
+    say(episode, words.mail.stopping, []);
+    const asking = viewId;
+    let stopped = false;
+
+    try {
+      stopped = await options.mail.unsubscribe(way.address);
+    } catch (error) {
+      console.warn("Could not unsubscribe", error);
+    }
+
+    episode.record("unsubscribed", { stopped });
+
+    if (stopped) {
+      options.mail.settle(notice);
+    }
+
+    // Something else may have come up meanwhile.
+    if (viewId !== asking) {
+      return;
+    }
+
+    if (stopped) {
+      say(episode, words.mail.stopped, [], 15_000);
+      await react(episode, { event: "mail", task: undefined, line: words.mail.stopped });
+      return;
+    }
+
+    // The same address shows a page when it is opened.
+    const byPage: Notice = { ...notice, way: { kind: "page", address: way.address } };
+    const { buttons } = wordsOf(byPage);
+    const host = words.mail.stopPage(new URL(way.address).hostname);
+    const plain = words.mail.notStopped;
+    say(episode, `${plain}\n${host}`, buttons, mailStaysMs, undefined, plain);
+    mailShown = { viewId, notice: byPage, episode };
+    await react(episode, { event: "error", task: undefined, line: plain });
+  }
+
   /** The mail to speak of now. It is no hurry, so it keeps its distance from everything else. */
-  function mailDue(present: Presence): Mail | undefined {
+  function mailDue(present: Presence): Notice | undefined {
     const talkedLately = Date.now() - Math.max(lastAskAt, lastTalkAt) < quietAfterAskMs;
 
     return judging || talkedLately || !free(present) ? undefined : options.mail.next();
@@ -2048,10 +2141,10 @@ export function createCoachController(options: {
 
     if (mailDue(present)) {
       const front = await options.foreground();
-      const mail = mailDue(options.presence());
+      const notice = mailDue(options.presence());
 
-      if (mail && !covered(front)) {
-        await tellOfMail(mail);
+      if (notice && !covered(front)) {
+        await tellOfMail(notice);
       }
 
       return;
@@ -2431,19 +2524,25 @@ export function createCoachController(options: {
 
       if (action.startsWith("mail-")) {
         if (mailShown?.viewId === answeredView) {
-          const { mail, episode } = mailShown;
+          const { notice, episode } = mailShown;
           mailShown = undefined;
-          options.bubble().hide();
           episode.record("answered", { answer: action });
 
+          if (action === "mail-stop" && notice.kind === "newsletter") {
+            await stopNewsletter(notice, episode);
+            return;
+          }
+
+          options.bubble().hide();
+
           if (action === "mail-later") {
-            options.mail.later(mail);
+            options.mail.later(notice);
           } else {
-            options.mail.settle(mail);
+            options.mail.settle(notice);
           }
 
           if (action === "mail-open") {
-            options.mail.open(mail);
+            options.mail.open(notice.mail);
           }
         }
 

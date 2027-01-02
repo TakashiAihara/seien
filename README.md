@@ -212,25 +212,33 @@ seien works without Google. To let it go by your calendar, connect it once, unde
 
 ### Gmail
 
-Once Google is connected, seien can also tell you of a mail that seems to wait for your answer. This is off until
-you press `Let seien see who writes to me…` under Google in the settings and tick both boxes at Google. It needs no new
-file.
+Once Google is connected, seien can also tell you of a mail that seems to wait for your answer, and ask whether to
+stop a newsletter that you never open. This is off until you press `Let seien see who writes to me…` under Google in
+the settings and tick both boxes at Google. It needs no new file.
 
-- seien sees who wrote to whom, when, the subject, and whether a program sent it. It asks Google for the narrowest
-  access there is, with which Google does not hand out what a mail says, nor its attachments. It cannot write,
-  send, move or delete anything.
+- seien sees who wrote to whom, when, the subject, whether you opened it, and what the mail says about its sender. It
+  asks Google for the narrowest access there is, with which Google does not hand out what a mail says, nor its
+  attachments. It cannot write, send, move or delete anything in your mailbox.
 - A mail seems to wait when it is addressed to you, comes from somebody you have written to before, and is still
   the last one of its thread in your inbox four hours later. After seven days it no longer counts. Newsletters,
   lists and mail from programs never do. To tell a question from a mere thank-you, seien would have to read the mail,
   so it may bring up the latter too; and it does not bring up people who write to you for the first time.
-- It brings up one mail at a time, at most one an hour and three a day, and only when it may speak at all. `Open it`
-  shows the mail in your browser, `Later` brings it back after three hours, and `No answer needed` ends it. Without an
-  answer it comes back once.
+- `Open it` shows the mail in your browser, `Later` brings it back after three hours, and `No answer needed` ends it.
+  Without an answer it comes back once.
+- A newsletter counts as never opened when at least four issues from its sender lie in your inbox, over ten days or
+  more, and you opened and starred none of them. seien asks about one a day at most. `Stop it` sends the sender the one
+  request that the mail itself offers for this. Where the sender wants you to confirm on a page, the button opens that page
+  in your browser instead, and where only a mail helps, it opens Gmail, which has a button for that. `Keep it` ends the
+  question, and `Later` brings it back after a week. Nothing is stopped before you press.
+- When Gmail could not confirm that a newsletter comes from where it says, seien does not touch it, because any answer
+  would only tell its sender that you are there.
+- seien brings up one of these at a time, at most one an hour and three a day, and only when it may speak at all.
 - Names and subjects are for you alone. seien shows them in the bubble, without web addresses, and keeps them out of
   its log, its memory and every model. They are not saved either: `mail.json` in the app's data folder holds only
-  Google's ids of the mails you were told of.
-- It looks every ten minutes while you are at the computer, at the newest 300 mails of your inbox and the newest 300 you
-  sent. Turn `Tell me of a mail that seems to wait for my answer` off, and it does not look at all.
+  Google's ids of the mails you were told of, and a fingerprint of the senders of newsletters you were asked about.
+- It looks every ten minutes while you are at the computer, at the newest 500 mails of your inbox and the newest 300 you
+  sent. Turn `Tell me of a mail that seems to wait for my answer` and `Ask me whether to stop a newsletter I never open`
+  off, and it does not look at all.
 
 ### Keys and the log
 
@@ -266,7 +274,7 @@ file.
   - `Forget when I was asked and how I answered` clears that record.
 - Google: the buttons described under Google calendar, `Stay quiet before and during my appointments`,
   `Tell me in the morning what is on today`, `Tell me ten minutes before an appointment starts`,
-  `Tell me of a mail that seems to wait for my answer`, and the
+  `Tell me of a mail that seems to wait for my answer`, `Ask me whether to stop a newsletter I never open`, and the
   calendars that count.
 - Looking at my screen: `Let the avatar look at the window I am using`, `Only in these apps, one per line`, and
   `Cheer me on about what I am doing now and then`.

@@ -52,6 +52,8 @@ export type ConnectionForm = {
   tellsNext: boolean;
   /** Whether it tells of mail that seems to wait for an answer. */
   tellsMail: boolean;
+  /** Whether it asks about newsletters that the user never opens. */
+  stopsMail: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
@@ -123,6 +125,8 @@ export type ConnectionUpdate = {
   tellsNext: boolean;
   /** Whether it tells of mail that seems to wait for an answer. */
   tellsMail: boolean;
+  /** Whether it asks about newsletters that the user never opens. */
+  stopsMail: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;

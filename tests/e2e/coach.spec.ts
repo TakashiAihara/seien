@@ -1303,7 +1303,7 @@ async function standInForGoogle(app: ElectronApplication, google: Fake, file: st
       const real = globalThis.fetch;
       globalThis.fetch = ((address: string, init?: RequestInit) => {
         const { hostname, pathname, search } = new URL(address);
-        const ours = hostname.endsWith(".googleapis.com");
+        const ours = hostname.endsWith(".googleapis.com") || hostname === "news.example.com";
 
         return real(ours ? `${url}${pathname}${search}` : address, init);
       }) as typeof fetch;
@@ -1417,6 +1417,8 @@ test("tells of a mail that waits for an answer, and keeps its words to itself", 
     await expect(bubble.locator("#text")).toHaveText(
       "佐藤花子 さんから「来週の打ち合わせの場所」が届いています。返事を待っているかもしれません。",
     );
+    // The line is typed out letter by letter.
+    await bubble.waitForTimeout(2_500);
     await bubble.screenshot({ path: testInfo.outputPath("mail.png") });
     await bubble.getByRole("button", { name: "開く" }).click();
     await expect.poll(() => isBubbleVisible(app)).toBe(false);
@@ -1430,6 +1432,73 @@ test("tells of a mail that waits for an answer, and keeps its words to itself", 
     for (const word of ["佐藤", "hanako", "打ち合わせ"]) {
       expect(kept).not.toContain(word);
     }
+  } finally {
+    await quit(app);
+  }
+});
+
+test("asks whether to stop a newsletter that nobody opens, and stops it on a press", async ({}, testInfo) => {
+  test.setTimeout(200_000);
+  const headers = {
+    From: "Example News <news@example.com>",
+    To: "me@example.com",
+    Subject: "今週のお買い得",
+    "List-Unsubscribe": "<https://news.example.com/stop?u=1>",
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    "Authentication-Results":
+      "mx.google.com; dkim=pass header.i=@example.com; dmarc=pass header.from=example.com",
+    "DKIM-Signature":
+      "v=1; d=example.com; h=From:List-Unsubscribe:List-Unsubscribe-Post; bh=x; b=y",
+  };
+  const week = 7 * 24 * 60 * 60_000;
+  const google = await fakeGoogle({
+    mails: Object.fromEntries(
+      [0, 1, 2, 3].map((age) => [
+        `c${age}-1`,
+        { labels: ["INBOX", "UNREAD"], at: new Date(Date.now() - 60_000 - age * week), headers },
+      ]),
+    ),
+  });
+  fakes = [google];
+  const userData = testInfo.outputPath("user-data");
+  const asked = { day: diaryDay(new Date()), times: 99 };
+  seed(userData, { picks: false, diary: false, strength: "gentle", asked });
+  const { app } = await start(userData);
+
+  try {
+    await standInForGoogle(app, google, testInfo.outputPath("client.json"));
+    const settings = await openSettings(app);
+    await settings.locator('[data-google="choose"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
+    await settings.locator('[data-google="mail"]').click();
+    await expect(settings.locator("#mailStatus")).toHaveText("seien can see who wrote to you.");
+
+    await expect.poll(() => isBubbleVisible(app), { timeout: 130_000 }).toBe(true);
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toHaveText(
+      "「Example News」のメールは、しばらく開いていないようです。もう届かないようにしますか？",
+    );
+    // The line is typed out letter by letter.
+    await bubble.waitForTimeout(2_500);
+    await bubble.screenshot({ path: testInfo.outputPath("newsletter.png") });
+    const stops = () => google.requests.filter(({ path }) => path.startsWith("/stop"));
+    expect(stops()).toEqual([]);
+    await bubble.getByRole("button", { name: "止める" }).click();
+    await expect(bubble.locator("#text")).toHaveText(
+      "解除を頼みました。数日のうちに届かなくなるはずです。",
+    );
+    await bubble.waitForTimeout(2_500);
+    await bubble.screenshot({ path: testInfo.outputPath("stopped.png") });
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0]).toMatchObject({
+      method: "POST",
+      path: "/stop?u=1",
+      body: "List-Unsubscribe=One-Click",
+    });
+    expect(stops()[0]!.headers).not.toHaveProperty("authorization");
+
+    const kept = [readLog(userData).text, readFileSync(join(userData, "mail.json"), "utf8")].join();
+    expect(kept).not.toMatch(/Example News|news@|news\.example|お買い得/);
   } finally {
     await quit(app);
   }

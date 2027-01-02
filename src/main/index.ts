@@ -50,6 +50,7 @@ import { createForegroundReader, type Foreground } from "./foreground";
 import { pictureOf } from "./screen";
 import { createHistory } from "./history";
 import { createJournal } from "./journal";
+import { unsubscribe } from "./unsubscribe";
 import { createUpdater } from "./updater";
 import { isCandidate } from "./updates";
 import { createLook } from "./look";
@@ -472,9 +473,16 @@ if (!app.requestSingleInstanceLock()) {
     const appointmentNear = () =>
       settings.coach?.quietInAppointments === false ? undefined : agenda.near();
     const gmail = createGmail(google);
+    const wantsMail = () => ({
+      answers: settings.coach?.tellsMail !== false,
+      newsletters: settings.coach?.stopsMail !== false,
+    });
     const mailbox = createMailbox({
       source: () =>
-        google.allows("mail") && settings.coach?.tellsMail !== false ? gmail : undefined,
+        google.allows("mail") && (wantsMail().answers || wantsMail().newsletters)
+          ? gmail
+          : undefined,
+      wants: wantsMail,
       file: join(app.getPath("userData"), "mail.json"),
       dayOf: diaryDay,
       failed(error) {
@@ -551,6 +559,8 @@ if (!app.requestSingleInstanceLock()) {
         ...mailbox,
         connected: () => google.allows("mail"),
         open: ({ link }) => void shell.openExternal(link),
+        openPage: (address) => void shell.openExternal(address),
+        unsubscribe,
       },
       look: createLook({
         apps: () => (settings.coach?.looks ? settings.coach.looksAt : undefined),
@@ -688,6 +698,7 @@ if (!app.requestSingleInstanceLock()) {
           tellsDay: coachSettings.tellsDay !== false,
           tellsNext: coachSettings.tellsNext !== false,
           tellsMail: coachSettings.tellsMail !== false,
+          stopsMail: coachSettings.stopsMail !== false,
           calendars: coachSettings.calendars ?? [ownCalendar],
           seenApps: [...seenApps],
           seenCalls: [...seenCalls],
@@ -760,7 +771,10 @@ if (!app.requestSingleInstanceLock()) {
           void agenda.reset();
         }
 
-        if (before.coach.tellsMail !== after.coach.tellsMail) {
+        if (
+          before.coach.tellsMail !== after.coach.tellsMail ||
+          before.coach.stopsMail !== after.coach.stopsMail
+        ) {
           void mailbox.reset();
         }
 

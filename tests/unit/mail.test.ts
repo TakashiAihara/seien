@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createMailbox, type Mail, type Mails, waitingOf } from "../../src/main/mail";
+import { createMailbox, type Mail, type Mails, unopenedOf, waitingOf } from "../../src/main/mail";
+import type { WayOut } from "../../src/main/unsubscribe";
 
 const hour = 60 * 60_000;
 const now = new Date("2026-12-31T12:00:00Z");
@@ -24,6 +25,9 @@ const mail = (change: Partial<Mail> & { hours?: number } = {}): Mail => {
     subject: "Secret plans",
     own: false,
     machine: false,
+    unread: false,
+    starred: false,
+    newsletter: false,
     link: "https://mail.example",
     ...rest,
   };
@@ -72,7 +76,17 @@ test("an answer ends the wait, and a new mail starts it again", () => {
 });
 
 function mailbox(mails: Mail[], file = join(mkdtempSync(join(tmpdir(), "seien-mail-")), "m.json")) {
-  const it = { at: now.getTime(), reads: 0, forgets: 0, on: true, fails: false, complete: true };
+  const it = {
+    at: now.getTime(),
+    reads: 0,
+    forgets: 0,
+    looked: 0,
+    on: true,
+    fails: false,
+    complete: true,
+    wants: { answers: true, newsletters: true },
+    way: { kind: "mail" } as WayOut | undefined,
+  };
   const failed: unknown[] = [];
   const source = {
     async read() {
@@ -84,11 +98,16 @@ function mailbox(mails: Mail[], file = join(mkdtempSync(join(tmpdir(), "seien-ma
 
       return { ...box(mails), complete: it.complete };
     },
+    async wayOut() {
+      it.looked += 1;
+      return it.way;
+    },
     forget: () => void (it.forgets += 1),
   };
   const open = () =>
     createMailbox({
       source: () => (it.on ? source : undefined),
+      wants: () => it.wants,
       file,
       dayOf: (at) => at.toISOString().slice(0, 10),
       failed: (error) => failed.push(error),
@@ -105,16 +124,17 @@ test("speaks of one an hour, and of three a day at most", async () => {
   await box.refresh();
 
   for (const one of mails.slice(0, 3)) {
-    expect(box.next()?.id).toBe(one.id);
-    box.told(box.next()!);
-    box.settle(one);
+    expect(box.next()?.mail.id).toBe(one.id);
+    const notice = box.next()!;
+    box.told(notice);
+    box.settle(notice);
     expect(box.next()).toBeUndefined();
     it.at += hour;
   }
 
   expect(box.next()).toBeUndefined();
   it.at = Date.parse("2027-01-01T01:00:00Z");
-  expect(box.next()?.id).toBe(mails[3]!.id);
+  expect(box.next()?.mail.id).toBe(mails[3]!.id);
 });
 
 test("comes back once without an answer, as often as the user says later, and keeps no words", async () => {
@@ -125,11 +145,12 @@ test("comes back once without an answer, as often as the user says later, and ke
   it.at += 2 * hour;
   expect(box.next()).toBeUndefined();
   it.at += hour;
-  box.told(box.next()!);
-  box.later(one);
+  const notice = box.next()!;
+  box.told(notice);
+  box.later(notice);
   it.at += 3 * hour;
-  expect(box.next()?.id).toBe(one.id);
-  box.told(one);
+  expect(box.next()?.mail.id).toBe(one.id);
+  box.told(box.next()!);
   it.at += 24 * hour;
   expect(box.next()).toBeUndefined();
 
@@ -166,5 +187,86 @@ test("forgets everything when the user does not want it any more", async () => {
   await box.refresh();
   expect(it.forgets).toBe(1);
   it.on = true;
+  expect(box.next()).toBeUndefined();
+});
+
+/** Issues of a newsletter, one each week, the newest of yesterday. */
+const issues = (number: number, change: Partial<Mail> = {}, address = "news@example.com") =>
+  Array.from({ length: number }, (_, index) =>
+    mail({
+      hours: 24 + index * 7 * 24,
+      from: { name: "News", address },
+      machine: true,
+      newsletter: true,
+      unread: true,
+      ...change,
+    }),
+  );
+const day = 24 * hour;
+
+test.each([
+  ["nobody opens", issues(4), true],
+  ["came too seldom to tell", issues(3), false],
+  ["came all at once", issues(4).map((one) => ({ ...one, at: new Date(+now - day) })), false],
+  ["was opened once", issues(5).with(2, issues(1, { unread: false })[0]!), false],
+  ["has a starred issue", issues(5).with(2, issues(1, { starred: true })[0]!), false],
+  [
+    "ended by itself",
+    issues(5).map((one) => ({ ...one, at: new Date(+one.at - 30 * day) })),
+    false,
+  ],
+  ["cannot be stopped", issues(5, { newsletter: false }), false],
+  ["comes from somebody the user writes to", issues(5, {}, "hanako@example.com"), false],
+])("a newsletter that %s", (_what, mails, never) => {
+  expect(unopenedOf(box(mails), now).map(({ id }) => id)).toEqual(never ? [mails[0]!.id] : []);
+});
+
+test("asks about one newsletter a day, after the people who wait", async () => {
+  const waits = mail();
+  const [a, b] = [issues(5, {}, "a@example.com"), issues(4, {}, "b@example.com")];
+  const { it, box, file } = mailbox([waits, ...a, ...b]);
+  await box.refresh();
+  expect(box.next()).toMatchObject({ kind: "answer", mail: { id: waits.id } });
+  box.settle(box.next()!);
+  const first = box.next()!;
+  // Unopened for the longest time.
+  expect(first).toMatchObject({
+    kind: "newsletter",
+    mail: { id: a[0]!.id },
+    way: { kind: "mail" },
+  });
+  box.told(first);
+  box.settle(first);
+  it.at += 12 * hour;
+  await box.refresh();
+  expect(box.next()).toBeUndefined();
+  it.at += 12 * hour;
+  expect(box.next()).toMatchObject({ kind: "newsletter", mail: { id: b[0]!.id } });
+  box.later(box.next()!);
+  it.at += 6 * day;
+  expect(box.next()).toBeUndefined();
+  it.at += day;
+  expect(box.next()).toBeDefined();
+  expect(readFileSync(file, "utf8")).not.toMatch(/@|News/);
+});
+
+test("does not ask when there is no way out, when more is to come, or when it is not wanted", async () => {
+  const { it, box } = mailbox(issues(5));
+  it.way = undefined;
+  await box.refresh();
+  expect(box.next()).toBeUndefined();
+  it.at += hour;
+  await box.refresh();
+  // It was looked into once.
+  expect(it.looked).toBe(1);
+
+  it.way = { kind: "mail" };
+  it.complete = false;
+  await box.reset();
+  expect(box.next()).toBeUndefined();
+  it.complete = true;
+  await box.reset();
+  expect(box.next()).toBeDefined();
+  it.wants.newsletters = false;
   expect(box.next()).toBeUndefined();
 });

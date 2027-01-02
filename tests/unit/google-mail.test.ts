@@ -49,9 +49,9 @@ function gmail(messages: Record<string, Message>) {
       }
 
       if (pathname.endsWith("/messages")) {
-        const label = searchParams.get("labelIds")!;
+        const wanted = searchParams.getAll("labelIds");
         const listed = Object.entries(it.messages).filter(([, { labels }]) =>
-          labels.includes(label),
+          wanted.every((label) => labels.includes(label)),
         );
         return listed.length === 0
           ? {}
@@ -97,6 +97,9 @@ test("asks for the headers alone, and for each mail once", async () => {
     subject: "Lunch",
     own: false,
     machine: false,
+    unread: false,
+    starred: false,
+    newsletter: false,
     link: "https://mail.google.com/mail/?authuser=me%40example.com#all/t-a",
   });
 
@@ -151,6 +154,22 @@ test("looks at a full mailbox in several rounds, what the user sent lately first
   expect(gets()).toBe(150);
   expect(await source.read()).toMatchObject({ complete: true, unsure: [] });
   expect(gets()).toBe(240);
+});
+
+test("knows at each look what was opened since", async () => {
+  const headers = { From: "news@example.com", "List-Unsubscribe": "<mailto:stop@example.com>" };
+  const { it, source, gets } = gmail({ a: { labels: ["INBOX", "UNREAD", "STARRED"], headers } });
+  const [mail] = (await source.read()).mails;
+  expect(mail).toMatchObject({ unread: true, starred: true, newsletter: true, machine: true });
+  it.messages.a!.labels = ["INBOX"];
+  expect((await source.read()).mails[0]).toMatchObject({ unread: false, starred: false });
+  expect(gets()).toBe(1);
+
+  // No word from Gmail on where it is from.
+  expect(await source.wayOut(mail!)).toBeUndefined();
+  headers["Authentication-Results" as keyof typeof headers] = "mx.google.com; dmarc=pass";
+  expect(await source.wayOut(mail!)).toEqual({ kind: "mail" });
+  expect(it.asked.at(-1)!.searchParams.getAll("metadataHeaders")).toContain("DKIM-Signature");
 });
 
 test("passes over a mail that is gone, and keeps what it has when Google says stop", async () => {

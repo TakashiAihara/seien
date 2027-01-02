@@ -33,6 +33,9 @@ export const bubbleActions = [
   "mail-open",
   "mail-later",
   "mail-none",
+  // A newsletter that the user never opens.
+  "mail-stop",
+  "mail-keep",
   // The evening talk about the day, in which seien writes the diary.
   "diary-start",
   "diary-skip",

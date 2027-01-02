@@ -136,6 +136,7 @@ function render(current: ConnectionForm): void {
   field("tellsDay").checked = current.tellsDay;
   field("tellsNext").checked = current.tellsNext;
   field("tellsMail").checked = current.tellsMail;
+  field("stopsMail").checked = current.stopsMail;
 
   for (const box of form.querySelectorAll<HTMLInputElement>('input[name="calendar"]')) {
     box.checked = chosen.includes(box.value);
@@ -243,6 +244,7 @@ form.addEventListener("submit", (event) => {
       tellsDay: field("tellsDay").checked,
       tellsNext: field("tellsNext").checked,
       tellsMail: field("tellsMail").checked,
+      stopsMail: field("stopsMail").checked,
       calendars: calendarsChosen(),
       cheers: field("cheers").checked,
       picks: field("picks").checked,
