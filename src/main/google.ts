@@ -378,7 +378,14 @@ export function createGoogle(options: {
       const client = readClient(text);
       attempt += 1;
       giveUp?.();
+      const former = stored;
       save({ client, services: [] });
+
+      // Nothing here uses it any more. The same client gets new access instead, which giving this back
+      // would end.
+      if (former.refreshToken && former.client?.id !== client.id) {
+        void post(revokeAddress, { token: former.refreshToken }).catch(() => undefined);
+      }
     },
 
     async connect(services) {
