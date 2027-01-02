@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { type ElectronApplication, type Page, expect, test } from "@playwright/test";
 import { makeVrm } from "../fixtures/make-vrm";
 import { launch, quit } from "./app";
+import { diaryDay } from "../../src/main/diary";
 import { type Fake, fakeClaude, fakeDecider, fakeGoogle, fakeKaneo } from "./fakes";
 
 const kaneoKey = "kaneo-test-key";
@@ -1332,7 +1333,9 @@ test("says what is on today and what starts soon, and keeps the titles to itself
   });
   fakes = [google];
   const userData = testInfo.outputPath("user-data");
-  seed(userData, { picks: false, diary: false, tellsDay: true });
+  // It asked enough for today, so that no ask comes before the appointment.
+  const asked = { day: diaryDay(new Date()), times: 99 };
+  seed(userData, { picks: false, diary: false, strength: "gentle", asked });
   const { app } = await start(userData);
 
   try {

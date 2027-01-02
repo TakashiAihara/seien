@@ -290,6 +290,10 @@ export function createCoachController(options: {
   let lately: string[] = [];
   /** The last ways it praised, without the task, the newest at the end. */
   let praised: string[] = [];
+  /** What the bubble shows, or showed last. */
+  let lastShown: Omit<BubbleView, "id"> | undefined;
+  /** What made way for the word about an appointment, and would otherwise be lost. */
+  let setAside: { by: number; view: Omit<BubbleView, "id">; asksForPlan: boolean } | undefined;
   /** The appointments that the user was told of just before they start. */
   const announcedNext = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
@@ -676,6 +680,8 @@ export function createCoachController(options: {
   ): void {
     viewId += 1;
     talking = false;
+    setAside = undefined;
+    lastShown = view;
     options.bubble().show({ id: viewId, ...view }, how);
   }
 
@@ -1881,8 +1887,11 @@ export function createCoachController(options: {
       announcedNext.add(nameOf(one));
     }
 
-    picks.end();
+    // A question about a task is kept anyway. One with a field to type into would be gone.
+    const view = options.bubbleVisible() && !question && lastShown?.input ? lastShown : undefined;
+    const asksForPlan = planView === viewId;
     say(episode, words.day.soon(minutes, titles), closeOnly(), reminderStaysMs, undefined, plain);
+    setAside = view && { by: viewId, view, asksForPlan };
     await react(episode, { event: "soon", task: undefined, line: plain });
 
     return true;
@@ -2340,6 +2349,11 @@ export function createCoachController(options: {
         return;
       }
 
+      if (action === "close" && setAside?.by === answeredView) {
+        options.bubble().hide();
+        return;
+      }
+
       if (action === "close") {
         picks.end();
         diary.end("the user closed the bubble");
@@ -2453,6 +2467,16 @@ export function createCoachController(options: {
       }
 
       if (busy) {
+        return;
+      }
+
+      if (setAside) {
+        const { view, asksForPlan } = setAside;
+        options.log.record("talk-opened", { again: true });
+        show(view, { focus: true });
+        planView = asksForPlan ? viewId : planView;
+        talking = true;
+        lastTalkAt = Date.now();
         return;
       }
 

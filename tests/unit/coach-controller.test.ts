@@ -2849,6 +2849,41 @@ describe("the word before an appointment", () => {
     it.coach.stop();
   });
 
+  test("lets the user go on with the choice for today, or with the plan, afterwards", async () => {
+    const it = before(30);
+    it.calendar.soon = [];
+    it.own.change([newTask("Dishes")]);
+    it.coach.start();
+    await it.coach.pickToday();
+    await it.coach.answer(it.view().id, "pick-1");
+    const asked = it.view();
+    await pass(3);
+    it.calendar.soon = [it.one];
+    await pass(1);
+    expect(it.view().text).toContain("Dentist");
+    await it.coach.answer(it.view().id, "close");
+    expect(it.settings.coach!.today).toBeUndefined();
+    it.coach.openTalk();
+    expect(it.view()).toEqual({ ...asked, id: it.view().id });
+    await it.coach.answer(it.view().id, "pick-ready");
+    expect(it.settings.coach!.today!.left).toHaveLength(1);
+    it.coach.stop();
+
+    const none = before(30);
+    none.own.change(none.own.open().map(({ id }) => ({ kind: "remove", id })));
+    none.calendar.soon = [];
+    none.coach.start();
+    await none.coach.askNow("tray");
+    const plan = none.view();
+    await pass(3);
+    none.calendar.soon = [none.one];
+    await pass(1);
+    expect(none.told()).toBe(1);
+    none.coach.openTalk();
+    expect(none.view().text).toBe(plan.text);
+    none.coach.stop();
+  });
+
   test("is not for the quiet hours or a day of rest", async () => {
     const it = before(9);
     it.coach.start();
