@@ -1343,8 +1343,8 @@ test("says what is on today and what starts soon, and keeps the titles to itself
     const settings = await openSettings(app);
     await settings.locator('[data-google="choose"]').click();
     await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
-    await settings.close();
 
+    // The settings stay open: a window that is just closing cannot be asked for its address.
     // seien looks once a minute, and a slow Windows machine takes another to say what is in front.
     await expect.poll(() => isBubbleVisible(app), { timeout: 130_000 }).toBe(true);
     const bubble = await pageAt(app, "bubble");
