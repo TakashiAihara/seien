@@ -110,6 +110,77 @@ describe("the agenda", () => {
     expect(near("10:30")).toBe("on");
   });
 
+  test("waits longer each time Google keeps failing, and starts over after a change", async () => {
+    const { it, agenda } = setup([]);
+    const began = it.now;
+    const triedAt: number[] = [];
+    it.fails = true;
+
+    for (let minute = 0; minute <= 40; minute += 1) {
+      it.now = began + minute * 60_000;
+      const before = it.reads.length;
+      await agenda.refresh();
+
+      if (it.reads.length > before) {
+        triedAt.push(minute);
+      }
+    }
+
+    expect(triedAt).toEqual([0, 1, 3, 7, 15, 25, 35]);
+    await agenda.reset();
+    it.now += 60_000;
+    await agenda.refresh();
+    expect(it.reads).toHaveLength(9);
+  });
+
+  test("tells what is left of the day, whole days first, and each meeting once", async () => {
+    const local = (hours: number, minutes = 0) => new Date(2026, 11, 22, hours, minutes);
+    const one = (from: Date, to: Date, more: Partial<Appointment> = {}): Appointment => ({
+      ...{ start: from, end: to, allDay: false, free: false, answer: "yes" },
+      ...more,
+    });
+    const meeting = one(local(15), local(16), { title: "Meeting" });
+    const { agenda } = setup([
+      meeting,
+      { ...meeting },
+      one(local(9), local(10), { title: "Over" }),
+      one(local(13), local(14), { title: "Free", free: true }),
+      one(local(14), local(15), { title: "Declined", answer: "no" }),
+      one(local(0), local(24), { title: "Holiday", allDay: true, free: true }),
+      one(local(-20), local(30), { title: "Trip" }),
+      one(local(0), local(24), { title: "Not going", allDay: true, answer: "no" }),
+      one(local(25), local(26), { title: "Tomorrow" }),
+      one(local(11), local(12), { title: "Dentist" }),
+    ]);
+    expect(agenda.today(local(10, 30))).toBeUndefined();
+    await agenda.refresh();
+    expect(agenda.today(local(10, 30))!.map(({ title }) => title)).toEqual([
+      "Holiday",
+      "Trip",
+      "Dentist",
+      "Meeting",
+    ]);
+    expect(agenda.today(local(10, 30))![1]!.allDay).toBe(true);
+    // It is on right now.
+    expect(agenda.today(local(11, 30))).toHaveLength(4);
+  });
+
+  test("names those that start within ten minutes, but not what has begun", async () => {
+    const { agenda } = setup([
+      from("10:00", "11:00", { title: "A" }),
+      from("10:00", "11:00", { title: "A" }),
+      from("10:05", "11:00", { title: "B" }),
+      from("10:05", "11:00", { title: "Free", free: true }),
+    ]);
+    await agenda.refresh();
+    const soon = (clock: string) => agenda.soon(at(clock)).map(({ title }) => title);
+    expect(soon("09:49")).toEqual([]);
+    expect(soon("09:50")).toEqual(["A"]);
+    expect(soon("09:55")).toEqual(["A", "B"]);
+    expect(soon("10:00")).toEqual(["B"]);
+    expect(soon("10:05")).toEqual([]);
+  });
+
   test("forgets everything once there is no calendar to go by", async () => {
     const { it, agenda, near } = setup([from("10:00", "11:00")]);
     await agenda.refresh();

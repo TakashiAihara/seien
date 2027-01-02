@@ -232,6 +232,44 @@ describe("connecting", () => {
     expect(it.sent.at(-1)!.form.get("token")).toBe("refresh-1");
   });
 
+  test("gives the access of another file back, but keeps that of the same one", async () => {
+    const { it, google } = setup();
+    google.setClient(clientFile);
+    await google.connect(["calendar"]);
+    google.setClient(clientFile);
+    expect(it.sent.some(({ url }) => url.endsWith("/revoke"))).toBe(false);
+    await google.connect(["calendar"]);
+    google.setClient(clientFile.replace("id.apps", "other.apps"));
+    expect(it.sent.at(-1)!.url).toEndWith("/revoke");
+    expect(it.sent.at(-1)!.form.get("token")).toBe("refresh-1");
+    expect(google.status()).toBe("ready");
+  });
+
+  // Google ends all access of a client at once, so the same one must keep what it gets next.
+  test.each([
+    ["another file", clientFile.replace("id.apps", "other.apps"), true],
+    ["the same file", clientFile, false],
+  ])("after choosing %s while Google still answers", async (_name, chosen, revoked) => {
+    const { it, google } = setup();
+    const { answer } = it;
+    it.answer = (sent) => {
+      if (sent.url.endsWith("/token")) {
+        google.setClient(chosen);
+      }
+
+      return answer(sent);
+    };
+    google.setClient(clientFile);
+    await expect(google.connect(["calendar"])).rejects.toThrow();
+
+    while (it.pages.length === 0) {
+      await Bun.sleep(5);
+    }
+
+    expect(google.status()).toBe("ready");
+    expect(it.sent.some(({ url }) => url.endsWith("/revoke"))).toBe(revoked);
+  });
+
   test("makes do with a file that someone has changed", () => {
     const { it } = setup();
     const value = JSON.stringify({ client: { id: "x" }, refreshToken: 1, services: null });
@@ -333,9 +371,17 @@ describe("Google Calendar", () => {
     };
   }
 
-  test("asks for times and the user's answer, never for titles or people", async () => {
-    const google = reader({ "/calendars/primary/events": {} });
-    await createGoogleCalendar(google, ["primary"]).between(one, two);
+  test("asks for titles only when they are wanted, and never for places or people", async () => {
+    const google = reader({
+      "/calendars/primary/events": {
+        items: [{ summary: "Dentist", start: time("10:00"), end: time("11:00") }],
+      },
+    });
+    const calendar = createGoogleCalendar(google, ["primary"], { titles: true });
+    expect(await calendar.between(one, two)).toMatchObject([{ title: "Dentist" }]);
+    await createGoogleCalendar(google, ["primary"], { titles: false }).between(one, two);
+    expect(google.asked[0]!.searchParams.get("fields")).toContain("items(summary,");
+    expect(google.asked[1]!.searchParams.get("fields")).not.toContain("summary");
     const query = Object.fromEntries(google.asked[0]!.searchParams);
     expect(query).toMatchObject({
       timeMin: "2026-12-22T00:00:00.000Z",
@@ -343,7 +389,7 @@ describe("Google Calendar", () => {
       singleEvents: "true",
       maxAttendees: "1",
     });
-    expect(query.fields).not.toMatch(/summary|location|description|email|displayName|organizer/);
+    expect(query.fields).not.toMatch(/location|description|email|displayName|organizer/);
   });
 
   test("reads what an entry means for the user's time", async () => {
@@ -368,7 +414,10 @@ describe("Google Calendar", () => {
         items: ["accepted", "tentative", "needsAction", "declined"].map(invited),
       },
     });
-    const read = await createGoogleCalendar(google, ["primary"]).between(one, two);
+    const read = await createGoogleCalendar(google, ["primary"], { titles: true }).between(
+      one,
+      two,
+    );
     expect(read.slice(0, 3)).toMatchObject([
       {
         start: new Date("2026-12-22T01:00:00Z"),
@@ -380,6 +429,8 @@ describe("Google Calendar", () => {
       { free: true },
       { allDay: true },
     ]);
+    // Midnight of the user, and not of Greenwich.
+    expect(read[2]!.start).toEqual(new Date(2026, 11, 22));
     expect(read.slice(3).map(({ answer }) => answer)).toEqual(["yes", "maybe", "none", "no"]);
   });
 
@@ -387,10 +438,14 @@ describe("Google Calendar", () => {
     const google = reader({
       "/calendars/primary/events": { items: [{ start: time("10:00"), end: time("11:00") }] },
     });
-    const calendar = createGoogleCalendar(google, ["gone@example.com", "primary"]);
+    const calendar = createGoogleCalendar(google, ["gone@example.com", "primary"], {
+      titles: true,
+    });
     expect(await calendar.between(one, two)).toHaveLength(1);
     const down = { read: () => Promise.reject(new GoogleError("Google answered 503.", 503)) };
-    await expect(createGoogleCalendar(down, ["primary"]).between(one, two)).rejects.toThrow("503");
+    await expect(
+      createGoogleCalendar(down, ["primary"], { titles: true }).between(one, two),
+    ).rejects.toThrow("503");
   });
 
   test("lists the user's own calendar first, by the names they gave", async () => {

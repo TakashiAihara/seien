@@ -161,6 +161,18 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     coach.quietInAppointments = false;
   }
 
+  if (update.tellsDay) {
+    delete coach.tellsDay;
+  } else {
+    coach.tellsDay = false;
+  }
+
+  if (update.tellsNext) {
+    delete coach.tellsNext;
+  } else {
+    coach.tellsNext = false;
+  }
+
   const calendars = [...new Set(update.calendars.filter(Boolean))];
 
   if (calendars.join() === ownCalendar) {
@@ -230,10 +242,12 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
   return { coach, keys };
 }
 
-/** Whether seien now goes by other calendars, or no longer by any. */
+/** Whether seien now needs something else from the calendars, or other ones. */
 export function calendarsChanged(before: Connections, after: Connections): boolean {
   return (
     before.coach.quietInAppointments !== after.coach.quietInAppointments ||
+    before.coach.tellsDay !== after.coach.tellsDay ||
+    before.coach.tellsNext !== after.coach.tellsNext ||
     before.coach.calendars?.join() !== after.coach.calendars?.join()
   );
 }

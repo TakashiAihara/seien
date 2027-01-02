@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserWindow } from "electron";
 import { createActivityLog } from "../../src/main/activity-log";
+import type { Appointment } from "../../src/main/appointments";
 import type { Bubble } from "../../src/main/bubble";
 import { createCoachController, type Quiet } from "../../src/main/coach-controller";
 import { createDeeds, createDiary } from "../../src/main/diary";
@@ -130,7 +131,12 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
   const seen: Look[] = [];
   const front: Foreground = { app: "Editor", fullScreen: false };
-  const calendar: { near?: "on" | "soon"; minutesToNext?: number } = {};
+  const calendar: {
+    near?: "on" | "soon";
+    minutesToNext?: number;
+    today?: Appointment[];
+    soon?: Appointment[];
+  } = {};
   const quiet: Quiet[] = [];
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
@@ -175,6 +181,8 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
       connected: () => true,
       near: () => calendar.near,
       minutesToNext: () => calendar.minutesToNext,
+      today: () => calendar.today,
+      soon: () => (calendar.soon ?? []).filter(({ start }) => start.getTime() > Date.now()),
     },
     look: async () => seen.at(-1),
     onQuiet: (state) => void quiet.push(state),
@@ -2609,12 +2617,399 @@ describe("the choice for today", () => {
     it.coach.stop();
   });
 
+  const on = (hours: number, title: string): Appointment => ({
+    start: new Date(2026, 11, 31, hours),
+    end: new Date(2026, 11, 31, hours + 1),
+    allDay: false,
+    free: false,
+    answer: "yes",
+    title,
+  });
+  const told = (it: ReturnType<typeof morning>) =>
+    it.views.filter(({ text }) => text.includes("Dentist")).length;
+
+  test("comes with the appointments of the day, whose titles only the user gets to see", async () => {
+    const it = morning(["Tax return", "Dishes"], { llm: "k-llm", decider: "k-decider" });
+    it.calendar.today = [on(10, "Dentist"), on(15, "Budget")];
+    const sent: string[] = [];
+    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+      sent.push(String(init.body));
+
+      return Response.json({
+        content: [{ type: "text", text: "Two, at ten and at three." }],
+        stop_reason: "end_turn",
+      });
+    }) as unknown as typeof fetch;
+    it.coach.start();
+    await pass(1);
+    expect(it.view().text).toMatch(
+      /^Good morning! You have 2 appointments today\.\n10:00\sAM Dentist\n3:00\sPM Budget\nYou are free until 10:00\sAM\.\nWhat is today for\?/,
+    );
+    expect(it.buttons()).toContain("pick-1: Tax return");
+    await it.type("what is on today?");
+    expect(it.view().text).toBe("Two, at ten and at three.");
+    const everything = JSON.stringify([sent, it.logged, it.material, it.performed]);
+    expect(everything).toContain("10:00-11:00");
+    expect(everything).not.toMatch(/Dentist|Budget/);
+    await it.press("close");
+    await pass(70);
+    expect(told(it)).toBe(1);
+
+    // The model still knows the times when the user does not want to be told.
+    it.settings.coach!.tellsDay = false;
+    sent.length = 0;
+    await it.coach.pickToday();
+    expect(told(it)).toBe(1);
+    await it.type("and now?");
+    expect(sent.join()).toContain("10:00-11:00");
+    it.coach.stop();
+  });
+
+  test("the appointments come even when there is nothing to choose, once a day", async () => {
+    // One task is enough to begin with.
+    const one = morning(["Tax return"]);
+    one.calendar.today = [on(10, "Dentist")];
+    one.coach.start();
+    await pass(1);
+    expect(one.view().text).toEndWith("Shall we start with this one?");
+    expect(one.buttons()).toContain("pick-1: Tax return");
+    one.coach.stop();
+
+    // Without any task, seien asks what the user wants to do.
+    const none = morning([]);
+    none.calendar.today = [on(10, "Dentist")];
+    none.coach.start();
+    await pass(1);
+    expect(none.view().text).toContain("Dentist");
+    expect(none.view().input).toBeDefined();
+    // With tasks added since, the question comes without the appointments.
+    await none.press("close");
+    none.own.change([newTask("Dishes"), newTask("Shopping")]);
+    await pass(61);
+    expect(none.view().text).toBe("Good morning! What is today for? Pick up to three.");
+    none.coach.stop();
+
+    // With the question off, they come alone, and the button goes on to the first task.
+    const off = morning(["Tax return", "Dishes"]);
+    off.calendar.today = [on(10, "Dentist")];
+    off.settings.coach!.picks = false;
+    off.coach.start();
+    await pass(1);
+    expect(off.buttons()).toEqual(["day-start: Let's start", "close: Close"]);
+    await off.press("day-start");
+    expect(off.view().text).toContain("Tax return");
+    expect(told(off)).toBe(1);
+    off.coach.stop();
+  });
+
+  test("the appointments come before what was promised the evening before", async () => {
+    const it = morning(["Tax return", "Dishes"]);
+    it.calendar.today = [on(10, "Dentist")];
+    const at = new Date(2026, 11, 31, 5).toISOString();
+    it.settings.coach!.promises = { [it.idOf("Dishes")]: at };
+    it.coach.start();
+    await pass(1);
+    expect(it.view().text).toContain("Dentist");
+    await it.press("day-start");
+    expect(it.view().text).toContain("Dishes");
+    it.coach.stop();
+  });
+
+  test("the appointments do not wait for the next ask, but they do for a good moment", async () => {
+    const it = morning(["Tax return", "Dishes"]);
+    it.coach.start();
+    await pass(1);
+    // Google answered late, and the user is in a meeting.
+    await it.press("close");
+    it.calendar.today = [on(10, "Dentist")];
+    it.calendar.near = "on";
+    await pass(2);
+    expect(told(it)).toBe(0);
+    delete it.calendar.near;
+    await pass(1);
+    expect(told(it)).toBe(1);
+    it.coach.stop();
+
+    // By the afternoon it is no news.
+    const late = morning(["Tax return", "Dishes"]);
+    jest.setSystemTime(new Date(2026, 11, 31, 13, 0));
+    late.calendar.today = [on(15, "Dentist")];
+    late.coach.start();
+    await pass(70);
+    expect(told(late)).toBe(0);
+    await late.press("close");
+    // The menu shows them at any time.
+    await late.coach.pickToday();
+    expect(told(late)).toBe(1);
+    late.coach.stop();
+  });
+
+  test.each([
+    ["a question", "Tax return", ["Tax return"]],
+    ["praise for the whole day", "You did everything", []],
+  ])(
+    "%s left open the day before does not hold up the appointments",
+    async (_what, line, tasks) => {
+      const it = morning(tasks);
+      it.settings.coach!.picks = false;
+      jest.setSystemTime(new Date(2026, 11, 30, 20, 0));
+
+      if (tasks.length === 0) {
+        it.own.change([newTask("Dishes")]);
+        await it.coach.pickToday();
+        await it.press("pick-1");
+        await it.press("done");
+      }
+
+      it.coach.start();
+      await pass(1);
+      expect(it.view().text).toContain(line);
+      jest.setSystemTime(new Date(2026, 11, 31, 8, 0));
+      it.calendar.today = [on(10, "Dentist")];
+      await pass(1);
+      expect(it.view().text).toContain("Dentist");
+      it.coach.stop();
+    },
+  );
+
   test("gives way when the user may be in danger", async () => {
     const it = morning(["Tax return", "Dishes"]);
     await it.coach.pickToday();
     await it.type("I want to die");
     expect(it.view().text).toStartWith("Thank you for telling me.");
     expect(it.own.open()).toHaveLength(2);
+    it.coach.stop();
+  });
+});
+
+describe("the word before an appointment", () => {
+  function before(minutes: number, title = "Dentist") {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 31, 14, 0));
+    const it = setup(() => {}, { decider: "k-decider", llm: "k-llm" });
+    const sent: string[] = [];
+    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+      sent.push(String(init.body));
+
+      return new Response("{}", { status: 400 });
+    }) as unknown as typeof fetch;
+    it.settings.coach = { diary: false, intervalMinutes: 600, judges: false };
+    it.own.change([newTask("Tax return")]);
+    const start = new Date(Date.now() + minutes * 60_000);
+    const end = new Date(start.getTime() + 60 * 60_000);
+    const one: Appointment = { start, end, title, allDay: false, free: false, answer: "yes" };
+    it.calendar.soon = [one];
+    it.calendar.near = "soon";
+    const told = () => it.views.filter(({ text }) => text.includes(title)).length;
+
+    return { ...it, one, told, sent, view: () => it.views.at(-1)! };
+  }
+
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  test("comes once, and only the user gets to see the title", async () => {
+    const it = before(11);
+    it.coach.start();
+    await pass(1);
+    expect(it.view().text).toBe('"Dentist" in 10 minutes. Time to get ready.');
+    await pass(3);
+    expect(it.told()).toBe(1);
+    // It leaves by itself.
+    expect(it.isVisible()).toBe(true);
+    expect(it.sent[0]).toContain("Your next appointment is in 10 minutes");
+    expect(JSON.stringify([it.sent, it.logged, it.material, it.performed])).not.toContain(
+      "Dentist",
+    );
+
+    // It was moved.
+    it.calendar.soon = [{ ...it.one, start: new Date(Date.now() + 10 * 60_000) }];
+    await pass(1);
+    expect(it.told()).toBe(2);
+    it.coach.stop();
+  });
+
+  test("waits while the user is away, in a call or talking, but not past the start", async () => {
+    const it = before(9);
+    it.coach.start();
+    it.presence.away = true;
+    await pass(2);
+    it.presence.away = false;
+    it.front.fullScreen = true;
+    await pass(1);
+    it.front.fullScreen = false;
+    it.coach.openTalk();
+    await pass(1);
+    expect(it.told()).toBe(0);
+    await pass(2);
+    expect(it.view().text).toStartWith('"Dentist" in 4 minutes.');
+    it.coach.stop();
+
+    const late = before(3);
+    late.coach.start();
+    late.presence.away = true;
+    await pass(4);
+    late.presence.away = false;
+    await pass(2);
+    expect(late.told()).toBe(0);
+    late.coach.stop();
+  });
+
+  test("takes the place of an open question, which the user can get back", async () => {
+    const it = before(30);
+    it.calendar.soon = [];
+    delete it.calendar.near;
+    it.coach.start();
+    await it.coach.askNow("tray");
+    const asked = it.view().text;
+    it.calendar.soon = [it.one];
+    await pass(1);
+    expect(it.view().text).toContain("Dentist");
+    await it.coach.answer(it.view().id, "close");
+    it.coach.openTalk();
+    expect(asked).toContain("Tax return");
+    expect(it.view().text).toContain("Tax return");
+    it.coach.stop();
+  });
+
+  test("lets the user go on with the choice for today, or with the plan, afterwards", async () => {
+    const it = before(30);
+    it.calendar.soon = [];
+    it.own.change([newTask("Dishes")]);
+    it.coach.start();
+    await it.coach.pickToday();
+    await it.coach.answer(it.view().id, "pick-1");
+    const asked = it.view();
+    await pass(3);
+    it.calendar.soon = [it.one];
+    await pass(1);
+    expect(it.view().text).toContain("Dentist");
+    await it.coach.answer(it.view().id, "close");
+    expect(it.settings.coach!.today).toBeUndefined();
+    it.coach.openTalk();
+    expect(it.view()).toEqual({ ...asked, id: it.view().id });
+    await it.coach.answer(it.view().id, "pick-ready");
+    expect(it.settings.coach!.today!.left).toHaveLength(1);
+    it.coach.stop();
+
+    const none = before(30);
+    none.own.change(none.own.open().map(({ id }) => ({ kind: "remove", id })));
+    none.calendar.soon = [];
+    none.coach.start();
+    await none.coach.askNow("tray");
+    const plan = none.view();
+    await pass(3);
+    none.calendar.soon = [none.one];
+    await pass(1);
+    expect(none.told()).toBe(1);
+    // Another one follows before the user looks.
+    none.calendar.soon = [{ ...none.one, title: "Meeting" }];
+    await pass(1);
+    expect(none.view().text).toContain("Meeting");
+    none.coach.openTalk();
+    expect(none.view().text).toBe(plan.text);
+    none.coach.stop();
+  });
+
+  test("lets a model that still thinks about the moment finish first", async () => {
+    const it = before(40);
+    it.calendar.soon = [];
+    delete it.calendar.near;
+    it.settings.coach = { diary: false, tellsDay: false, picks: false };
+    it.coach.start();
+    await pass(1);
+    await it.coach.answer(it.view().id, "close");
+    const waiting: ((response: Response) => void)[] = [];
+    globalThis.fetch = (() =>
+      new Promise((resolve) => waiting.push(resolve))) as unknown as typeof fetch;
+    await pass(15);
+    expect(waiting).toHaveLength(1);
+    it.calendar.soon = [{ ...it.one, start: new Date(Date.now() + 9 * 60_000) }];
+    await pass(1);
+    expect(it.told()).toBe(0);
+
+    globalThis.fetch = (async () => new Response("{}", { status: 400 })) as unknown as typeof fetch;
+    waiting.forEach((answer) => answer(new Response("{}", { status: 400 })));
+    await pass(3);
+    expect(it.told()).toBe(1);
+    it.coach.stop();
+  });
+
+  test("does not wait for an answer to the offer of the diary", async () => {
+    const it = before(30);
+    it.calendar.soon = [];
+    delete it.calendar.near;
+    const asked = { day: "2026-12-31", times: 99 };
+    it.settings.coach = { strength: "gentle", asked, judges: false, diaryAt: "13:00" };
+    it.coach.start();
+    await pass(1);
+    expect(it.view().buttons.map(({ action }) => action)).toContain("diary-start");
+    it.calendar.soon = [it.one];
+    await pass(3);
+    expect(it.told()).toBe(1);
+
+    // The offer comes back by itself, also when the user closed the reminder.
+    const offer = () => it.view().buttons.some(({ action }) => action === "diary-start");
+    expect(offer()).toBe(false);
+    it.calendar.soon = [it.one, { ...it.one, title: "Meeting" }];
+    await pass(1);
+    expect(it.view().text).toContain("Meeting");
+    await it.coach.answer(it.view().id, "close");
+    it.calendar.soon = [];
+    it.calendar.near = "on";
+    await pass(3);
+    expect(offer()).toBe(false);
+    delete it.calendar.near;
+    await pass(1);
+    expect(offer()).toBe(true);
+    expect(it.isVisible()).toBe(true);
+
+    // Answered, it is out of the way for good.
+    await it.coach.answer(it.view().id, "diary-skip");
+    const shown = it.views.length;
+    await pass(3);
+    expect(it.views.length).toBe(shown);
+    it.calendar.soon = [{ ...it.one, start: new Date(Date.now() + 9 * 60_000) }];
+    await pass(1);
+    expect(it.told()).toBe(2);
+    it.coach.openTalk();
+    expect(offer()).toBe(false);
+    it.coach.stop();
+  });
+
+  test("gives way to a talk instead of the offer it replaced", async () => {
+    const it = before(30);
+    it.calendar.soon = [];
+    delete it.calendar.near;
+    const asked = { day: "2026-12-31", times: 99 };
+    it.settings.coach = { strength: "gentle", asked, judges: false, diaryAt: "13:00" };
+    it.coach.start();
+    await pass(1);
+    it.calendar.soon = [it.one];
+    await pass(1);
+    expect(it.told()).toBe(0);
+    it.calendar.soon = [{ ...it.one, start: new Date(Date.now() + 9 * 60_000) }];
+    await pass(1);
+    expect(it.told()).toBe(1);
+    it.coach.openTalk();
+    expect(it.view().input).toBeDefined();
+    expect(it.view().buttons.map(({ action }) => action)).not.toContain("diary-start");
+    it.coach.stop();
+  });
+
+  test("is not for the quiet hours or a day of rest", async () => {
+    const it = before(9);
+    it.coach.start();
+    it.settings.coach!.quietHours = { from: "13:00", to: "15:00" };
+    await pass(2);
+    delete it.settings.coach!.quietHours;
+    await it.coach.pause("day");
+    await pass(2);
+    expect(it.told()).toBe(0);
     it.coach.stop();
   });
 });

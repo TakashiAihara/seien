@@ -41,6 +41,12 @@ export type CoachSettings = {
   notCalls?: string[];
   /** False when seien may speak up before and during appointments. */
   quietInAppointments?: boolean;
+  /** False when seien should not say in the morning what is on the user's calendar. */
+  tellsDay?: boolean;
+  /** The last day it did. */
+  toldDayOn?: string;
+  /** False when seien should not say that an appointment is about to start. */
+  tellsNext?: boolean;
   /** The calendars that count; the user's own one when absent. */
   calendars?: string[];
   /** Whether the decision model is told which app the user is in; not unless they say so. */
@@ -183,6 +189,18 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (source.quietInAppointments === false) {
     coach.quietInAppointments = false;
+  }
+
+  if (source.tellsDay === false) {
+    coach.tellsDay = false;
+  }
+
+  if (source.tellsNext === false) {
+    coach.tellsNext = false;
+  }
+
+  if (nonEmptyString(source.toldDayOn)) {
+    coach.toldDayOn = source.toldDayOn;
   }
 
   if (Array.isArray(source.calendars)) {

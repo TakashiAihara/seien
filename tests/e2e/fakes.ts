@@ -156,8 +156,10 @@ export function fakeDecider(choices: Record<string, string>): Promise<Fake> {
   }));
 }
 
-/** Google's token and calendar addresses, for a user with one appointment at the given time. */
-export function fakeGoogle(appointment: { start: Date; end: Date }): Promise<Fake> {
+/** Google's token and calendar addresses, for a user with these appointments. */
+export function fakeGoogle(
+  ...appointments: { title?: string; start: Date; end: Date }[]
+): Promise<Fake> {
   return start(({ path }) => {
     if (path.startsWith("/token")) {
       return {
@@ -186,7 +188,13 @@ export function fakeGoogle(appointment: { start: Date; end: Date }): Promise<Fak
     const time = (at: Date) => ({ dateTime: at.toISOString() });
     return {
       status: 200,
-      body: { items: [{ start: time(appointment.start), end: time(appointment.end) }] },
+      body: {
+        items: appointments.map(({ title, start, end }) => ({
+          summary: title,
+          start: time(start),
+          end: time(end),
+        })),
+      },
     };
   });
 }
