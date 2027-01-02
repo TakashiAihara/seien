@@ -2648,6 +2648,14 @@ describe("the choice for today", () => {
     await it.press("close");
     await pass(70);
     expect(told(it)).toBe(1);
+
+    // The model still knows the times when the user does not want to be told.
+    it.settings.coach!.tellsDay = false;
+    sent.length = 0;
+    await it.coach.pickToday();
+    expect(told(it)).toBe(1);
+    await it.type("and now?");
+    expect(sent.join()).toContain("10:00-11:00");
     it.coach.stop();
   });
 
@@ -2668,6 +2676,11 @@ describe("the choice for today", () => {
     await pass(1);
     expect(none.view().text).toContain("Dentist");
     expect(none.view().input).toBeDefined();
+    // With tasks added since, the question comes without the appointments.
+    await none.press("close");
+    none.own.change([newTask("Dishes"), newTask("Shopping")]);
+    await pass(61);
+    expect(none.view().text).toBe("Good morning! What is today for? Pick up to three.");
     none.coach.stop();
 
     // With the question off, they come alone, and the button goes on to the first task.

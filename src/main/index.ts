@@ -530,7 +530,7 @@ if (!app.requestSingleInstanceLock()) {
         near: appointmentNear,
         minutesToNext: (at) =>
           settings.coach?.quietInAppointments === false ? undefined : agenda.minutesToNext(at),
-        today: (at) => (settings.coach?.tellsDay === false ? undefined : agenda.today(at)),
+        today: (at) => agenda.today(at),
       },
       look: createLook({
         apps: () => (settings.coach?.looks ? settings.coach.looksAt : undefined),
