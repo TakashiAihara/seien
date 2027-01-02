@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type Connections, kaneoChanged, updateConnections } from "../../src/main/connections";
+import {
+  calendarsChanged,
+  type Connections,
+  kaneoChanged,
+  updateConnections,
+} from "../../src/main/connections";
 import type { ConnectionUpdate } from "../../src/shared/settings-api";
 
 const jev = "https://api.typesafe.ai/v1/systemone";
@@ -76,6 +81,8 @@ describe("updateConnections", () => {
     expect(back.coach).not.toHaveProperty("calendars");
     expect(back.coach).not.toHaveProperty("quietInAppointments");
     expect(updateConnections(current, { ...keep, calendars: [] }).coach.calendars).toEqual([]);
+    expect(calendarsChanged(current, set)).toBe(true);
+    expect(calendarsChanged(current, updateConnections(current, keep))).toBe(false);
   });
 
   test("sets the avatar's name on one line, and goes back to seien when it is emptied", () => {

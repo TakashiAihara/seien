@@ -48,6 +48,8 @@ export function createAgenda(options: {
   const clock = options.now ?? Date.now;
   let known: Appointment[] = [];
   let readAt: number | undefined;
+  /** Whether `known` holds an answer. Without one, a failure is tried again at the next look. */
+  let answered = false;
   /** Counts the resets, so that an answer from the former source is not kept. */
   let generation = 0;
 
@@ -56,6 +58,7 @@ export function createAgenda(options: {
 
     if (!source) {
       known = [];
+      answered = false;
       readAt = undefined;
       return;
     }
@@ -82,12 +85,14 @@ export function createAgenda(options: {
         .sort((a, b) => a.start.getTime() - b.start.getTime() || a.end.getTime() - b.end.getTime());
       const differs = JSON.stringify(next) !== JSON.stringify(known);
       known = next;
+      answered = true;
 
       if (differs) {
         options.changed?.(known);
       }
     } catch (error) {
       if (started === generation) {
+        readAt = answered ? readAt : undefined;
         options.failed?.(error);
       }
     }
@@ -99,6 +104,7 @@ export function createAgenda(options: {
     reset() {
       generation += 1;
       known = [];
+      answered = false;
       readAt = undefined;
 
       return refresh();

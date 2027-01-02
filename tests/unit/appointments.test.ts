@@ -100,6 +100,16 @@ describe("the agenda", () => {
     expect(near("10:30")).toBe("on");
   });
 
+  test("tries again at the next look while it has no answer at all", async () => {
+    const { it, agenda, near } = setup([from("10:00", "11:00")]);
+    it.fails = true;
+    await agenda.refresh();
+    it.fails = false;
+    it.now += 60_000;
+    await agenda.refresh();
+    expect(near("10:30")).toBe("on");
+  });
+
   test("forgets everything once there is no calendar to go by", async () => {
     const { it, agenda, near } = setup([from("10:00", "11:00")]);
     await agenda.refresh();

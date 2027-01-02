@@ -230,6 +230,14 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
   return { coach, keys };
 }
 
+/** Whether seien now goes by other calendars, or no longer by any. */
+export function calendarsChanged(before: Connections, after: Connections): boolean {
+  return (
+    before.coach.quietInAppointments !== after.coach.quietInAppointments ||
+    before.coach.calendars?.join() !== after.coach.calendars?.join()
+  );
+}
+
 /** Whether tasks now come from another place, so that a question from before no longer applies. */
 export function kaneoChanged(before: Connections, after: Connections): boolean {
   return (

@@ -41,7 +41,7 @@ import {
   defaultTogetherMinutes,
   writerOf,
 } from "./coach-controller";
-import { kaneoChanged, updateConnections } from "./connections";
+import { calendarsChanged, kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel, defaultLlmUrl } from "./llm";
 import { createDeeds, createDiary, defaultDiaryAt } from "./diary";
@@ -721,7 +721,9 @@ if (!app.requestSingleInstanceLock()) {
         } = after.coach;
         log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });
 
-        void agenda.reset();
+        if (calendarsChanged(before, after)) {
+          void agenda.reset();
+        }
 
         if (kaneoChanged(before, after)) {
           coach?.reset();

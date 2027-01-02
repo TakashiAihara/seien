@@ -91,6 +91,24 @@ export function readClient(text: string): Client {
   );
 }
 
+/** What the file holds, as far as it can be used. */
+function readStored(text: string): Stored {
+  const { client, refreshToken, services, expired } = (JSON.parse(text) ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const { id, secret } = (client ?? {}) as Record<string, unknown>;
+
+  return {
+    ...(isText(id) ? { client: { id, ...(isText(secret) ? { secret } : {}) } } : {}),
+    ...(isText(refreshToken) ? { refreshToken } : {}),
+    services: (Object.keys(scopes) as GoogleService[]).filter(
+      (service) => Array.isArray(services) && services.includes(service),
+    ),
+    ...(expired === true ? { expired } : {}),
+  };
+}
+
 export type Google = {
   status(): GoogleStatus;
   /** Whether the user lets seien read this. */
@@ -136,12 +154,16 @@ export function createGoogle(options: {
   let access: { token: string; until: number } | undefined;
   let renewing: Promise<string> | undefined;
   let giveUp: (() => void) | undefined;
+  /** Counts the changes of mind, so that a sign-in that was given up connects nothing. */
+  let attempt = 0;
+  /** The one that was a disconnect. */
+  let left: number | undefined;
 
   try {
     const text = readSealed(options.file, options.cipher);
 
     if (text !== undefined) {
-      stored = { services: [], ...(JSON.parse(text) as Partial<Stored>) };
+      stored = readStored(text);
     }
   } catch (error) {
     // Left as it is: a keyring that is only locked right now must not cost the user the connection.
@@ -354,6 +376,7 @@ export function createGoogle(options: {
 
     setClient(text) {
       const client = readClient(text);
+      attempt += 1;
       giveUp?.();
       save({ client, services: [] });
     },
@@ -365,6 +388,8 @@ export function createGoogle(options: {
         throw new GoogleError("Choose the file from Google first.");
       }
 
+      attempt += 1;
+      const mine = attempt;
       giveUp?.();
 
       await signIn(client, services, async (code, verifier, redirect) => {
@@ -380,8 +405,12 @@ export function createGoogle(options: {
           throw new GoogleError("Google did not let seien read the calendar. Connect again.");
         }
 
-        if (stored.client !== client) {
-          throw new GoogleError("You chose another file meanwhile. Connect again.");
+        if (mine !== attempt) {
+          if (left === attempt) {
+            await post(revokeAddress, { token: given.refreshToken }).catch(() => undefined);
+          }
+
+          throw new GoogleError("You changed the connection meanwhile. Connect again.");
         }
 
         save({ client, refreshToken: given.refreshToken, services: allowed });
@@ -390,6 +419,8 @@ export function createGoogle(options: {
     },
 
     async disconnect() {
+      attempt += 1;
+      left = attempt;
       giveUp?.();
       const { client, refreshToken } = stored;
       save({ ...(client ? { client } : {}), services: [] });

@@ -208,6 +208,39 @@ describe("connecting", () => {
     expect(google.allows("calendar")).toBe(false);
   });
 
+  test("stays disconnected when the user disconnects while Google still answers", async () => {
+    const { it, google } = setup();
+    const { answer } = it;
+    const disconnected: Promise<void>[] = [];
+    it.answer = (sent) => {
+      if (sent.url.endsWith("/token")) {
+        disconnected.push(google.disconnect());
+      }
+
+      return answer(sent);
+    };
+    google.setClient(clientFile);
+    await expect(google.connect(["calendar"])).rejects.toThrow("started again");
+    await Promise.all(disconnected);
+
+    while (it.pages.length === 0) {
+      await Bun.sleep(5);
+    }
+
+    expect(google.status()).toBe("ready");
+    expect(it.sent.at(-1)!.url).toEndWith("/revoke");
+    expect(it.sent.at(-1)!.form.get("token")).toBe("refresh-1");
+  });
+
+  test("makes do with a file that someone has changed", () => {
+    const { it } = setup();
+    const value = JSON.stringify({ client: { id: "x" }, refreshToken: 1, services: null });
+    writeFileSync(it.file, JSON.stringify({ encrypted: false, value }));
+    const { google } = setup(it.file);
+    expect(google.status()).toBe("ready");
+    expect(google.allows("calendar")).toBe(false);
+  });
+
   test("disconnects here even when Google cannot be told", async () => {
     const { it, google } = setup();
     google.setClient(clientFile);
