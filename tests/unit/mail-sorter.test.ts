@@ -27,6 +27,7 @@ function setup() {
     on: true,
     fails: false,
     genuine: true,
+    thinks: undefined as Promise<void> | undefined,
     mails: [] as Mail[],
     asked: [] as MailFacts[],
     counts: [] as object[],
@@ -70,6 +71,7 @@ function setup() {
         it.on
           ? async (facts) => {
               it.asked.push(facts);
+              await it.thinks;
 
               if (it.fails) {
                 throw new Error("no line");
@@ -322,14 +324,28 @@ test("falls back to the rule without a model, and sorts later what was missed", 
   const { it, comes, after, box, atBreak } = setup();
   comes("Hi", "me@example.com", { own: true, to: ["hanako@example.com"], unread: false }, 500);
   const waits = comes("gather", "hanako@example.com", {}, 10);
+  // While the first look is still under way, the rule does not get ahead of the model.
+  const { promise, resolve } = Promise.withResolvers<void>();
+  it.thinks = promise;
+  const looking = after(0);
+
+  while (it.asked.length === 0) {
+    await Promise.resolve();
+  }
+
+  expect(box.current()).toBeDefined();
+  expect(box.next()).toBeUndefined();
+  resolve();
+  await looking;
   it.fails = true;
-  await after(0);
+  comes("gather", "y@example.com");
+  await after(hour);
   expect(it.failed).toHaveLength(1);
   expect(box.next()).toMatchObject({ kind: "answer", mail: { id: waits.id } });
   it.fails = false;
   await after(hour);
   expect(box.next()?.kind).not.toBe("answer");
-  expect(atBreak()).toMatchObject({ kind: "digest", mails: [{ id: waits.id }] });
+  expect(atBreak()).toMatchObject({ kind: "digest", mails: [{ id: waits.id }, {}] });
 
   // Turned off and on again much later: what came in between is no news.
   it.on = false;

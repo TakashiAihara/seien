@@ -17,14 +17,7 @@ import {
   wordsFor,
 } from "./coach";
 import { createConversation } from "./conversation";
-import {
-  type Decider,
-  type Moment,
-  type Verdict,
-  decidePerformance,
-  deciderOf,
-  judgeMoment,
-} from "./decider";
+import { type Moment, type Verdict, decidePerformance, deciderOf, judgeMoment } from "./decider";
 import { soundsUnsafe } from "./care";
 import { createDayPicks, mostPicks, tasksNamed, type Today } from "./day-picks";
 import { type DayPlan, planOf, spokenTitle } from "./day-plan";

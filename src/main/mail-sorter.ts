@@ -82,7 +82,7 @@ function readKept(value: unknown): Kept {
 export type MailSorter = {
   /** Sorts what is new, and learns from what the user did with the rest. */
   sort(read: Mails, source: MailSource): Promise<void>;
-  /** False until it sorted something, and when the decision model did not answer last time. */
+  /** False without a decision model, and when it did not answer last time. */
   works(): boolean;
   /** Urgent mail that the user does not know of, the newest first. */
   urgent(read: Mails): Mail[];
@@ -117,7 +117,7 @@ export function createMailSorter(options: {
   const clock = options.now ?? Date.now;
   const kept = readJsonFile(options.file, readKept, { mails: {}, senders: {} });
   const tries = new Map<string, number>();
-  let working = false;
+  let working = true;
 
   const senderOf = (key: string): Sender => (kept.senders[key] ??= nobody());
 
@@ -238,7 +238,7 @@ export function createMailSorter(options: {
       const ask = options.ask();
 
       if (!ask) {
-        working = false;
+        working = true;
 
         // What comes in from now on is no news when sorting is turned on again.
         if (kept.since !== undefined) {
