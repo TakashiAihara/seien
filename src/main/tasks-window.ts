@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain } from "electron";
 
-import type { TaskChangeResult } from "../shared/tasks-api";
+import type { TaskChange, TaskChangeResult } from "../shared/tasks-api";
 import { loadPage, rendererPreload } from "./pages";
 import { readChange, type TaskList } from "./task-list";
 
@@ -8,7 +8,7 @@ import { readChange, type TaskList } from "./task-list";
 export function createTasksWindowOpener(options: {
   tasks: TaskList;
   /** Told about every change the user made. */
-  changed: (change: object) => void;
+  changed: (change: TaskChange) => void;
 }): () => BrowserWindow {
   const { tasks } = options;
   let current: BrowserWindow | undefined;

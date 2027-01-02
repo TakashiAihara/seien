@@ -987,7 +987,13 @@ if (!app.requestSingleInstanceLock()) {
 
     const openTasks = createTasksWindowOpener({
       tasks,
-      changed: (change) => log.record("tasks-changed", { by: "the user", changes: [change] }),
+      changed(change) {
+        log.record("tasks-changed", { by: "the user", changes: [change] });
+
+        if (change.kind === "finish") {
+          coach?.noteFinished();
+        }
+      },
     });
 
     const rowOf = ({ name, state, problem, tools }: ServerState) => ({

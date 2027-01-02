@@ -157,6 +157,8 @@ export type CoachController = {
     text: string,
     options: { button?: { label: string; press: () => void }; manual?: boolean },
   ): Promise<boolean>;
+  /** The user ticked a task off in the list, so this is a moment between two things. */
+  noteFinished(): void;
   /** Writes the day's diary with the user. */
   startDiary(): Promise<void>;
   /** Asks which tasks the user chooses for today. */
@@ -1241,6 +1243,7 @@ export function createCoachController(options: {
 
     if (action === "done") {
       options.deeds.add("done", task.title);
+      finishedAt = Date.now();
     }
 
     if (action === "later") {
@@ -2220,6 +2223,8 @@ export function createCoachController(options: {
 
         return;
       }
+    } else if (!options.mail.next(new Date(), { atBreak: true })) {
+      mailHeldBack = false;
     }
 
     if (
@@ -2951,6 +2956,10 @@ export function createCoachController(options: {
         }
       }, firstAskDelayMs);
       timer = setInterval(() => void tick(), checkEveryMs);
+    },
+
+    noteFinished() {
+      finishedAt = Date.now();
     },
 
     isTogether: () => togetherUntil !== undefined,

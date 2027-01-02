@@ -3045,6 +3045,18 @@ describe("the word about mail that was gone over", () => {
         delete it.calendar.near;
       },
     ],
+    ["the user ticks a task off in the list", (it) => it.coach.noteFinished()],
+    [
+      "the user says that a task is done",
+      async (it) => {
+        it.own.change([newTask("Dishes")]);
+        await it.coach.askNow("tray");
+        await it.coach.answer(it.views.at(-1)!.id, "done");
+        await minutes(5);
+        // What seien says to that stays until it is closed, or asks for the next one.
+        await it.coach.answer(it.views.at(-1)!.id, "close");
+      },
+    ],
   ] as [string, (it: ReturnType<typeof waiting>) => void | Promise<void>][])(
     "the rest waits until %s",
     async (_when, begin) => {
@@ -3064,6 +3076,21 @@ describe("the word about mail that was gone over", () => {
       it.coach.stop();
     },
   );
+
+  test("a call ends no work when the mail that waited for it is gone by then", async () => {
+    const it = waiting(digest(hanako, shop));
+    await minutes(20);
+    it.front.calls = [{ app: "Meet", ended: false }];
+    await minutes(3);
+    it.mailbox.next = undefined;
+    await minutes(2);
+    it.front.calls = [];
+    await minutes(30);
+    it.mailbox.next = digest(hanako, shop);
+    await minutes(5);
+    expect(about(it)).toHaveLength(0);
+    it.coach.stop();
+  });
 
   test("waiting for a break holds up nothing else", async () => {
     const it = waiting(digest(hanako, shop));
