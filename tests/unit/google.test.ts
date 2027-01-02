@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -169,6 +170,17 @@ describe("connecting", () => {
 
     expect(it.pages[0]).toContain("Not connected");
     expect(it.sent).toHaveLength(0);
+    // Nor does it stumble over an address that is none.
+    const { port } = new URL(it.opened[0]!.searchParams.get("redirect_uri")!);
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      request({ host: "127.0.0.1", port, path: "//" }, (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      })
+        .on("error", reject)
+        .end();
+    });
+    expect(status).toBe(404);
     // Pressing the button again gives up the first try.
     it.visit = (address) => ({ code: "real", state: address.searchParams.get("state")! });
     await google.connect(["calendar"]);

@@ -27,8 +27,6 @@ export const takesTheUser = ({ start, end, allDay, free, answer }: Appointment):
   !allDay && !free && answer !== "no" && end.getTime() - start.getTime() < dayMs;
 
 export type Agenda = {
-  /** Whether there is a calendar to go by. */
-  connected(): boolean;
   /** Reads the appointments again when that is due. Never fails: what was read last stays. */
   refresh(): Promise<void>;
   /** Forgets what was read, because it now comes from elsewhere, and reads again. */
@@ -96,7 +94,6 @@ export function createAgenda(options: {
   }
 
   return {
-    connected: () => options.source() !== undefined,
     refresh,
 
     reset() {

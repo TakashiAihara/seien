@@ -519,7 +519,7 @@ if (!app.requestSingleInstanceLock()) {
       openFile: (file) => void openPath(file),
       presence,
       foreground: noticeApp,
-      agenda,
+      agenda: { ...agenda, connected: () => google.allows("calendar") },
       look: createLook({
         apps: () => (settings.coach?.looks ? settings.coach.looksAt : undefined),
         foreground: noticeApp,
@@ -802,7 +802,7 @@ if (!app.requestSingleInstanceLock()) {
         });
       }
     };
-    setInterval(() => void lookAhead(), 60_000);
+    const lookingAhead = setInterval(() => void lookAhead(), 60_000);
     void agenda.refresh();
 
     const growth = createGrowth({
@@ -957,6 +957,7 @@ if (!app.requestSingleInstanceLock()) {
       updater.stop();
       void toolbox.close();
       clearInterval(noticing);
+      clearInterval(lookingAhead);
       foreground.stop();
     });
     menu = createMenu(win, settingsFile, settings, pausedNow);

@@ -103,10 +103,8 @@ describe("the agenda", () => {
   test("forgets everything once there is no calendar to go by", async () => {
     const { it, agenda, near } = setup([from("10:00", "11:00")]);
     await agenda.refresh();
-    expect(agenda.connected()).toBe(true);
     it.connected = false;
     await agenda.reset();
-    expect(agenda.connected()).toBe(false);
     expect(near("10:30")).toBeUndefined();
   });
 

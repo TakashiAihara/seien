@@ -227,7 +227,10 @@ export function createCoachController(options: {
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
   /** What the user's calendar says of the time. */
-  agenda: Pick<Agenda, "connected" | "near" | "minutesToNext">;
+  agenda: Pick<Agenda, "near" | "minutesToNext"> & {
+    /** Whether there is a calendar, even when the user does not want to go by it. */
+    connected(): boolean;
+  };
   /** Looks at the window in front, if the user allows that; it may fail. */
   look: () => Promise<Look | undefined>;
   log: ActivityLog;

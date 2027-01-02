@@ -260,11 +260,11 @@ export function createGoogle(options: {
     let taken = false;
 
     const server: Server = createServer((request, response) => {
-      const url = new URL(request.url ?? "/", "http://127.0.0.1");
-      const code = url.searchParams.get("code");
+      const url = URL.parse(request.url ?? "/", "http://127.0.0.1");
+      const code = url?.searchParams.get("code");
 
       // Anything else on this computer can knock here too, but it does not know the state.
-      if (request.method !== "GET" || url.pathname !== "/" || taken) {
+      if (request.method !== "GET" || url?.pathname !== "/" || taken) {
         answer(response, 404, page("Nothing here", ""));
         return;
       }
