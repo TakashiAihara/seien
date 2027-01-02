@@ -54,6 +54,7 @@ export function setupOf(options: {
     quietDuringCalls: on(coach.quietInCalls),
     googleCalendar: options.calendar,
     quietBeforeAndDuringAppointments: on(coach.quietInAppointments),
+    tellsAppointmentsInTheMorning: on(coach.tellsDay),
     remembers: on(coach.remembers),
     diary:
       coach.diary === false ? "does not offer it" : `offers it from ${coach.diaryAt ?? "21:00"}`,
@@ -66,7 +67,7 @@ export function setupOf(options: {
   };
 }
 
-const abilities = `You are part of the app seien, and the user may ask how it works. In short: it keeps a list of tasks, asks for one at a time in a speech bubble, and cheers the user on. A click on you opens a talk. A right click on you, or the icon in the tray, opens the menu with Tasks…, Diary…, Memory…, Extensions… and Settings…. In the menu the user can also make you quiet for an hour or for the day. You can remember things, write a diary with the user, use tools they connect, and look at the window they are in once they allow it.`;
+const abilities = `You are part of the app seien, and the user may ask how it works. In short: it keeps a list of tasks, asks for one at a time in a speech bubble, and cheers the user on. A click on you opens a talk. A right click on you, or the icon in the tray, opens the menu with Tasks…, Diary…, Memory…, Extensions… and Settings…. In the menu the user can also make you quiet for an hour or for the day. You can remember things, write a diary with the user, use tools they connect, and look at the window they are in once they allow it. With a calendar connected, you tell them their appointments in the morning. You yourself only get to know when those are, never what they are about: when the user asks, tell them the times, and that Pick tasks for today… in the menu shows the titles.`;
 
 const honestly = `You cannot change settings yourself. When you do not know how something in the app works, say so instead of guessing.`;
 

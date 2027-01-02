@@ -36,6 +36,8 @@ knows which settings are on.
   something new, or leave it to seien. It asks for those first, and when they are done, whether you want to go
   on or call it a day. It skips the question when you asked it in the evening to come back to a task.
   `Pick tasks for today…` in the menu does it at any time, and the settings switch it off.
+- With your Google calendar connected, the morning starts with your day: what is on and when, and where you
+  have time, before it asks what you want to do. It says so once, before noon, also on a day without tasks.
 - To also be asked for the tasks of a [kaneo](https://kaneo.app) project, enter its address, the
   project ID and an API key in `Settings…`.
 - seien asks you for one open task at a time in a speech bubble, most urgent first, and records your
@@ -188,10 +190,15 @@ seien works without Google. To let it go by your calendar, connect it once, unde
    calendars. After that you can delete the file.
 
 - seien asks Google every ten minutes, while you are at the computer, for the appointments of the next day:
-  when they are, whether they count as free, and whether you accepted. It does not ask for titles, places,
-  descriptions or other people, and it cannot change anything.
+  when they are, what they are called, whether they count as free, and whether you accepted. It does not ask
+  for places, descriptions or other people, and it cannot change anything.
+- The titles are for you alone. seien shows them in the bubble as they are, without web addresses, and keeps
+  them out of its log, its memory and every model. Ask the avatar about your day, and it knows the times only;
+  `Pick tasks for today…` in the menu shows the titles again. With `Tell me in the morning what is on today`
+  off, seien does not even ask Google for them.
 - Only your own calendar counts at first. Tick others under `Calendars that count` and save.
-- The decision model is told how many minutes are left until the next appointment, and nothing else from it.
+- The decision model is told how many minutes are left until the next appointment, and the model that writes
+  when the appointments of the day are. Neither gets anything else from your calendar.
 - The file and the access are saved in `google.json` in the app's data folder, encrypted where the system
   allows it. `Disconnect` gives the access back to Google; `Connect again…` needs no new file.
 - When Google takes the access back, the avatar says so once. At work, your organization may not allow the
@@ -231,8 +238,8 @@ seien works without Google. To let it go by your calendar, connect it once, unde
   - `Stay quiet during calls (Windows only)`, and `Programs that do not count as a call, one per line`.
   - `Let the decision model choose the moment`, and `Also tell it which app I am using`.
   - `Forget when I was asked and how I answered` clears that record.
-- Google: the buttons described under Google calendar, `Stay quiet before and during my appointments`, and the
-  calendars that count.
+- Google: the buttons described under Google calendar, `Stay quiet before and during my appointments`,
+  `Tell me in the morning what is on today`, and the calendars that count.
 - Looking at my screen: `Let the avatar look at the window I am using`, `Only in these apps, one per line`, and
   `Cheer me on about what I am doing now and then`.
 - Diary: `Offer to look back at the day with me`, `From` for the time, `Folder`, and

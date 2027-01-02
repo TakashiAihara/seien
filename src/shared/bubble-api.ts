@@ -27,6 +27,8 @@ export const bubbleActions = [
   "pick-any",
   "pick-more",
   "pick-enough",
+  // The user heard what is on today, and wants to begin.
+  "day-start",
   // The evening talk about the day, in which seien writes the diary.
   "diary-start",
   "diary-skip",

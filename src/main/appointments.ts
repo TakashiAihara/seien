@@ -1,6 +1,6 @@
 /**
- * A stretch of time on the user's calendar, whichever program it comes from. seien knows when it is,
- * never what it is about or with whom.
+ * A stretch of time on the user's calendar, whichever program it comes from. seien knows when it is
+ * and, if the user lets it say so, what it is called; never with whom or where.
  */
 export type Appointment = {
   start: Date;
@@ -10,6 +10,11 @@ export type Appointment = {
   free: boolean;
   /** What the user answered to the invitation; "yes" for what they entered themselves. */
   answer: "yes" | "maybe" | "none" | "no";
+  /**
+   * What it is called, for the user's eyes alone: it goes to no model, no log and no memory. Someone
+   * else may have written it.
+   */
+  title?: string;
 };
 
 /** Where appointments come from. Google is the first one. */
@@ -28,6 +33,10 @@ const dayMs = 24 * 60 * 60_000;
 export const takesTheUser = ({ start, end, allDay, free, answer }: Appointment): boolean =>
   !allDay && !free && answer !== "no" && end.getTime() - start.getTime() < dayMs;
 
+/** Whether it is worth a word in the morning. What is marked as free is not, unless it fills the day. */
+const fillsTheDay = ({ start, end, allDay, answer }: Appointment): boolean =>
+  answer !== "no" && (allDay || end.getTime() - start.getTime() >= dayMs);
+
 export type Agenda = {
   /** Reads the appointments again when that is due. Never fails: what was read last stays. */
   refresh(): Promise<void>;
@@ -37,6 +46,11 @@ export type Agenda = {
   near(now?: Date): "on" | "soon" | undefined;
   /** Until the next one that has not begun; undefined when none is known within a day. */
   minutesToNext(now?: Date): number | undefined;
+  /**
+   * What is still ahead on this day, or on right now, in order; undefined while nothing was read. What
+   * goes on for a day or longer counts as all day.
+   */
+  today(now?: Date): Appointment[] | undefined;
 };
 
 /** Keeps the appointments of the next day at hand. Without a source, it knows of none. */
@@ -49,6 +63,7 @@ export function createAgenda(options: {
 }): Agenda {
   const clock = options.now ?? Date.now;
   let known: Appointment[] = [];
+  let wholeDays: Appointment[] = [];
   let readAt: number | undefined;
   /** Whether `known` holds an answer. Without one, a failure is tried again sooner. */
   let answered = false;
@@ -59,6 +74,7 @@ export function createAgenda(options: {
 
   function forget(): void {
     known = [];
+    wholeDays = [];
     answered = false;
     failures = 0;
     readAt = undefined;
@@ -95,6 +111,7 @@ export function createAgenda(options: {
         .sort((a, b) => a.start.getTime() - b.start.getTime() || a.end.getTime() - b.end.getTime());
       const differs = JSON.stringify(next) !== JSON.stringify(known);
       known = next;
+      wholeDays = read.filter(fillsTheDay);
       answered = true;
       failures = 0;
 
@@ -137,6 +154,25 @@ export function createAgenda(options: {
       const next = known.find(({ start }) => start.getTime() > at.getTime());
 
       return next && Math.ceil((next.start.getTime() - at.getTime()) / 60_000);
+    },
+
+    today(at = new Date(clock())) {
+      if (!answered) {
+        return undefined;
+      }
+
+      const tomorrow = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1);
+      const ahead = ({ start, end }: Appointment) => start < tomorrow && end > at;
+
+      const all = [
+        ...wholeDays.filter(ahead).map((one) => ({ ...one, allDay: true })),
+        ...known.filter(ahead),
+      ];
+      // The same meeting may stand on several calendars of the user.
+      const key = ({ start, end, title }: Appointment) =>
+        `${start.getTime()} ${end.getTime()} ${title ?? ""}`;
+
+      return [...new Map(all.map((one) => [key(one), one])).values()];
     },
   };
 }

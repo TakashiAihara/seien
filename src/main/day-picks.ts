@@ -1,6 +1,7 @@
 import type { BubbleAction, BubbleView } from "../shared/bubble-api";
 import type { Episode } from "./activity-log";
 import { type Locale, pickTask, shortTitle, wordsFor } from "./coach";
+import type { DayPlan } from "./day-plan";
 import type { CoachTask } from "./tasks";
 
 /** What the user chose for a day. `left` holds the ids that are not done yet, first one first. */
@@ -54,11 +55,20 @@ type Choice = {
   chosen: CoachTask[];
   offered: CoachTask[];
   question: string;
+  /** The question with what is on today in front of it, as only the user gets to see it. */
+  shown: string;
 };
 
 export type DayPicks = {
-  /** Asks what the user wants to do today; false when there is nothing to choose from. */
-  offer(episode: Episode, open: readonly CoachTask[], how: { morning: boolean }): boolean;
+  /**
+   * Asks what the user wants to do today, after telling them what is on; false when there is nothing
+   * to choose from.
+   */
+  offer(
+    episode: Episode,
+    open: readonly CoachTask[],
+    how: { morning: boolean; plan?: DayPlan | undefined },
+  ): boolean;
   active(): boolean;
   /** The ids of what the user chose so far. */
   chosen(): string[];
@@ -78,16 +88,17 @@ export type DayPicks = {
 export function createDayPicks(host: {
   locale: Locale;
   snoozes(): Record<string, string>;
-  /** Shows the question with a field to type into. */
+  /** Shows the question with a field to type into. Only `text` may go into the log. */
   ask(
     episode: Episode,
-    text: string,
+    { shown, text }: { shown: string; text: string },
     buttons: BubbleView["buttons"],
     field: { placeholder: string },
   ): void;
   choose(tasks: readonly CoachTask[]): void;
 }): DayPicks {
   const words = wordsFor(host.locale).picks;
+  const { hello } = wordsFor(host.locale).day;
   const close = { action: "close" as const, label: wordsFor(host.locale).closeButton };
   let choice: Choice | undefined;
 
@@ -96,7 +107,7 @@ export function createDayPicks(host: {
     now.offered = firstOf(left, host.snoozes(), new Date());
     host.ask(
       now.episode,
-      now.question,
+      { shown: now.shown, text: now.question },
       [
         ...now.offered.map(({ title }, index) => ({
           action: pickActions[index]!,
@@ -138,6 +149,7 @@ export function createDayPicks(host: {
     }
 
     now.question = words.more(now.chosen.map(({ title }) => shortTitle(title)));
+    now.shown = now.question;
     show(now);
 
     return "chosen";
@@ -149,16 +161,26 @@ export function createDayPicks(host: {
     question: () => choice?.question,
     end: finish,
 
-    offer(episode, open, { morning }) {
+    offer(episode, open, { morning, plan }) {
       const offered = firstOf(open, host.snoozes(), new Date());
 
-      // By itself it asks only when there is a choice.
-      if (offered.length < (morning ? 2 : 1)) {
+      // By itself it asks only when there is a choice, or something to tell with it.
+      if (offered.length < (morning && !plan?.count ? 2 : 1)) {
         return false;
       }
 
-      const question = morning ? words.morning : words.choose;
-      choice = { episode, open, chosen: [], offered, question };
+      const ask = offered.length === 1 ? words.askOne : words.ask;
+      const text = (day: string) =>
+        [...(morning ? [`${hello}${day}`] : [day]), morning ? ask : words.choose].join("\n");
+      const plain = morning ? words.morning : words.choose;
+      choice = {
+        episode,
+        open,
+        chosen: [],
+        offered,
+        question: plan ? text(plan.kept) : plain,
+        shown: plan ? text(plan.shown) : plain,
+      };
       show(choice);
 
       return true;

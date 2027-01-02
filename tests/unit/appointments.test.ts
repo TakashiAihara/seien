@@ -133,6 +133,38 @@ describe("the agenda", () => {
     expect(it.reads).toHaveLength(9);
   });
 
+  test("tells what is left of the day, whole days first, and each meeting once", async () => {
+    const local = (hours: number, minutes = 0) => new Date(2026, 11, 22, hours, minutes);
+    const one = (from: Date, to: Date, more: Partial<Appointment> = {}): Appointment => ({
+      ...{ start: from, end: to, allDay: false, free: false, answer: "yes" },
+      ...more,
+    });
+    const meeting = one(local(15), local(16), { title: "Meeting" });
+    const { agenda } = setup([
+      meeting,
+      { ...meeting },
+      one(local(9), local(10), { title: "Over" }),
+      one(local(13), local(14), { title: "Free", free: true }),
+      one(local(14), local(15), { title: "Declined", answer: "no" }),
+      one(local(0), local(24), { title: "Holiday", allDay: true, free: true }),
+      one(local(-20), local(30), { title: "Trip" }),
+      one(local(0), local(24), { title: "Not going", allDay: true, answer: "no" }),
+      one(local(25), local(26), { title: "Tomorrow" }),
+      one(local(11), local(12), { title: "Dentist" }),
+    ]);
+    expect(agenda.today(local(10, 30))).toBeUndefined();
+    await agenda.refresh();
+    expect(agenda.today(local(10, 30))!.map(({ title }) => title)).toEqual([
+      "Holiday",
+      "Trip",
+      "Dentist",
+      "Meeting",
+    ]);
+    expect(agenda.today(local(10, 30))![1]!.allDay).toBe(true);
+    // It is on right now.
+    expect(agenda.today(local(11, 30))).toHaveLength(4);
+  });
+
   test("forgets everything once there is no calendar to go by", async () => {
     const { it, agenda, near } = setup([from("10:00", "11:00")]);
     await agenda.refresh();

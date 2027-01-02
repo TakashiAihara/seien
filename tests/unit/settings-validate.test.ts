@@ -33,6 +33,7 @@ const valid: ConnectionUpdate = {
   quietInCalls: true,
   notCalls: [],
   quietInAppointments: true,
+  tellsDay: true,
   calendars: ["primary"],
   diaryAt: "21:00",
   diaryFolder: "",

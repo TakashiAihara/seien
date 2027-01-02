@@ -49,6 +49,7 @@ const keep: ConnectionUpdate = {
   quietInCalls: true,
   notCalls: [],
   quietInAppointments: true,
+  tellsDay: true,
   calendars: ["primary"],
   diaryAt: "21:00",
   diaryFolder: "",
@@ -71,17 +72,23 @@ describe("updateConnections", () => {
     const set = updateConnections(current, {
       ...keep,
       quietInAppointments: false,
+      tellsDay: false,
       calendars: ["primary", "team"],
     });
     expect(set.coach).toMatchObject({
       quietInAppointments: false,
+      tellsDay: false,
       calendars: ["primary", "team"],
     });
     const back = updateConnections({ ...current, coach: set.coach }, keep);
     expect(back.coach).not.toHaveProperty("calendars");
     expect(back.coach).not.toHaveProperty("quietInAppointments");
     expect(updateConnections(current, { ...keep, calendars: [] }).coach.calendars).toEqual([]);
+    expect(back.coach).not.toHaveProperty("tellsDay");
     expect(calendarsChanged(current, set)).toBe(true);
+    // The titles must be read, or forgotten, at once.
+    const untold = updateConnections(current, { ...keep, tellsDay: false });
+    expect(calendarsChanged(current, untold)).toBe(true);
     expect(calendarsChanged(current, updateConnections(current, keep))).toBe(false);
   });
 

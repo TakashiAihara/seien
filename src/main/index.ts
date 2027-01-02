@@ -450,8 +450,11 @@ if (!app.requestSingleInstanceLock()) {
     });
     const agenda = createAgenda({
       source: () =>
-        settings.coach?.quietInAppointments !== false && google.allows("calendar")
-          ? createGoogleCalendar(google, settings.coach?.calendars ?? [ownCalendar])
+        google.allows("calendar") &&
+        (settings.coach?.quietInAppointments !== false || settings.coach.tellsDay !== false)
+          ? createGoogleCalendar(google, settings.coach?.calendars ?? [ownCalendar], {
+              titles: settings.coach?.tellsDay !== false,
+            })
           : undefined,
       changed: (appointments) => {
         const times = appointments.map(({ start, end }) => ({ start, end }));
@@ -462,6 +465,9 @@ if (!app.requestSingleInstanceLock()) {
         log.record("failed", { what: "read the calendar", error });
       },
     });
+    /** The appointment that seien should stay quiet for. */
+    const appointmentNear = () =>
+      settings.coach?.quietInAppointments === false ? undefined : agenda.near();
     const toolbox = createToolbox({ version: app.getVersion(), log });
     log.record("started", { version: app.getVersion(), platform: process.platform });
 
@@ -519,7 +525,13 @@ if (!app.requestSingleInstanceLock()) {
       openFile: (file) => void openPath(file),
       presence,
       foreground: noticeApp,
-      agenda: { ...agenda, connected: () => google.allows("calendar") },
+      agenda: {
+        connected: () => google.allows("calendar"),
+        near: appointmentNear,
+        minutesToNext: (at) =>
+          settings.coach?.quietInAppointments === false ? undefined : agenda.minutesToNext(at),
+        today: (at) => (settings.coach?.tellsDay === false ? undefined : agenda.today(at)),
+      },
       look: createLook({
         apps: () => (settings.coach?.looks ? settings.coach.looksAt : undefined),
         foreground: noticeApp,
@@ -545,7 +557,7 @@ if (!app.requestSingleInstanceLock()) {
     const eyes = createGaze({
       // While they work together, eyes that follow would feel like being watched.
       allowed: () => !coach?.isTogether(),
-      allowedFar: () => !covered() && !presence().away && !agenda.near(),
+      allowedFar: () => !covered() && !presence().away && !appointmentNear(),
       now: () => performance.now() / 1000,
       random: Math.random,
       cursor: () => screen.getCursorScreenPoint(),
@@ -563,7 +575,7 @@ if (!app.requestSingleInstanceLock()) {
         return "still";
       }
 
-      return coach?.isTogether() || agenda.near() ? "quiet" : amount;
+      return coach?.isTogether() || appointmentNear() ? "quiet" : amount;
     }
 
     let told: Liveliness | undefined;
@@ -653,6 +665,7 @@ if (!app.requestSingleInstanceLock()) {
           quietInCalls: coachSettings.quietInCalls !== false,
           notCalls: coachSettings.notCalls ?? [],
           quietInAppointments: coachSettings.quietInAppointments !== false,
+          tellsDay: coachSettings.tellsDay !== false,
           calendars: coachSettings.calendars ?? [ownCalendar],
           seenApps: [...seenApps],
           seenCalls: [...seenCalls],

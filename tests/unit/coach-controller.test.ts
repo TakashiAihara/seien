@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserWindow } from "electron";
 import { createActivityLog } from "../../src/main/activity-log";
+import type { Appointment } from "../../src/main/appointments";
 import type { Bubble } from "../../src/main/bubble";
 import { createCoachController, type Quiet } from "../../src/main/coach-controller";
 import { createDeeds, createDiary } from "../../src/main/diary";
@@ -130,7 +131,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
   const seen: Look[] = [];
   const front: Foreground = { app: "Editor", fullScreen: false };
-  const calendar: { near?: "on" | "soon"; minutesToNext?: number } = {};
+  const calendar: { near?: "on" | "soon"; minutesToNext?: number; today?: Appointment[] } = {};
   const quiet: Quiet[] = [];
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
@@ -175,6 +176,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
       connected: () => true,
       near: () => calendar.near,
       minutesToNext: () => calendar.minutesToNext,
+      today: () => calendar.today,
     },
     look: async () => seen.at(-1),
     onQuiet: (state) => void quiet.push(state),
@@ -2606,6 +2608,134 @@ describe("the choice for today", () => {
       it.idOf("Gym"),
       it.idOf("Tax return"),
     ]);
+    it.coach.stop();
+  });
+
+  const on = (hours: number, title: string): Appointment => ({
+    start: new Date(2026, 11, 31, hours),
+    end: new Date(2026, 11, 31, hours + 1),
+    allDay: false,
+    free: false,
+    answer: "yes",
+    title,
+  });
+  const told = (it: ReturnType<typeof morning>) =>
+    it.views.filter(({ text }) => text.includes("Dentist")).length;
+
+  test("comes with the appointments of the day, whose titles only the user gets to see", async () => {
+    const it = morning(["Tax return", "Dishes"], { llm: "k-llm", decider: "k-decider" });
+    it.calendar.today = [on(10, "Dentist"), on(15, "Budget")];
+    const sent: string[] = [];
+    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+      sent.push(String(init.body));
+
+      return Response.json({
+        content: [{ type: "text", text: "Two, at ten and at three." }],
+        stop_reason: "end_turn",
+      });
+    }) as unknown as typeof fetch;
+    it.coach.start();
+    await pass(1);
+    expect(it.view().text).toMatch(
+      /^Good morning! You have 2 appointments today\.\n10:00\sAM Dentist\n3:00\sPM Budget\nYou are free until 10:00\sAM\.\nWhat is today for\?/,
+    );
+    expect(it.buttons()).toContain("pick-1: Tax return");
+    await it.type("what is on today?");
+    expect(it.view().text).toBe("Two, at ten and at three.");
+    const everything = JSON.stringify([sent, it.logged, it.material, it.performed]);
+    expect(everything).toContain("10:00-11:00");
+    expect(everything).not.toMatch(/Dentist|Budget/);
+    await it.press("close");
+    await pass(70);
+    expect(told(it)).toBe(1);
+    it.coach.stop();
+  });
+
+  test("the appointments come even when there is nothing to choose, once a day", async () => {
+    // One task is enough to begin with.
+    const one = morning(["Tax return"]);
+    one.calendar.today = [on(10, "Dentist")];
+    one.coach.start();
+    await pass(1);
+    expect(one.view().text).toEndWith("Shall we start with this one?");
+    expect(one.buttons()).toContain("pick-1: Tax return");
+    one.coach.stop();
+
+    // Without any task, seien asks what the user wants to do.
+    const none = morning([]);
+    none.calendar.today = [on(10, "Dentist")];
+    none.coach.start();
+    await pass(1);
+    expect(none.view().text).toContain("Dentist");
+    expect(none.view().input).toBeDefined();
+    none.coach.stop();
+
+    // With the question off, they come alone, and the button goes on to the first task.
+    const off = morning(["Tax return", "Dishes"]);
+    off.calendar.today = [on(10, "Dentist")];
+    off.settings.coach!.picks = false;
+    off.coach.start();
+    await pass(1);
+    expect(off.buttons()).toEqual(["day-start: Let's start", "close: Close"]);
+    await off.press("day-start");
+    expect(off.view().text).toContain("Tax return");
+    expect(told(off)).toBe(1);
+    off.coach.stop();
+  });
+
+  test("the appointments come before what was promised the evening before", async () => {
+    const it = morning(["Tax return", "Dishes"]);
+    it.calendar.today = [on(10, "Dentist")];
+    const at = new Date(2026, 11, 31, 5).toISOString();
+    it.settings.coach!.promises = { [it.idOf("Dishes")]: at };
+    it.coach.start();
+    await pass(1);
+    expect(it.view().text).toContain("Dentist");
+    await it.press("day-start");
+    expect(it.view().text).toContain("Dishes");
+    it.coach.stop();
+  });
+
+  test("the appointments do not wait for the next ask, but they do for a good moment", async () => {
+    const it = morning(["Tax return", "Dishes"]);
+    it.coach.start();
+    await pass(1);
+    // Google answered late, and the user is in a meeting.
+    await it.press("close");
+    it.calendar.today = [on(10, "Dentist")];
+    it.calendar.near = "on";
+    await pass(2);
+    expect(told(it)).toBe(0);
+    delete it.calendar.near;
+    await pass(1);
+    expect(told(it)).toBe(1);
+    it.coach.stop();
+
+    // By the afternoon it is no news.
+    const late = morning(["Tax return", "Dishes"]);
+    jest.setSystemTime(new Date(2026, 11, 31, 13, 0));
+    late.calendar.today = [on(15, "Dentist")];
+    late.coach.start();
+    await pass(70);
+    expect(told(late)).toBe(0);
+    await late.press("close");
+    // The menu shows them at any time.
+    await late.coach.pickToday();
+    expect(told(late)).toBe(1);
+    late.coach.stop();
+  });
+
+  test("a question left open the day before does not hold up the appointments", async () => {
+    const it = morning(["Tax return"]);
+    it.settings.coach!.picks = false;
+    jest.setSystemTime(new Date(2026, 11, 30, 20, 0));
+    it.coach.start();
+    await pass(1);
+    expect(it.view().text).toContain("Tax return");
+    jest.setSystemTime(new Date(2026, 11, 31, 8, 0));
+    it.calendar.today = [on(10, "Dentist")];
+    await pass(1);
+    expect(it.view().text).toContain("Dentist");
     it.coach.stop();
   });
 

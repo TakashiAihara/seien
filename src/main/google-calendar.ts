@@ -63,9 +63,12 @@ const answers = new Map<unknown, Appointment["answer"]>([
 function toAppointment(item: Record<string, unknown>): Appointment | undefined {
   const { status, transparency, eventType, attendees } = item;
   const time = (value: unknown) => (value ?? {}) as { date?: string; dateTime?: string };
+  // A day without a time is the user's own day, wherever they are.
+  const dateOf = ({ date, dateTime }: ReturnType<typeof time>) =>
+    new Date(dateTime ?? (date === undefined ? "" : `${date}T00:00:00`));
   const [from, to] = [time(item.start), time(item.end)];
-  const start = new Date(from.dateTime ?? from.date ?? "");
-  const end = new Date(to.dateTime ?? to.date ?? "");
+  const start = dateOf(from);
+  const end = dateOf(to);
 
   if (
     status === "cancelled" ||
@@ -86,11 +89,19 @@ function toAppointment(item: Record<string, unknown>): Appointment | undefined {
     allDay: from.dateTime === undefined,
     free: transparency === "transparent",
     answer: answers.get(self?.responseStatus) ?? "yes",
+    ...(typeof item.summary === "string" ? { title: item.summary } : {}),
   };
 }
 
-/** Appointments from Google Calendar. It asks for times and answers only, so no title arrives here. */
-export function createGoogleCalendar(google: Reader, calendars: string[]): AppointmentSource {
+/**
+ * Appointments from Google Calendar. It asks for times and answers, and for titles only when the user
+ * wants to hear them. Places, descriptions and other people never arrive here.
+ */
+export function createGoogleCalendar(
+  google: Reader,
+  calendars: string[],
+  { titles }: { titles: boolean },
+): AppointmentSource {
   async function read(calendar: string, from: Date, to: Date): Promise<Appointment[]> {
     try {
       const items = await all(google, `/calendars/${encodeURIComponent(calendar)}/events`, {
@@ -100,8 +111,7 @@ export function createGoogleCalendar(google: Reader, calendars: string[]): Appoi
         orderBy: "startTime",
         // Of those invited, only the user.
         maxAttendees: "1",
-        fields:
-          "items(status,transparency,eventType,start,end,attendees(self,responseStatus)),nextPageToken",
+        fields: `items(${titles ? "summary," : ""}status,transparency,eventType,start,end,attendees(self,responseStatus)),nextPageToken`,
       });
 
       return items.map(toAppointment).filter((appointment) => appointment !== undefined);

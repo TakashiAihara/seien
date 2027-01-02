@@ -46,6 +46,8 @@ export type ConnectionForm = {
   notCalls: string[];
   /** Whether it stays quiet before and during appointments, and the calendars that count. */
   quietInAppointments: boolean;
+  /** Whether it says in the morning what is on today, for which it reads the titles. */
+  tellsDay: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
@@ -111,6 +113,8 @@ export type ConnectionUpdate = {
   notCalls: string[];
   /** Whether it stays quiet before and during appointments, and the calendars that count. */
   quietInAppointments: boolean;
+  /** Whether it says in the morning what is on today, for which it reads the titles. */
+  tellsDay: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;

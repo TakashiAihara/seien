@@ -28,6 +28,7 @@ import {
 } from "./decider";
 import { soundsUnsafe } from "./care";
 import { createDayPicks, mostPicks, tasksNamed, type Today } from "./day-picks";
+import { type DayPlan, planOf } from "./day-plan";
 import { type Deeds, defaultDiaryAt, type Diary, diaryDay, isPast, nextDayStart } from "./diary";
 import { createDiaryTalk } from "./diary-talk";
 import { asksPerDay, goesWell, laterMinutes, type Pace, paceOf } from "./pace";
@@ -133,7 +134,7 @@ function describeInput(input: unknown): string[] {
   });
 }
 
-export type AskTrigger = "timer" | "judged" | "promised" | "tray" | "connected";
+export type AskTrigger = "timer" | "morning" | "judged" | "promised" | "tray" | "connected";
 
 export type CoachController = {
   /** Asks for a task now. When the user set it off, it also says when it has nothing to ask. */
@@ -227,7 +228,7 @@ export function createCoachController(options: {
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
   /** What the user's calendar says of the time. */
-  agenda: Pick<Agenda, "near" | "minutesToNext"> & {
+  agenda: Pick<Agenda, "near" | "minutesToNext" | "today"> & {
     /** Whether there is a calendar, even when the user does not want to go by it. */
     connected(): boolean;
   };
@@ -341,8 +342,8 @@ export function createCoachController(options: {
     locale: options.locale,
     snoozes: () => options.settings.coach?.snoozes ?? {},
 
-    ask(episode, text, buttons, field) {
-      show({ text, buttons, input: { ...field, send: words.sendButton } });
+    ask(episode, { shown, text }, buttons, field) {
+      show({ text: shown, buttons, input: { ...field, send: words.sendButton } });
       talking = true;
       lastTalkAt = Date.now();
       episode.record("said", { text, buttons: buttons.map((button) => button.label) });
@@ -363,18 +364,49 @@ export function createCoachController(options: {
     return chosen?.day === diaryDay(new Date()) ? chosen : undefined;
   }
 
+  const isMorning = (now: Date) => now.getHours() >= 5 && now.getHours() < 12;
+
   /** Whether the next ask should be the question what the day is for: once a day, before noon. */
   function picksDue(now: Date): boolean {
     const coach = options.settings.coach;
-    const hour = now.getHours();
 
     return (
-      coach?.picks !== false &&
-      coach?.pickedOn !== diaryDay(now) &&
-      hour >= 5 &&
-      hour < 12 &&
-      !today()
+      coach?.picks !== false && coach?.pickedOn !== diaryDay(now) && isMorning(now) && !today()
     );
+  }
+
+  /** What is on today, in words; undefined when seien does not know or should not say. */
+  function planNow(now: Date): DayPlan | undefined {
+    const appointments = options.agenda.today(now);
+
+    return appointments && planOf(appointments, now, options.locale);
+  }
+
+  /** What is still to be told this morning. A day without appointments is no reason to speak up. */
+  function planDue(now: Date): DayPlan | undefined {
+    const told = options.settings.coach?.toldDayOn === diaryDay(now);
+    const plan = isMorning(now) && !told ? planNow(now) : undefined;
+
+    return plan?.count ? plan : undefined;
+  }
+
+  function noteTold(plan: DayPlan | undefined, now: Date): void {
+    if (!plan) {
+      return;
+    }
+
+    (options.settings.coach ??= {}).toldDayOn = diaryDay(now);
+    saveQuietly();
+  }
+
+  /** Tells the user what is on today, when there is nothing to choose with it. */
+  function tellDay(episode: Episode, plan: DayPlan, now: Date): Reaction {
+    const text = (day: string) => `${words.day.hello}${day}`;
+    const start = { action: "day-start" as const, label: words.day.start };
+    noteTold(plan, now);
+    say(episode, text(plan.shown), [start, ...closeOnly()], undefined, undefined, text(plan.kept));
+
+    return { event: "day", task: undefined, line: words.day.told };
   }
 
   /** Takes a finished task off the choice for today. True when it was the last one. */
@@ -647,9 +679,11 @@ export function createCoachController(options: {
     buttons: BubbleView["buttons"],
     hideAfterMs?: number,
     saw?: string,
+    /** What the log gets, when the text is for the user's eyes alone. */
+    kept = text,
   ): void {
     show({ text, buttons, ...noteOf(saw) }, hideAfterMs === undefined ? {} : { hideAfterMs });
-    episode.record("said", { text, buttons: buttons.map((button) => button.label) });
+    episode.record("said", { text: kept, buttons: buttons.map((button) => button.label) });
   }
 
   /** Tells the user that the avatar looked at this app. */
@@ -693,6 +727,8 @@ export function createCoachController(options: {
       value?: string;
       saw?: string | undefined;
       placeholder?: string;
+      /** What the log gets, when the text is for the user's eyes alone. */
+      kept?: string;
     } = {},
   ): void {
     const buttons = [...(question ? answerButtons() : []), ...closeOnly()];
@@ -704,7 +740,8 @@ export function createCoachController(options: {
     show({ text, buttons, input, ...noteOf(how.saw) }, { focus: how.focus === true });
     talking = true;
     lastTalkAt = Date.now();
-    episode.record("said", { text, buttons: buttons.map((button) => button.label) });
+    const said = how.kept ?? text;
+    episode.record("said", { text: said, buttons: buttons.map((button) => button.label) });
   }
 
   /** Takes the open question away, so that no answer to it can arrive any more. */
@@ -790,8 +827,16 @@ export function createCoachController(options: {
       console.warn("Failed to read tasks", error);
       episode.record("failed", { what: "read the tasks", error });
 
-      if (!manual || stale()) {
+      if (stale()) {
         return undefined;
+      }
+
+      if (!manual) {
+        const now = new Date();
+        const plan = planDue(now);
+
+        // The day is the same, whether its tasks could be read or not.
+        return plan && tellDay(episode, plan, now);
       }
 
       say(episode, words.error, closeOnly());
@@ -803,15 +848,25 @@ export function createCoachController(options: {
     }
 
     const now = new Date();
+    const plan = manual ? undefined : planDue(now);
 
     if (!manual && picksDue(now) && open.length > 0) {
       (options.settings.coach ??= {}).pickedOn = diaryDay(now);
       saveQuietly();
 
       // The evening before, the user already said what comes first.
-      if (!promiseDue(now.getTime()) && picks.offer(episode, open, { morning: true })) {
+      const day = planNow(now);
+
+      if (!promiseDue(now.getTime()) && picks.offer(episode, open, { morning: true, plan: day })) {
+        noteTold(day, now);
+
         return { event: "pick", task: undefined, line: words.picks.morning };
       }
+    }
+
+    // What was promised for the morning comes after it.
+    if (plan && open.length > 0) {
+      return tellDay(episode, plan, now);
     }
 
     const task = pick(episode, open, now);
@@ -819,7 +874,7 @@ export function createCoachController(options: {
     keepPromises(open, task, now);
 
     if (open.length === 0) {
-      return askForPlan(episode, manual, now);
+      return askForPlan(episode, manual, now, plan);
     }
 
     if (!task) {
@@ -914,18 +969,29 @@ export function createCoachController(options: {
   }
 
   /** Asks what the user wants to do, because there is no task at all. By itself only once a day. */
-  function askForPlan(episode: Episode, manual: boolean, now: Date): Reaction | undefined {
+  function askForPlan(
+    episode: Episode,
+    manual: boolean,
+    now: Date,
+    plan?: DayPlan,
+  ): Reaction | undefined {
     const today = now.toLocaleDateString("sv");
 
     if (!manual && options.settings.coach?.plannedOn === today) {
-      return undefined;
+      return plan && tellDay(episode, plan, now);
     }
 
     (options.settings.coach ??= {}).plannedOn = today;
     saveQuietly();
 
-    sayAndListen(episode, words.plan, { placeholder: words.planField });
+    const text = (day: string) => `${manual ? "" : words.day.hello}${day}\n${words.plan}`;
+    sayAndListen(episode, plan ? text(plan.shown) : words.plan, {
+      placeholder: words.planField,
+      ...(plan ? { kept: text(plan.kept) } : {}),
+    });
     planView = viewId;
+
+    noteTold(plan, now);
 
     return { event: "plan", task: undefined, line: words.plan };
   }
@@ -1508,6 +1574,7 @@ export function createCoachController(options: {
           gotDone: gotDoneToday(),
           now: new Date(),
           notes: notes(),
+          appointments: options.agenda.today(),
         }),
         notes: remembers() ? withoutDiary(options.memory.texts()) : undefined,
         worried,
@@ -1680,6 +1747,13 @@ export function createCoachController(options: {
     return !inUse && !busy && !present.away;
   }
 
+  /** The same, but a question that was left open the day before does not hold up the morning. */
+  const freeForDay = (present: Presence): boolean =>
+    free(present) ||
+    (question !== undefined &&
+      diaryDay(new Date(question.at)) !== diaryDay(new Date()) &&
+      !(busy || talking || present.away || diary.active()));
+
   /** Whether something fills the screen, or the user is in a call or has an appointment. */
   function covered(front: Foreground | undefined): boolean {
     const appointment = options.agenda.near();
@@ -1805,6 +1879,19 @@ export function createCoachController(options: {
         withdraw();
         noteDiary();
         diary.offer();
+      }
+
+      return;
+    }
+
+    // What is on today does not wait for the next ask.
+    if (!judging && freeForDay(present) && planDue(new Date())) {
+      if (
+        !covered(await options.foreground()) &&
+        freeForDay(options.presence()) &&
+        planDue(new Date())
+      ) {
+        await askNow("morning");
       }
 
       return;
@@ -2159,6 +2246,11 @@ export function createCoachController(options: {
         return;
       }
 
+      if (action === "day-start") {
+        await askNow(promiseDue(Date.now()) ? "promised" : "tray");
+        return;
+      }
+
       if (action === "pick-more") {
         await askNow("tray");
         return;
@@ -2389,13 +2481,17 @@ export function createCoachController(options: {
 
         (options.settings.coach ??= {}).pickedOn = diaryDay(new Date());
 
-        if (picks.offer(episode, open, { morning: false })) {
+        const now = new Date();
+        const plan = planNow(now);
+
+        if (picks.offer(episode, open, { morning: false, plan })) {
+          noteTold(plan, now);
           saveQuietly();
 
           return { event: "pick", task: undefined, line: words.picks.choose };
         }
 
-        return askForPlan(episode, true, new Date());
+        return askForPlan(episode, true, now, plan);
       });
     },
 

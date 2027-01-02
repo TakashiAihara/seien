@@ -11,6 +11,7 @@ export type CoachEvent =
   | "nothing"
   | "plan"
   | "pick"
+  | "day"
   | "error"
   | "talk"
   | "cheer"
@@ -140,6 +141,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   nothing: { emotion: "relaxed", gesture: "bow" },
   plan: { emotion: "happy", gesture: "wave" },
   pick: { emotion: "happy", gesture: "wave" },
+  day: { emotion: "happy", gesture: "bow" },
   error: { emotion: "sad", gesture: "none" },
   talk: { emotion: "happy", gesture: "nod" },
   cheer: { emotion: "happy", gesture: "cheer" },
@@ -242,8 +244,25 @@ const words = {
       failed:
         "更新できませんでした。いまの版のまま使えます。くわしい理由は、トレイの「Open log folder」のログにあります。",
     },
+    /** What the calendar says of the day. The titles come from there, and only the code sees them. */
+    day: {
+      hello: "おはようございます！",
+      count: (count: number) => `今日の予定は ${count} 件です。`,
+      none: "今日、予定は入っていません。",
+      allDay: "終日",
+      unanswered: "（未回答）",
+      untitled: "予定",
+      others: (count: number) => `ほかに ${count} 件`,
+      freeUntil: (to: string) => `${to} までは空いています。`,
+      freeBetween: (from: string, to: string) => `${from} から ${to} は空いています。`,
+      freeFrom: (from: string) => `${from} からは空いています。`,
+      told: "おはようございます！今日の予定をお伝えしますね。",
+      start: "始める",
+    },
     picks: {
       morning: "おはようございます！今日はどれをやりますか？3 つまで選べます。",
+      ask: "今日はどれをやりますか？3 つまで選べます。",
+      askOne: "今日は、これから始めますか？",
       choose: "今日やるものを、3 つまで選んでください。",
       more: (titles: readonly string[]) =>
         `今日は「${titles.join("」と「")}」ですね。ほかにもありますか？`,
@@ -402,8 +421,25 @@ const words = {
       failed:
         "The update didn't work, so this version stays. The log has the reason: Open log folder in the tray menu.",
     },
+    day: {
+      hello: "Good morning! ",
+      count: (count: number) =>
+        count === 1 ? "You have one appointment today." : `You have ${count} appointments today.`,
+      none: "You have no appointments today.",
+      allDay: "All day",
+      unanswered: "(not answered yet)",
+      untitled: "Appointment",
+      others: (count: number) => `and ${count} more`,
+      freeUntil: (to: string) => `You are free until ${to}.`,
+      freeBetween: (from: string, to: string) => `You are free from ${from} to ${to}.`,
+      freeFrom: (from: string) => `You are free from ${from}.`,
+      told: "Good morning! Here is your day.",
+      start: "Let's start",
+    },
     picks: {
       morning: "Good morning! What is today for? Pick up to three.",
+      ask: "What is today for? Pick up to three.",
+      askOne: "Shall we start with this one?",
       choose: "Pick up to three things for today.",
       more: (titles: readonly string[]) =>
         `So today is for ${titles.map((title) => `"${title}"`).join(" and ")}. Anything else?`,

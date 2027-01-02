@@ -128,6 +128,7 @@ for (const button of form.querySelectorAll<HTMLButtonElement>("[data-google]")) 
 function render(current: ConnectionForm): void {
   chosen = current.calendars;
   field("quietInAppointments").checked = current.quietInAppointments;
+  field("tellsDay").checked = current.tellsDay;
 
   for (const box of form.querySelectorAll<HTMLInputElement>('input[name="calendar"]')) {
     box.checked = chosen.includes(box.value);
@@ -232,6 +233,7 @@ form.addEventListener("submit", (event) => {
       quietInCalls: field("quietInCalls").checked,
       notCalls: linesOf(notCalls),
       quietInAppointments: field("quietInAppointments").checked,
+      tellsDay: field("tellsDay").checked,
       calendars: calendarsChosen(),
       cheers: field("cheers").checked,
       picks: field("picks").checked,
