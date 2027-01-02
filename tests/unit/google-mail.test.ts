@@ -27,6 +27,12 @@ test.each([
   expect(peopleIn(header).map(({ name, address }) => [name, address])).toEqual(people);
 });
 
+test.each(["<", '"', "(", '\\"', "a <"])("is not kept busy by many %p", (piece) => {
+  const started = performance.now();
+  peopleIn(piece.repeat(100_000));
+  expect(performance.now() - started).toBeLessThan(1_000);
+});
+
 test("reads words that mail has packed, and leaves the others", () => {
   expect(decodeWords("=?utf-8?q?caf=C3=A9_au?= =?utf-8?q?_lait?=")).toBe("café au lait");
   expect(decodeWords("=?iso-2022-jp?B?GyRCJDMkcyRLJEEkTxsoQg==?=")).toBe("こんにちは");

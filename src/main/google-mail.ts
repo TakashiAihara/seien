@@ -62,9 +62,13 @@ export function decodeWords(text: string): string {
     );
 }
 
+/** Longer ones are cut, so that a mail made for it cannot keep seien busy. */
+const longestHeader = 10_000;
+
 /** The people in a header such as `"Sato, Hanako" <hanako@example.com>, taro@example.com`. */
 export function peopleIn(header: string): Person[] {
-  const parts = header.match(/(?:"(?:\\.|[^"\\])*"|\([^)]*\)|<[^>]*>|[^,"(<])+/g) ?? [];
+  const parts =
+    header.slice(0, longestHeader).match(/(?:"(?:\\.|[^"\\])*"|\([^)]*\)|<[^>]*>|[^,"(<])+/g) ?? [];
 
   return parts.flatMap((part) => {
     const angled = /<([^<>]*)>\s*$/.exec(part.trim());
