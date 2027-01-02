@@ -232,6 +232,31 @@ describe("connecting", () => {
     expect(it.sent.at(-1)!.form.get("token")).toBe("refresh-1");
   });
 
+  // Google ends all access of a client at once, so the same one must keep what it gets next.
+  test.each([
+    ["another file", clientFile.replace("id.apps", "other.apps"), true],
+    ["the same file", clientFile, false],
+  ])("after choosing %s while Google still answers", async (_name, chosen, revoked) => {
+    const { it, google } = setup();
+    const { answer } = it;
+    it.answer = (sent) => {
+      if (sent.url.endsWith("/token")) {
+        google.setClient(chosen);
+      }
+
+      return answer(sent);
+    };
+    google.setClient(clientFile);
+    await expect(google.connect(["calendar"])).rejects.toThrow();
+
+    while (it.pages.length === 0) {
+      await Bun.sleep(5);
+    }
+
+    expect(google.status()).toBe("ready");
+    expect(it.sent.some(({ url }) => url.endsWith("/revoke"))).toBe(revoked);
+  });
+
   test("makes do with a file that someone has changed", () => {
     const { it } = setup();
     const value = JSON.stringify({ client: { id: "x" }, refreshToken: 1, services: null });

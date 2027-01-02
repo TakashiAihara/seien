@@ -406,7 +406,8 @@ export function createGoogle(options: {
         }
 
         if (mine !== attempt) {
-          if (left === attempt) {
+          // Giving it back ends all access of this client, so not while it is merely connecting anew.
+          if (left === attempt || stored.client?.id !== client.id) {
             await post(revokeAddress, { token: given.refreshToken }).catch(() => undefined);
           }
 

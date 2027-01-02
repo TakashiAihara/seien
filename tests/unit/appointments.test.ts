@@ -110,6 +110,29 @@ describe("the agenda", () => {
     expect(near("10:30")).toBe("on");
   });
 
+  test("waits longer each time Google keeps failing, and starts over after a change", async () => {
+    const { it, agenda } = setup([]);
+    const began = it.now;
+    const triedAt: number[] = [];
+    it.fails = true;
+
+    for (let minute = 0; minute <= 40; minute += 1) {
+      it.now = began + minute * 60_000;
+      const before = it.reads.length;
+      await agenda.refresh();
+
+      if (it.reads.length > before) {
+        triedAt.push(minute);
+      }
+    }
+
+    expect(triedAt).toEqual([0, 1, 3, 7, 15, 25, 35]);
+    await agenda.reset();
+    it.now += 60_000;
+    await agenda.refresh();
+    expect(it.reads).toHaveLength(9);
+  });
+
   test("forgets everything once there is no calendar to go by", async () => {
     const { it, agenda, near } = setup([from("10:00", "11:00")]);
     await agenda.refresh();

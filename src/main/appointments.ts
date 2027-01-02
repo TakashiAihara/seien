@@ -20,6 +20,8 @@ export type AppointmentSource = {
 /** How long before an appointment seien falls silent. */
 export const leadMinutes = 10;
 const refreshMs = 10 * 60_000;
+/** How soon the first failure is tried again, as long as nothing was read yet. Then twice as long. */
+const retryMs = 60_000;
 const dayMs = 24 * 60 * 60_000;
 
 /** Whether the user is taken during it. A whole day, such as a holiday or a trip, says nothing of an hour. */
@@ -48,25 +50,33 @@ export function createAgenda(options: {
   const clock = options.now ?? Date.now;
   let known: Appointment[] = [];
   let readAt: number | undefined;
-  /** Whether `known` holds an answer. Without one, a failure is tried again at the next look. */
+  /** Whether `known` holds an answer. Without one, a failure is tried again sooner. */
   let answered = false;
+  /** Failures in a row before the first answer. */
+  let failures = 0;
   /** Counts the resets, so that an answer from the former source is not kept. */
   let generation = 0;
+
+  function forget(): void {
+    known = [];
+    answered = false;
+    failures = 0;
+    readAt = undefined;
+  }
 
   async function refresh(): Promise<void> {
     const source = options.source();
 
     if (!source) {
-      known = [];
-      answered = false;
-      readAt = undefined;
+      forget();
       return;
     }
 
     const now = clock();
+    const waitMs = failures === 0 ? refreshMs : Math.min(refreshMs, retryMs * 2 ** (failures - 1));
 
     // A clock that was set back must not stop this.
-    if (readAt !== undefined && now >= readAt && now - readAt < refreshMs) {
+    if (readAt !== undefined && now >= readAt && now - readAt < waitMs) {
       return;
     }
 
@@ -86,13 +96,14 @@ export function createAgenda(options: {
       const differs = JSON.stringify(next) !== JSON.stringify(known);
       known = next;
       answered = true;
+      failures = 0;
 
       if (differs) {
         options.changed?.(known);
       }
     } catch (error) {
       if (started === generation) {
-        readAt = answered ? readAt : undefined;
+        failures = answered ? 0 : failures + 1;
         options.failed?.(error);
       }
     }
@@ -103,9 +114,7 @@ export function createAgenda(options: {
 
     reset() {
       generation += 1;
-      known = [];
-      answered = false;
-      readAt = undefined;
+      forget();
 
       return refresh();
     },
