@@ -1307,8 +1307,16 @@ async function standInForGoogle(app: ElectronApplication, google: Fake, file: st
 
         return real(ours ? `${url}${pathname}${search}` : address, init);
       }) as typeof fetch;
+      const opened: string[] = [];
+      Object.assign(globalThis, { opened });
       shell.openExternal = async (address) => {
-        const { searchParams } = new URL(address);
+        const { searchParams, hostname } = new URL(address);
+
+        if (hostname !== "accounts.google.com") {
+          opened.push(address);
+          return;
+        }
+
         const back = new URL(searchParams.get("redirect_uri")!);
         back.searchParams.set("code", "google-code");
         back.searchParams.set("state", searchParams.get("state")!);
@@ -1326,11 +1334,8 @@ async function standInForGoogle(app: ElectronApplication, google: Fake, file: st
 test("says what is on today and what starts soon, and keeps the titles to itself", async ({}, testInfo) => {
   test.setTimeout(200_000);
   const start9 = new Date(Date.now() + 9 * 60_000);
-  const google = await fakeGoogle({
-    title: "Dentist",
-    start: start9,
-    end: new Date(start9.getTime() + 60 * 60_000),
-  });
+  const end = new Date(start9.getTime() + 60 * 60_000);
+  const google = await fakeGoogle({ appointments: [{ title: "Dentist", start: start9, end }] });
   fakes = [google];
   const userData = testInfo.outputPath("user-data");
   // It asked enough for today, so that no ask comes before the appointment.
@@ -1365,13 +1370,77 @@ test("says what is on today and what starts soon, and keeps the titles to itself
   }
 });
 
+test("tells of a mail that waits for an answer, and keeps its words to itself", async ({}, testInfo) => {
+  test.setTimeout(200_000);
+  const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60_000);
+  const google = await fakeGoogle({
+    mails: {
+      "a1-1": {
+        labels: ["SENT"],
+        at: ago(400),
+        headers: { From: "me@example.com", To: "hanako@example.com", Subject: "Hello" },
+      },
+      "b2-1": {
+        labels: ["INBOX", "UNREAD"],
+        at: ago(26),
+        headers: {
+          From: "=?UTF-8?B?5L2Q6Jek6Iqx5a2Q?= <hanako@example.com>",
+          To: "me@example.com",
+          Subject: "来週の打ち合わせの場所",
+        },
+      },
+    },
+  });
+  fakes = [google];
+  const userData = testInfo.outputPath("user-data");
+  const asked = { day: diaryDay(new Date()), times: 99 };
+  seed(userData, { picks: false, diary: false, strength: "gentle", asked });
+  const { app } = await start(userData);
+
+  try {
+    await standInForGoogle(app, google, testInfo.outputPath("client.json"));
+    const settings = await openSettings(app);
+    const allow = settings.locator('[data-google="mail"]');
+    await expect(allow).toBeHidden();
+    await settings.locator('[data-google="choose"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
+    await expect(settings.locator("#mailStatus")).toHaveText("seien cannot see your mail.");
+    expect(google.requests.some(({ path }) => path.startsWith("/gmail/"))).toBe(false);
+    await allow.click();
+    await expect(settings.locator("#mailStatus")).toHaveText("seien can see who wrote to you.");
+    await expect(allow).toBeHidden();
+    await settings.locator("#mailStatus").scrollIntoViewIfNeeded();
+    await settings.screenshot({ path: testInfo.outputPath("mail-settings.png") });
+
+    await expect.poll(() => isBubbleVisible(app), { timeout: 130_000 }).toBe(true);
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toHaveText(
+      "佐藤花子 さんから「来週の打ち合わせの場所」が届いています。返事を待っているかもしれません。",
+    );
+    await bubble.screenshot({ path: testInfo.outputPath("mail.png") });
+    await bubble.getByRole("button", { name: "開く" }).click();
+    await expect.poll(() => isBubbleVisible(app)).toBe(false);
+    expect(
+      await app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened),
+    ).toEqual(["https://mail.google.com/mail/?authuser=me%40example.com#all/b2"]);
+
+    const kept = [readLog(userData).text, readFileSync(join(userData, "mail.json"), "utf8")].join();
+    expect(kept).toContain("返事を待っていそうなメールが届いています。");
+
+    for (const word of ["佐藤", "hanako", "打ち合わせ"]) {
+      expect(kept).not.toContain(word);
+    }
+  } finally {
+    await quit(app);
+  }
+});
+
 test("connects Google from the settings, and then goes by the calendar", async ({}, testInfo) => {
   test.setTimeout(120_000);
   const now = Date.now();
   const minute = 60_000;
   const google = await fakeGoogle({
-    start: new Date(now - 5 * minute),
-    end: new Date(now + 60 * minute),
+    appointments: [{ start: new Date(now - 5 * minute), end: new Date(now + 60 * minute) }],
   });
   fakes = [google];
   const userData = testInfo.outputPath("user-data");

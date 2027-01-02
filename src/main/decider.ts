@@ -21,6 +21,7 @@ const eventMeaning: Record<CoachEvent, string> = {
   pick: "It is the start of the day, and the avatar asks the user which tasks they choose for today.",
   day: "It is the start of the day, and the avatar tells the user when their appointments are.",
   soon: "An appointment of the user starts in a few minutes, and the avatar kindly lets them know.",
+  mail: "Somebody the user knows seems to wait for an answer, and the avatar kindly lets them know.",
   error: "Something went wrong, and the avatar is telling the user so.",
   cheer: "The avatar noticed what the user is working on and is cheering them on.",
   step: "The task is too much for the user right now, and the avatar is gently asking for one tiny first step instead.",

@@ -210,6 +210,28 @@ seien works without Google. To let it go by your calendar, connect it once, unde
 - Google's page for personal use works for one account. A file of the type Desktop app from another Google
   Cloud project works too, but while that project is in testing, Google ends the access after seven days.
 
+### Gmail
+
+Once Google is connected, seien can also tell you of a mail that seems to wait for your answer. This is off until
+you press `Let seien see who writes to me…` under Google in the settings and tick both boxes at Google. It needs no new
+file.
+
+- seien sees who wrote to whom, when, the subject, and whether a program sent it. It asks Google for the narrowest
+  access there is, with which Google does not hand out what a mail says, nor its attachments. It cannot write,
+  send, move or delete anything.
+- A mail seems to wait when it is addressed to you, comes from somebody you have written to before, and is still
+  the last one of its thread in your inbox four hours later. After seven days it no longer counts. Newsletters,
+  lists and mail from programs never do. To tell a question from a mere thank-you, seien would have to read the mail,
+  so it may bring up the latter too; and it does not bring up people who write to you for the first time.
+- It brings up one mail at a time, at most one an hour and three a day, and only when it may speak at all. `Open it`
+  shows the mail in your browser, `Later` brings it back after three hours, and `No answer needed` ends it. Without an
+  answer it comes back once.
+- Names and subjects are for you alone. seien shows them in the bubble, without web addresses, and keeps them out of
+  its log, its memory and every model. They are not saved either: `mail.json` in the app's data folder holds only
+  Google's ids of the mails you were told of.
+- It looks every ten minutes while you are at the computer, at the newest 300 mails of your inbox and the newest 300 you
+  sent. Turn `Tell me of a mail that seems to wait for my answer` off, and it does not look at all.
+
 ### Keys and the log
 
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's
@@ -243,7 +265,8 @@ seien works without Google. To let it go by your calendar, connect it once, unde
   - `Let the decision model choose the moment`, and `Also tell it which app I am using`.
   - `Forget when I was asked and how I answered` clears that record.
 - Google: the buttons described under Google calendar, `Stay quiet before and during my appointments`,
-  `Tell me in the morning what is on today`, `Tell me ten minutes before an appointment starts`, and the
+  `Tell me in the morning what is on today`, `Tell me ten minutes before an appointment starts`,
+  `Tell me of a mail that seems to wait for my answer`, and the
   calendars that count.
 - Looking at my screen: `Let the avatar look at the window I am using`, `Only in these apps, one per line`, and
   `Cheer me on about what I am doing now and then`.

@@ -47,6 +47,8 @@ export type CoachSettings = {
   toldDayOn?: string;
   /** False when seien should not say that an appointment is about to start. */
   tellsNext?: boolean;
+  /** Whether it tells of mail that seems to wait for an answer, when the user lets it see that. */
+  tellsMail?: boolean;
   /** The calendars that count; the user's own one when absent. */
   calendars?: string[];
   /** Whether the decision model is told which app the user is in; not unless they say so. */
@@ -197,6 +199,10 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (source.tellsNext === false) {
     coach.tellsNext = false;
+  }
+
+  if (source.tellsMail === false) {
+    coach.tellsMail = false;
   }
 
   if (nonEmptyString(source.toldDayOn)) {

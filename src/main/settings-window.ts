@@ -64,6 +64,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.quietInAppointments === "boolean" &&
     typeof v.tellsDay === "boolean" &&
     typeof v.tellsNext === "boolean" &&
+    typeof v.tellsMail === "boolean" &&
     isTexts(v.calendars) &&
     typeof v.diaryAt === "string" &&
     typeof v.diaryFolder === "string" &&
@@ -77,7 +78,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
   );
 }
 
-const googleActions: GoogleAction[] = ["set-up", "choose", "connect", "disconnect"];
+const googleActions: GoogleAction[] = ["set-up", "choose", "connect", "mail", "disconnect"];
 
 /** Opens the settings window, or focuses it when it is already open. */
 export function createSettingsWindowOpener(store: SettingsStore): () => BrowserWindow {

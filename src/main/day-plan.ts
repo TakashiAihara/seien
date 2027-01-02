@@ -19,14 +19,18 @@ export type DayPlan = {
  * A title as one short line. Someone else may have written it, so an address in it is left out, and
  * so is what would change how the text around it reads.
  */
-export function spokenTitle(title: string | undefined, locale: Locale): string {
+export function spokenTitle(
+  title: string | undefined,
+  locale: Locale,
+  untitled: string = wordsFor(locale).day.untitled,
+): string {
   const clean = (title ?? "")
     .replaceAll(/\b(?:https?:\/\/|www\.)\S+/gi, " ")
     .replaceAll(/[\p{Cc}\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/gu, " ")
     .replaceAll(/\s+/g, " ")
     .trim();
 
-  return clean === "" ? wordsFor(locale).day.untitled : shortTitle(clean, 30);
+  return clean === "" ? untitled : shortTitle(clean, 30);
 }
 
 export const clock = (at: Date, locale: Locale): string =>

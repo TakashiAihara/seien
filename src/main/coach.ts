@@ -13,6 +13,7 @@ export type CoachEvent =
   | "pick"
   | "day"
   | "soon"
+  | "mail"
   | "error"
   | "talk"
   | "cheer"
@@ -144,6 +145,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   pick: { emotion: "happy", gesture: "wave" },
   day: { emotion: "happy", gesture: "bow" },
   soon: { emotion: "relaxed", gesture: "wave" },
+  mail: { emotion: "relaxed", gesture: "wave" },
   error: { emotion: "sad", gesture: "none" },
   talk: { emotion: "happy", gesture: "nod" },
   cheer: { emotion: "happy", gesture: "cheer" },
@@ -265,6 +267,17 @@ const words = {
       soonPlain: (minutes: number) =>
         `あと ${minutes} 分で、次の予定です。そろそろ準備しましょうか。`,
       start: "始める",
+    },
+    /** About a mail. Who wrote it and its subject are for the bubble alone. */
+    mail: {
+      waits: (from: string, subject: string) =>
+        `${from} さんから「${subject}」が届いています。返事を待っているかもしれません。`,
+      untitled: "件名なし",
+      /** The same for the log and the models. */
+      waitsPlain: "返事を待っていそうなメールが届いています。",
+      open: "開く",
+      later: "あとで",
+      none: "返事はいらない",
     },
     picks: {
       morning: "おはようございます！今日はどれをやりますか？3 つまで選べます。",
@@ -446,6 +459,15 @@ const words = {
       soonPlain: (minutes: number) =>
         `Your next appointment is in ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Time to get ready.`,
       start: "Let's start",
+    },
+    mail: {
+      waits: (from: string, subject: string) =>
+        `${from} wrote to you: "${subject}". They may be waiting for an answer.`,
+      untitled: "No subject",
+      waitsPlain: "There is a mail that seems to wait for an answer.",
+      open: "Open it",
+      later: "Later",
+      none: "No answer needed",
     },
     picks: {
       morning: "Good morning! What is today for? Pick up to three.",

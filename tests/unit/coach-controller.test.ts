@@ -13,6 +13,7 @@ import type { HistoryEntry, HistoryKind } from "../../src/main/history";
 import type { ReactionEntry, TalkEntry } from "../../src/main/material";
 import { createMemory, notesIn } from "../../src/main/memory";
 import type { Look } from "../../src/main/look";
+import type { Mail } from "../../src/main/mail";
 import type { Presence } from "../../src/main/presence";
 import type { Secrets } from "../../src/main/secrets";
 import type { Settings } from "../../src/main/settings";
@@ -137,6 +138,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     today?: Appointment[];
     soon?: Appointment[];
   } = {};
+  const mailbox: { next?: Mail | undefined; did: string[] } = { did: [] };
   const quiet: Quiet[] = [];
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
@@ -184,6 +186,17 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
       today: () => calendar.today,
       soon: () => (calendar.soon ?? []).filter(({ start }) => start.getTime() > Date.now()),
     },
+    mail: {
+      connected: () => true,
+      next: () => mailbox.next,
+      told(mail) {
+        mailbox.did.push(`told ${mail.id}`);
+        mailbox.next = undefined;
+      },
+      later: ({ id }) => void mailbox.did.push(`later ${id}`),
+      settle: ({ id }) => void mailbox.did.push(`settle ${id}`),
+      open: ({ link }) => void mailbox.did.push(`open ${link}`),
+    },
     look: async () => seen.at(-1),
     onQuiet: (state) => void quiet.push(state),
     guide: new Map([["Settings", "The fields"]]),
@@ -226,6 +239,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     presence,
     front,
     calendar,
+    mailbox,
     seen,
     a,
     b,
@@ -2778,6 +2792,134 @@ describe("the choice for today", () => {
     await it.type("I want to die");
     expect(it.view().text).toStartWith("Thank you for telling me.");
     expect(it.own.open()).toHaveLength(2);
+    it.coach.stop();
+  });
+});
+
+describe("the word about a mail", () => {
+  const mail: Mail = {
+    id: "m1",
+    thread: "t1",
+    at: new Date(2026, 11, 31, 8, 0),
+    from: { name: "Hanako Example", address: "hanako@example.com" },
+    to: ["me@example.com"],
+    cc: [],
+    subject: "Lunch on https://evil.example Friday?",
+    own: false,
+    machine: false,
+    link: "https://mail.example/t1",
+  };
+
+  function waiting() {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 31, 14, 0));
+    const it = setup(() => {}, { decider: "k-decider", llm: "k-llm" });
+    const sent: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      sent.push(String(init?.body));
+      // Not a failure that is tried again.
+      return new Response("{}", { status: 400 });
+    }) as unknown as typeof fetch;
+    restore = () => {
+      globalThis.fetch = real;
+      jest.useRealTimers();
+    };
+    delete it.settings.coach!.kaneo;
+    it.mailbox.next = mail;
+
+    return { ...it, sent };
+  }
+  let restore = () => {};
+
+  afterEach(() => restore());
+
+  async function minutes(count: number) {
+    for (let minute = 0; minute < count; minute += 1) {
+      jest.advanceTimersByTime(60_000);
+
+      for (let turn = 0; turn < 40; turn += 1) {
+        await Promise.resolve();
+      }
+    }
+  }
+
+  const said = (it: ReturnType<typeof waiting>) =>
+    it.views.filter(({ text }) => text.includes("Hanako"));
+
+  test("names the sender and the subject to the user, and to nobody else", async () => {
+    const it = waiting();
+    it.coach.start();
+    await minutes(12);
+    expect(said(it)).toHaveLength(1);
+    expect(said(it)[0]!.text).toBe(
+      'Hanako Example wrote to you: "Lunch on Friday?". They may be waiting for an answer.',
+    );
+    expect(said(it)[0]!.buttons.map(({ action }) => action)).toEqual([
+      "mail-open",
+      "mail-later",
+      "mail-none",
+    ]);
+    expect(it.logged.map(({ text }) => text)).toContain(
+      "There is a mail that seems to wait for an answer.",
+    );
+    expect(it.sent.length).toBeGreaterThan(0);
+
+    for (const place of [JSON.stringify(it.logged), it.sent.join()]) {
+      expect(place).not.toContain("Hanako");
+      expect(place).not.toContain("Lunch");
+    }
+
+    it.coach.stop();
+  });
+
+  test.each([
+    ["mail-open", ["told m1", "settle m1", "open https://mail.example/t1"]],
+    ["mail-later", ["told m1", "later m1"]],
+    ["mail-none", ["told m1", "settle m1"]],
+  ] as const)("%s does just that, once", async (action, did) => {
+    const it = waiting();
+    it.coach.start();
+    await minutes(12);
+    const { id } = it.views.at(-1)!;
+    await it.coach.answer(id, action);
+    await it.coach.answer(id, action);
+    expect(it.mailbox.did).toEqual([...did]);
+    expect(it.isVisible()).toBe(false);
+    it.coach.stop();
+  });
+
+  test.each([
+    [
+      "in a call",
+      (it: ReturnType<typeof waiting>) => void (it.front.calls = [{ app: "Meet", ended: false }]),
+    ],
+    ["during an appointment", (it) => void (it.calendar.near = "on")],
+    ["while the user is away", (it) => void (it.presence.away = true)],
+    [
+      "in the quiet hours",
+      (it) => void (it.settings.coach!.quietHours = { from: "13:00", to: "16:00" }),
+    ],
+  ] as [string, (it: ReturnType<typeof waiting>) => void][])("waits %s", async (_when, set) => {
+    const it = waiting();
+    set(it);
+    it.coach.start();
+    await minutes(30);
+    expect(said(it)).toHaveLength(0);
+    expect(it.mailbox.did).toEqual([]);
+    it.coach.stop();
+  });
+
+  test("leaves an open question alone, and comes after it", async () => {
+    const it = waiting();
+    it.own.change([newTask("Dishes")]);
+    await it.coach.askNow("tray");
+    it.coach.start();
+    await minutes(20);
+    expect(said(it)).toHaveLength(0);
+    await it.coach.answer(it.views.at(-1)!.id, "close");
+    await minutes(2);
+    expect(said(it)).toHaveLength(1);
     it.coach.stop();
   });
 });

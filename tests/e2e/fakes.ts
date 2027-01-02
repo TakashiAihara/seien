@@ -157,9 +157,16 @@ export function fakeDecider(choices: Record<string, string>): Promise<Fake> {
 }
 
 /** Google's token and calendar addresses, for a user with these appointments. */
-export function fakeGoogle(
-  ...appointments: { title?: string; start: Date; end: Date }[]
-): Promise<Fake> {
+export type FakeMail = { labels: string[]; at: Date; headers: Record<string, string> };
+
+export function fakeGoogle({
+  appointments = [],
+  mails = {},
+}: {
+  appointments?: { title?: string; start: Date; end: Date }[];
+  /** By their ids. Two mails whose ids start alike, up to a dash, are of one thread. */
+  mails?: Record<string, FakeMail>;
+}): Promise<Fake> {
   return start(({ path }) => {
     if (path.startsWith("/token")) {
       return {
@@ -168,7 +175,8 @@ export function fakeGoogle(
           access_token: "google-access",
           refresh_token: "google-refresh",
           expires_in: 3600,
-          scope: "https://www.googleapis.com/auth/calendar.readonly",
+          scope:
+            "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/gmail.metadata",
         },
       };
     }
@@ -183,6 +191,36 @@ export function fakeGoogle(
           ],
         },
       };
+    }
+
+    if (path.startsWith("/gmail/")) {
+      const { pathname, searchParams } = new URL(path, "http://localhost");
+
+      if (pathname.endsWith("/profile")) {
+        return { status: 200, body: { emailAddress: "me@example.com" } };
+      }
+
+      if (pathname.endsWith("/messages")) {
+        const label = searchParams.get("labelIds") ?? "";
+        const messages = Object.entries(mails)
+          .filter(([, { labels }]) => labels.includes(label))
+          .map(([id]) => ({ id, threadId: id.split("-")[0] }));
+        return { status: 200, body: { messages } };
+      }
+
+      const mail = mails[pathname.split("/").at(-1)!];
+      return mail
+        ? {
+            status: 200,
+            body: {
+              labelIds: mail.labels,
+              internalDate: String(mail.at.getTime()),
+              payload: {
+                headers: Object.entries(mail.headers).map(([name, value]) => ({ name, value })),
+              },
+            },
+          }
+        : { status: 404, body: {} };
     }
 
     const time = (at: Date) => ({ dateTime: at.toISOString() });

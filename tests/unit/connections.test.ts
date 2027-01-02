@@ -51,6 +51,7 @@ const keep: ConnectionUpdate = {
   quietInAppointments: true,
   tellsDay: true,
   tellsNext: true,
+  tellsMail: true,
   calendars: ["primary"],
   diaryAt: "21:00",
   diaryFolder: "",

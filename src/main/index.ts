@@ -22,6 +22,7 @@ import type { ConnectionForm, ConnectionUpdate, GoogleState } from "../shared/se
 import { createAgenda } from "./appointments";
 import { createGoogle, expiredWords, GoogleError, setupPage } from "./google";
 import { createGoogleCalendar, listCalendars, ownCalendar } from "./google-calendar";
+import { createGmail } from "./google-mail";
 import { guideOf } from "./guide";
 import { createActivityLog, createDailyFiles } from "./activity-log";
 import {
@@ -44,7 +45,7 @@ import {
 import { calendarsChanged, kaneoChanged, updateConnections } from "./connections";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel, defaultLlmUrl } from "./llm";
-import { createDeeds, createDiary, defaultDiaryAt } from "./diary";
+import { createDeeds, createDiary, defaultDiaryAt, diaryDay } from "./diary";
 import { createForegroundReader, type Foreground } from "./foreground";
 import { pictureOf } from "./screen";
 import { createHistory } from "./history";
@@ -52,6 +53,7 @@ import { createJournal } from "./journal";
 import { createUpdater } from "./updater";
 import { isCandidate } from "./updates";
 import { createLook } from "./look";
+import { createMailbox } from "./mail";
 import { createGrowth } from "./growth";
 import { createMaterial } from "./material";
 import { createMemory } from "./memory";
@@ -469,6 +471,17 @@ if (!app.requestSingleInstanceLock()) {
     /** The appointment that seien should stay quiet for. */
     const appointmentNear = () =>
       settings.coach?.quietInAppointments === false ? undefined : agenda.near();
+    const gmail = createGmail(google);
+    const mailbox = createMailbox({
+      source: () =>
+        google.allows("mail") && settings.coach?.tellsMail !== false ? gmail : undefined,
+      file: join(app.getPath("userData"), "mail.json"),
+      dayOf: diaryDay,
+      failed(error) {
+        console.warn("Could not look at the mail", error);
+        log.record("failed", { what: "look at the mail", error });
+      },
+    });
     const toolbox = createToolbox({ version: app.getVersion(), log });
     log.record("started", { version: app.getVersion(), platform: process.platform });
 
@@ -533,6 +546,11 @@ if (!app.requestSingleInstanceLock()) {
           settings.coach?.quietInAppointments === false ? undefined : agenda.minutesToNext(at),
         today: (at) => agenda.today(at),
         soon: (at) => (settings.coach?.tellsNext === false ? [] : agenda.soon(at)),
+      },
+      mail: {
+        ...mailbox,
+        connected: () => google.allows("mail"),
+        open: ({ link }) => void shell.openExternal(link),
       },
       look: createLook({
         apps: () => (settings.coach?.looks ? settings.coach.looksAt : undefined),
@@ -669,6 +687,7 @@ if (!app.requestSingleInstanceLock()) {
           quietInAppointments: coachSettings.quietInAppointments !== false,
           tellsDay: coachSettings.tellsDay !== false,
           tellsNext: coachSettings.tellsNext !== false,
+          tellsMail: coachSettings.tellsMail !== false,
           calendars: coachSettings.calendars ?? [ownCalendar],
           seenApps: [...seenApps],
           seenCalls: [...seenCalls],
@@ -741,6 +760,10 @@ if (!app.requestSingleInstanceLock()) {
           void agenda.reset();
         }
 
+        if (before.coach.tellsMail !== after.coach.tellsMail) {
+          void mailbox.reset();
+        }
+
         if (kaneoChanged(before, after)) {
           coach?.reset();
 
@@ -765,10 +788,19 @@ if (!app.requestSingleInstanceLock()) {
 
             if (!canceled && filePaths[0] !== undefined) {
               google.setClient(readFileSync(filePaths[0], "utf8"));
-              await google.connect(["calendar"]);
+              await google.connect(google.usual());
             }
           } else if (action === "connect") {
-            await google.connect(["calendar"]);
+            await google.connect(google.usual());
+          } else if (action === "mail") {
+            const wanted = [...new Set([...google.usual(), "mail" as const])];
+            await google.connect(wanted);
+            const missing = wanted.find((service) => !google.allows(service));
+
+            if (missing) {
+              const what = missing === "mail" ? "your mail" : "your calendars";
+              problem = `The box for ${what} was not ticked at Google. Disconnect, and connect again to change that.`;
+            }
           } else if (action === "disconnect") {
             await google.disconnect();
           }
@@ -779,10 +811,11 @@ if (!app.requestSingleInstanceLock()) {
             error instanceof GoogleError ? error.message : "That did not work. The log has more.";
         }
 
-        if (action === "choose" || action === "connect" || action === "disconnect") {
+        if (action !== undefined && action !== "set-up") {
           toldExpired = false;
           log.record("google", { did: action, status: google.status() });
           void agenda.reset();
+          void mailbox.reset();
 
           // The user comes back from their browser.
           if (!window.isDestroyed()) {
@@ -802,13 +835,18 @@ if (!app.requestSingleInstanceLock()) {
           }
         }
 
-        return { status: google.status(), ...(problem ? { problem } : {}), calendars };
+        return {
+          status: google.status(),
+          ...(problem ? { problem } : {}),
+          calendars,
+          mail: google.allows("mail"),
+        };
       },
     });
 
     const lookAhead = async () => {
       if (!presence().away) {
-        await agenda.refresh();
+        await Promise.all([agenda.refresh(), mailbox.refresh()]);
       }
 
       if (google.status() === "expired" && !toldExpired) {
@@ -822,6 +860,7 @@ if (!app.requestSingleInstanceLock()) {
     };
     const lookingAhead = setInterval(() => void lookAhead(), 60_000);
     void agenda.refresh();
+    void mailbox.refresh();
 
     const growth = createGrowth({
       memory,

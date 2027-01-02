@@ -55,6 +55,7 @@ import {
   writeStep,
 } from "./llm";
 import type { Look } from "./look";
+import type { Mail, Mailbox } from "./mail";
 import type { MaterialStore, ReactionAnswer } from "./material";
 import type { Memory, NoteChange, Notes } from "./memory";
 import type { Presence } from "./presence";
@@ -95,6 +96,8 @@ const firstAskDelayMs = 15_000;
 const talkPauseMs = 2 * 60_000;
 /** How long the word about an appointment stays. */
 const reminderStaysMs = 2 * 60_000;
+/** How long the word about a mail stays. Nobody has to answer it. */
+const mailStaysMs = 5 * 60_000;
 const checkEveryMs = 60_000;
 /** Right after an ask, nothing else comes up by itself. */
 const quietAfterAskMs = 5 * 60_000;
@@ -236,6 +239,12 @@ export function createCoachController(options: {
     /** Whether there is a calendar, even when the user does not want to go by it. */
     connected(): boolean;
   };
+  /** The mail that waits for an answer, and where the user reads it. */
+  mail: Pick<Mailbox, "next" | "told" | "later" | "settle"> & {
+    /** Whether the user lets seien see who wrote to them. */
+    connected(): boolean;
+    open(mail: Mail): void;
+  };
   /** Looks at the window in front, if the user allows that; it may fail. */
   look: () => Promise<Look | undefined>;
   log: ActivityLog;
@@ -297,6 +306,9 @@ export function createCoachController(options: {
   let setAside:
     | { by: number; view: Omit<BubbleView, "id">; asksForPlan: boolean; ofDiary: boolean }
     | undefined;
+  /** The mail the bubble speaks of, or last spoke of. */
+  let mailShown: { viewId: number; mail: Mail; episode: Episode } | undefined;
+  let lastMailAt = 0;
   /** The appointments that the user was told of just before they start. */
   const announcedNext = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
@@ -1745,6 +1757,7 @@ export function createCoachController(options: {
         system: process.platform === "win32" ? "Windows" : process.platform,
         version: options.version,
         calendar: options.agenda.connected() ? "connected" : "not connected",
+        mail: options.mail.connected() ? "connected" : "not connected",
         quietBecause,
       }),
       now: now.toString(),
@@ -1911,6 +1924,32 @@ export function createCoachController(options: {
     return true;
   }
 
+  /** Tells the user of a mail that seems to wait for an answer. */
+  async function tellOfMail(mail: Mail): Promise<void> {
+    const { locale } = options;
+    const episode = options.log.episode();
+    const from = spokenTitle(mail.from.name || mail.from.address, locale, mail.from.address);
+    const subject = spokenTitle(mail.subject, locale, words.mail.untitled);
+    const buttons: BubbleView["buttons"] = [
+      { action: "mail-open", label: words.mail.open },
+      { action: "mail-later", label: words.mail.later },
+      { action: "mail-none", label: words.mail.none },
+    ];
+    const plain = words.mail.waitsPlain;
+    say(episode, words.mail.waits(from, subject), buttons, mailStaysMs, undefined, plain);
+    mailShown = { viewId, mail, episode };
+    lastMailAt = Date.now();
+    options.mail.told(mail);
+    await react(episode, { event: "mail", task: undefined, line: plain });
+  }
+
+  /** The mail to speak of now. It is no hurry, so it keeps its distance from everything else. */
+  function mailDue(present: Presence): Mail | undefined {
+    const talkedLately = Date.now() - Math.max(lastAskAt, lastTalkAt) < quietAfterAskMs;
+
+    return judging || talkedLately || !free(present) ? undefined : options.mail.next();
+  }
+
   async function tick(): Promise<void> {
     diary.expire(new Date());
     // Read every time, because it also learns from it when the user came back.
@@ -2007,7 +2046,23 @@ export function createCoachController(options: {
       return;
     }
 
-    if (judging || !free(present) || !(mayAsk || mayCheer)) {
+    if (mailDue(present)) {
+      const front = await options.foreground();
+      const mail = mailDue(options.presence());
+
+      if (mail && !covered(front)) {
+        await tellOfMail(mail);
+      }
+
+      return;
+    }
+
+    if (
+      judging ||
+      !free(present) ||
+      !(mayAsk || mayCheer) ||
+      Date.now() - lastMailAt < quietAfterAskMs
+    ) {
       return;
     }
 
@@ -2369,6 +2424,27 @@ export function createCoachController(options: {
       if (action.startsWith("pick-")) {
         if (!busy && picks.answer(action)) {
           await askAfterPicks();
+        }
+
+        return;
+      }
+
+      if (action.startsWith("mail-")) {
+        if (mailShown?.viewId === answeredView) {
+          const { mail, episode } = mailShown;
+          mailShown = undefined;
+          options.bubble().hide();
+          episode.record("answered", { answer: action });
+
+          if (action === "mail-later") {
+            options.mail.later(mail);
+          } else {
+            options.mail.settle(mail);
+          }
+
+          if (action === "mail-open") {
+            options.mail.open(mail);
+          }
         }
 
         return;
