@@ -232,6 +232,19 @@ describe("connecting", () => {
     expect(it.sent.at(-1)!.form.get("token")).toBe("refresh-1");
   });
 
+  test("gives the access of another file back, but keeps that of the same one", async () => {
+    const { it, google } = setup();
+    google.setClient(clientFile);
+    await google.connect(["calendar"]);
+    google.setClient(clientFile);
+    expect(it.sent.some(({ url }) => url.endsWith("/revoke"))).toBe(false);
+    await google.connect(["calendar"]);
+    google.setClient(clientFile.replace("id.apps", "other.apps"));
+    expect(it.sent.at(-1)!.url).toEndWith("/revoke");
+    expect(it.sent.at(-1)!.form.get("token")).toBe("refresh-1");
+    expect(google.status()).toBe("ready");
+  });
+
   // Google ends all access of a client at once, so the same one must keep what it gets next.
   test.each([
     ["another file", clientFile.replace("id.apps", "other.apps"), true],
