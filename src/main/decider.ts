@@ -213,6 +213,8 @@ export type Moment = {
   task: Pick<CoachTask, "title" | "priority" | "dueDate">;
   openTasks: number;
   usualMinutesBetweenAsks: number;
+  /** When seien knows their calendar and something is on it within a day. */
+  minutesUntilNextAppointment?: number;
   user: {
     secondsSinceLastInput: number;
     minutesAtTheComputer: number;
@@ -228,10 +230,10 @@ const momentQuestions = {
   moment: {
     type: "choice",
     instructions:
-      "A desktop avatar asks its user to do one task at a time. The state holds the task it would ask for, how long the user has been at the computer, how they answered before, and perhaps the app they are using. Decide whether to ask now, or to stay quiet and look again in a minute.",
+      "A desktop avatar asks its user to do one task at a time. The state holds the task it would ask for, how long the user has been at the computer, how they answered before, and perhaps the app they are using and the minutes until their next appointment. Decide whether to ask now, or to stay quiet and look again in a minute.",
     criteria: {
       ask: "Now is a good moment: the task is urgent or due soon, or about the usual time has passed since the last ask and nothing speaks against it",
-      wait: "Better to stay quiet: the user was asked not long ago, has just put a task off, has only just come back, mostly puts tasks off around this hour, or is in a call or another app that asks for all their attention, and the task can wait",
+      wait: "Better to stay quiet: the user was asked not long ago, has just put a task off, has only just come back, mostly puts tasks off around this hour, or is in a call or another app that asks for all their attention, or has too little time left before the next appointment, and the task can wait",
     },
   },
 } as const;

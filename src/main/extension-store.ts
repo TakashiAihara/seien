@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
-
-import { writeJsonFile } from "./json-file";
 import { type McpServers, readServers, samePlace } from "./mcp-config";
+import { readSealed, writeSealed } from "./sealed-file";
 import type { Cipher } from "./secrets";
 
 /** Which tools the user freed from asking first, or not, by server and tool. */
@@ -73,13 +71,9 @@ export function createExtensionStore(file: string, cipher: Cipher): ExtensionSto
   const listeners: (() => void)[] = [];
 
   try {
-    const { encrypted, value } = JSON.parse(readFileSync(file, "utf8")) as {
-      encrypted?: unknown;
-      value?: unknown;
-    };
+    const plain = readSealed(file, cipher);
 
-    if (typeof value === "string") {
-      const plain = encrypted === true ? cipher.decryptString(Buffer.from(value, "base64")) : value;
+    if (plain !== undefined) {
       const { servers, permissions, taskPlace, plugins } = JSON.parse(plain) as Record<
         string,
         unknown
@@ -93,20 +87,12 @@ export function createExtensionStore(file: string, cipher: Cipher): ExtensionSto
     }
   } catch (error) {
     // Left as it is: a keyring that is only locked right now must not cost the user their servers.
-    unreadable = (error as NodeJS.ErrnoException).code !== "ENOENT";
-
-    if (unreadable) {
-      console.warn("Failed to read the extensions", error);
-    }
+    unreadable = true;
+    console.warn("Failed to read the extensions", error);
   }
 
   function save(next: Extensions): void {
-    const encrypted = cipher.isEncryptionAvailable();
-    const plain = JSON.stringify(next);
-    writeJsonFile(file, {
-      encrypted,
-      value: encrypted ? cipher.encryptString(plain).toString("base64") : plain,
-    });
+    writeSealed(file, cipher, JSON.stringify(next));
     current = next;
     unreadable = false;
     listeners.forEach((listener) => listener());

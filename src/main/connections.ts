@@ -2,6 +2,7 @@ import { plainName } from "./identity";
 import type { ConnectionUpdate } from "../shared/settings-api";
 import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultDiaryAt } from "./diary";
+import { ownCalendar } from "./google-calendar";
 import { defaultLlmModel, defaultLlmUrl, serverAddress } from "./llm";
 import { type KeyStore, type SecretName, secretNames } from "./secrets";
 import type { CoachSettings } from "./settings";
@@ -152,6 +153,20 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     delete coach.quietInCalls;
   } else {
     coach.quietInCalls = false;
+  }
+
+  if (update.quietInAppointments) {
+    delete coach.quietInAppointments;
+  } else {
+    coach.quietInAppointments = false;
+  }
+
+  const calendars = [...new Set(update.calendars.filter(Boolean))];
+
+  if (calendars.join() === ownCalendar) {
+    delete coach.calendars;
+  } else {
+    coach.calendars = calendars;
   }
 
   const notCalls = [...new Set(update.notCalls.map((app) => app.trim()).filter(Boolean))];

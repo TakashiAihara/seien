@@ -1,7 +1,13 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 
 import { isIdleAmount } from "../shared/api";
-import type { ConnectionForm, ConnectionUpdate, SaveResult } from "../shared/settings-api";
+import type {
+  ConnectionForm,
+  ConnectionUpdate,
+  GoogleAction,
+  GoogleState,
+  SaveResult,
+} from "../shared/settings-api";
 import { isStrength } from "./pace";
 import { loadPage, rendererPreload } from "./pages";
 import { validateUpdate } from "./settings-validate";
@@ -10,6 +16,8 @@ export type SettingsStore = {
   form(): ConnectionForm;
   /** Applies the update; throws with a message for the user when a value is not usable. */
   apply(update: ConnectionUpdate): void;
+  /** Does what the button says, if one was pressed, and tells how the connection stands. */
+  google(win: BrowserWindow, action: GoogleAction | undefined): Promise<GoogleState>;
 };
 
 function isUpdate(value: unknown): value is ConnectionUpdate {
@@ -53,6 +61,8 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.quietTo === "string" &&
     typeof v.quietInCalls === "boolean" &&
     isTexts(v.notCalls) &&
+    typeof v.quietInAppointments === "boolean" &&
+    isTexts(v.calendars) &&
     typeof v.diaryAt === "string" &&
     typeof v.diaryFolder === "string" &&
     typeof v.learnsFromDiary === "boolean" &&
@@ -64,6 +74,8 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     isKey(keys.decider)
   );
 }
+
+const googleActions: GoogleAction[] = ["set-up", "choose", "connect", "disconnect"];
 
 /** Opens the settings window, or focuses it when it is already open. */
 export function createSettingsWindowOpener(store: SettingsStore): () => BrowserWindow {
@@ -91,6 +103,17 @@ export function createSettingsWindowOpener(store: SettingsStore): () => BrowserW
     });
 
     return canceled ? undefined : filePaths[0];
+  });
+
+  ipcMain.handle("seien:settings-google", (event, action: unknown): Promise<GoogleState> => {
+    if (!isFromSettings(event)) {
+      throw new Error("Not the settings window");
+    }
+
+    return store.google(
+      current!,
+      googleActions.find((known) => known === action),
+    );
   });
 
   ipcMain.handle("seien:settings-save", (event, update: unknown): SaveResult => {

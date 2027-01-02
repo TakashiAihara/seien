@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -18,7 +18,10 @@ import {
 import readme from "../../README.md?raw";
 import type { Liveliness } from "../shared/api";
 import { maxPlaceLength } from "../shared/extensions-api";
-import type { ConnectionForm, ConnectionUpdate } from "../shared/settings-api";
+import type { ConnectionForm, ConnectionUpdate, GoogleState } from "../shared/settings-api";
+import { createAgenda } from "./appointments";
+import { createGoogle, expiredWords, GoogleError, setupPage } from "./google";
+import { createGoogleCalendar, listCalendars, ownCalendar } from "./google-calendar";
 import { guideOf } from "./guide";
 import { createActivityLog, createDailyFiles } from "./activity-log";
 import {
@@ -432,9 +435,32 @@ if (!app.requestSingleInstanceLock()) {
       idleSeconds: powerMonitor.getSystemIdleTime(),
       locked: powerMonitor.getSystemIdleState(awayAfterSeconds) === "locked",
     }));
+    const google = createGoogle({
+      file: join(app.getPath("userData"), "google.json"),
+      cipher: safeStorage,
+      open: (address) => shell.openExternal(address),
+    });
     const log = createActivityLog({
       sink: createDailyFiles(logDirectory, maxLogBytes),
-      secrets: () => [...Object.values(keys.secrets), ...secretValues(allServers())],
+      secrets: () => [
+        ...Object.values(keys.secrets),
+        ...secretValues(allServers()),
+        ...google.secrets(),
+      ],
+    });
+    const agenda = createAgenda({
+      source: () =>
+        settings.coach?.quietInAppointments !== false && google.allows("calendar")
+          ? createGoogleCalendar(google, settings.coach?.calendars ?? [ownCalendar])
+          : undefined,
+      changed: (appointments) => {
+        const times = appointments.map(({ start, end }) => ({ start, end }));
+        log.record("appointments", { times });
+      },
+      failed(error) {
+        console.warn("Could not read the calendar", error);
+        log.record("failed", { what: "read the calendar", error });
+      },
     });
     const toolbox = createToolbox({ version: app.getVersion(), log });
     log.record("started", { version: app.getVersion(), platform: process.platform });
@@ -493,6 +519,7 @@ if (!app.requestSingleInstanceLock()) {
       openFile: (file) => void openPath(file),
       presence,
       foreground: noticeApp,
+      agenda,
       look: createLook({
         apps: () => (settings.coach?.looks ? settings.coach.looksAt : undefined),
         foreground: noticeApp,
@@ -518,7 +545,7 @@ if (!app.requestSingleInstanceLock()) {
     const eyes = createGaze({
       // While they work together, eyes that follow would feel like being watched.
       allowed: () => !coach?.isTogether(),
-      allowedFar: () => !covered() && !presence().away,
+      allowedFar: () => !covered() && !presence().away && !agenda.near(),
       now: () => performance.now() / 1000,
       random: Math.random,
       cursor: () => screen.getCursorScreenPoint(),
@@ -536,7 +563,7 @@ if (!app.requestSingleInstanceLock()) {
         return "still";
       }
 
-      return coach?.isTogether() ? "quiet" : amount;
+      return coach?.isTogether() || agenda.near() ? "quiet" : amount;
     }
 
     let told: Liveliness | undefined;
@@ -586,6 +613,8 @@ if (!app.requestSingleInstanceLock()) {
       candidates: () => settings.takesCandidates === true,
     });
 
+    /** Whether the avatar has said that Google must be connected again. */
+    let toldExpired = false;
     const openSettings = createSettingsWindowOpener({
       form(): ConnectionForm {
         const coachSettings = settings.coach ?? {};
@@ -623,6 +652,8 @@ if (!app.requestSingleInstanceLock()) {
           learnsFromDiary: coachSettings.learnsFromDiary !== false,
           quietInCalls: coachSettings.quietInCalls !== false,
           notCalls: coachSettings.notCalls ?? [],
+          quietInAppointments: coachSettings.quietInAppointments !== false,
+          calendars: coachSettings.calendars ?? [ownCalendar],
           seenApps: [...seenApps],
           seenCalls: [...seenCalls],
           saved: {
@@ -684,9 +715,13 @@ if (!app.requestSingleInstanceLock()) {
           asked: _asked,
           pickedOn: _pickedOn,
           today: _today,
+          // Google names a calendar after the address of whoever it belongs to.
+          calendars: _calendars,
           ...connections
         } = after.coach;
         log.record("settings-saved", { ...connections, keys: Object.keys(keys.secrets) });
+
+        void agenda.reset();
 
         if (kaneoChanged(before, after)) {
           coach?.reset();
@@ -697,7 +732,78 @@ if (!app.requestSingleInstanceLock()) {
           }
         }
       },
+
+      async google(window, action): Promise<GoogleState> {
+        let problem: string | undefined;
+
+        try {
+          if (action === "set-up") {
+            await shell.openExternal(setupPage);
+          } else if (action === "choose") {
+            const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+              properties: ["openFile"],
+              filters: [{ name: "File from Google", extensions: ["json"] }],
+            });
+
+            if (!canceled && filePaths[0] !== undefined) {
+              google.setClient(readFileSync(filePaths[0], "utf8"));
+              await google.connect(["calendar"]);
+            }
+          } else if (action === "connect") {
+            await google.connect(["calendar"]);
+          } else if (action === "disconnect") {
+            await google.disconnect();
+          }
+        } catch (error) {
+          console.warn("Failed to change the connection to Google", error);
+          log.record("failed", { what: `${action} the connection to Google`, error });
+          problem =
+            error instanceof GoogleError ? error.message : "That did not work. The log has more.";
+        }
+
+        if (action === "choose" || action === "connect" || action === "disconnect") {
+          toldExpired = false;
+          log.record("google", { did: action, status: google.status() });
+          void agenda.reset();
+
+          // The user comes back from their browser.
+          if (!window.isDestroyed()) {
+            window.focus();
+          }
+        }
+
+        let calendars: GoogleState["calendars"] = [];
+
+        if (google.allows("calendar")) {
+          try {
+            calendars = await listCalendars(google);
+          } catch (error) {
+            console.warn("Could not read the list of calendars", error);
+            problem ??=
+              error instanceof GoogleError ? error.message : "Google could not be reached.";
+          }
+        }
+
+        return { status: google.status(), ...(problem ? { problem } : {}), calendars };
+      },
     });
+
+    const lookAhead = async () => {
+      if (!presence().away) {
+        await agenda.refresh();
+      }
+
+      if (google.status() === "expired" && !toldExpired) {
+        const { line, button } = expiredWords[localeOf(app.getLocale())];
+        toldExpired = true;
+        // Not shown while it must be quiet; then the next minute tries again.
+        toldExpired = await coach!.announce(line, {
+          button: { label: button, press: () => openSettings() },
+        });
+      }
+    };
+    setInterval(() => void lookAhead(), 60_000);
+    void agenda.refresh();
 
     const growth = createGrowth({
       memory,

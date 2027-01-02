@@ -34,6 +34,7 @@ import { asksPerDay, goesWell, laterMinutes, type Pace, paceOf } from "./pace";
 import { inCall, inQuietHours, pausedUntil } from "./quiet";
 import type { Foreground } from "./foreground";
 import { type History, summarize } from "./history";
+import type { Agenda } from "./appointments";
 import { createKaneoSource } from "./kaneo";
 import {
   defaultLlmModel,
@@ -225,6 +226,8 @@ export function createCoachController(options: {
   openFile: (file: string) => void;
   presence: () => Presence;
   foreground: () => Promise<Foreground | undefined>;
+  /** What the user's calendar says of the time. */
+  agenda: Pick<Agenda, "connected" | "near" | "minutesToNext">;
   /** Looks at the window in front, if the user allows that; it may fail. */
   look: () => Promise<Look | undefined>;
   log: ActivityLog;
@@ -1653,6 +1656,7 @@ export function createCoachController(options: {
         tools,
         system: process.platform === "win32" ? "Windows" : process.platform,
         version: options.version,
+        calendar: options.agenda.connected() ? "connected" : "not connected",
         quietBecause,
       }),
       now: now.toString(),
@@ -1673,13 +1677,18 @@ export function createCoachController(options: {
     return !inUse && !busy && !present.away;
   }
 
-  /** Whether something fills the screen or the user is in a call, which seien must not talk over. */
+  /** Whether something fills the screen, or the user is in a call or has an appointment. */
   function covered(front: Foreground | undefined): boolean {
+    const appointment = options.agenda.near();
     const reason = front?.fullScreen
       ? "something fills the screen"
       : inCall(options.settings.coach, front?.calls)
         ? "the user is in a call"
-        : undefined;
+        : appointment === "on"
+          ? "the calendar has an appointment now"
+          : appointment === "soon"
+            ? "the calendar has an appointment in a few minutes"
+            : undefined;
 
     // Once is enough for the log; this is looked at every minute.
     if (reason && reason !== heldBack) {
@@ -2005,11 +2014,13 @@ export function createCoachController(options: {
         return "wait";
       }
 
+      const minutesToNext = options.agenda.minutesToNext(now);
       const verdict = await model(episode, {
         localTime: now.toString(),
         task: { title: task.title, priority: task.priority, dueDate: task.dueDate },
         openTasks: open.length,
         usualMinutesBetweenAsks: intervalMinutes,
+        ...(minutesToNext === undefined ? {} : { minutesUntilNextAppointment: minutesToNext }),
         user: {
           secondsSinceLastInput: Math.round(present.idleSeconds),
           minutesAtTheComputer: present.presentMinutes,

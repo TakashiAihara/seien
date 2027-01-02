@@ -130,6 +130,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
   const presence: Presence = { away: false, idleSeconds: 3, presentMinutes: 5 };
   const seen: Look[] = [];
   const front: Foreground = { app: "Editor", fullScreen: false };
+  const calendar: { near?: "on" | "soon"; minutesToNext?: number } = {};
   const quiet: Quiet[] = [];
   const coach = createCoachController({
     avatar: avatar as unknown as BrowserWindow,
@@ -170,6 +171,11 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     openFile: (file) => void opened.push(file),
     presence: () => presence,
     foreground: async () => front,
+    agenda: {
+      connected: () => true,
+      near: () => calendar.near,
+      minutesToNext: () => calendar.minutesToNext,
+    },
     look: async () => seen.at(-1),
     onQuiet: (state) => void quiet.push(state),
     guide: new Map([["Settings", "The fields"]]),
@@ -211,6 +217,7 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     history,
     presence,
     front,
+    calendar,
     seen,
     a,
     b,
@@ -1305,6 +1312,37 @@ describe("the moment to ask", () => {
       expect(views).toHaveLength(2);
       coach.stop();
     }
+  });
+
+  test("stays quiet before and during an appointment, and asks again after it", async () => {
+    const { views, coach, calendar, logged } = await started();
+    calendar.near = "soon";
+    answers = Array.from({ length: 200 }, () => ({ choice: "ask" }));
+    await pass(10);
+    calendar.near = "on";
+    await pass(120);
+    expect(views).toHaveLength(1);
+    expect(asked).toHaveLength(0);
+    expect(logged.filter(({ type }) => type === "held-back")).toMatchObject([
+      { reason: "the calendar has an appointment in a few minutes" },
+      { reason: "the calendar has an appointment now" },
+    ]);
+    calendar.near = undefined;
+    await pass(1);
+    expect(views).toHaveLength(2);
+    coach.stop();
+  });
+
+  test("tells the model how long it is until the next appointment, if there is one", async () => {
+    const { coach, calendar } = await started();
+    await pass(6);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(JSON.parse(asked[0]!.state)).not.toHaveProperty("minutesUntilNextAppointment");
+    asked = [];
+    calendar.minutesToNext = 25;
+    await pass(1);
+    expect(JSON.parse(asked[0]!.state).minutesUntilNextAppointment).toBe(25);
+    coach.stop();
   });
 
   test("tells the model the app in front only when the user agreed", async () => {

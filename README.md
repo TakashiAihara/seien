@@ -69,6 +69,9 @@ knows which settings are on.
   during calls: while a program uses the microphone or the camera, and five minutes longer. It reads that from
   Windows, never what is said. Name programs that use the microphone for something else in the settings.
   If you allow it in the settings, the decision model is told the name of the app you are using.
+- Connect your Google calendar, and seien also stays quiet from ten minutes before an appointment until it
+  ends. All-day entries, those marked as free and declined invitations do not count; tentative ones and
+  invitations you have not answered do. Use `Ask for a task now` at any time. See Google calendar below.
 - It stays quiet while you are away: no key or mouse for 5 minutes, or a locked screen. It never
   learns what you type. When it asked and how you answered stays in `history.json` in the settings
   folder for 60 days, without the task; clear it in the settings.
@@ -174,6 +177,28 @@ knows which settings are on.
   - The servers and their keys are saved in `extensions.json` in the app's data folder, encrypted where
     the system allows it. A program you add runs with your rights, so add only ones you trust.
 
+### Google calendar
+
+seien works without Google. To let it go by your calendar, connect it once, under Google in the settings:
+
+1. `Open Google's page…` opens Google's setup for personal use. Sign in, agree to Google's terms, press
+   Continue, and then Download JSON. Google shows the secret in this file only once. It makes a key that works
+   for your account alone, so there is no review by Google and no warning about an unverified app.
+2. `Choose the downloaded file…` reads that file and opens your browser, where you allow seien to see your
+   calendars. After that you can delete the file.
+
+- seien asks Google every ten minutes, while you are at the computer, for the appointments of the next day:
+  when they are, whether they count as free, and whether you accepted. It does not ask for titles, places,
+  descriptions or other people, and it cannot change anything.
+- Only your own calendar counts at first. Tick others under `Calendars that count` and save.
+- The decision model is told how many minutes are left until the next appointment, and nothing else from it.
+- The file and the access are saved in `google.json` in the app's data folder, encrypted where the system
+  allows it. `Disconnect` gives the access back to Google; `Connect again…` needs no new file.
+- When Google takes the access back, the avatar says so once. At work, your organization may not allow the
+  connection.
+- Google's page for personal use works for one account. A file of the type Desktop app from another Google
+  Cloud project works too, but while that project is in testing, Google ends the access after seven days.
+
 ### Keys and the log
 
 - Keys are stored in `secrets.json` in seien's settings folder, encrypted with the system's
@@ -206,6 +231,8 @@ knows which settings are on.
   - `Stay quiet during calls (Windows only)`, and `Programs that do not count as a call, one per line`.
   - `Let the decision model choose the moment`, and `Also tell it which app I am using`.
   - `Forget when I was asked and how I answered` clears that record.
+- Google: the buttons described under Google calendar, `Stay quiet before and during my appointments`, and the
+  calendars that count.
 - Looking at my screen: `Let the avatar look at the window I am using`, `Only in these apps, one per line`, and
   `Cheer me on about what I am doing now and then`.
 - Diary: `Offer to look back at the day with me`, `From` for the time, `Folder`, and

@@ -39,6 +39,10 @@ export type CoachSettings = {
   quietInCalls?: boolean;
   /** Programs that use the microphone or the camera for something else than calls. */
   notCalls?: string[];
+  /** False when seien may speak up before and during appointments. */
+  quietInAppointments?: boolean;
+  /** The calendars that count; the user's own one when absent. */
+  calendars?: string[];
   /** Whether the decision model is told which app the user is in; not unless they say so. */
   sharesApp?: boolean;
   /** Whether seien may take pictures of the user's window, and in which apps. */
@@ -175,6 +179,14 @@ function loadCoach(value: unknown): CoachSettings | undefined {
 
   if (source.quietInCalls === false) {
     coach.quietInCalls = false;
+  }
+
+  if (source.quietInAppointments === false) {
+    coach.quietInAppointments = false;
+  }
+
+  if (Array.isArray(source.calendars)) {
+    coach.calendars = source.calendars.filter(nonEmptyString);
   }
 
   if (Array.isArray(source.notCalls)) {
