@@ -317,6 +317,9 @@ export function createGoogle(options: {
         scope: wanted.map((service) => scopes[service]).join(" "),
         code_challenge: createHash("sha256").update(verifier).digest("base64url"),
         code_challenge_method: "S256",
+        // Without these, Google may leave out the lasting access when the user has agreed before.
+        access_type: "offline",
+        prompt: "consent",
         state,
       }).toString();
       // Kept from counting as unhandled while the browser opens.

@@ -1,13 +1,21 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-/** Writes the whole file or, when that fails, throws and leaves the old one as it was. */
-export function writeWholeFile(file: string, text: string): void {
+/**
+ * Writes the whole file or, when that fails, throws and leaves the old one as it was. A `secret` one
+ * can only be read by the user it belongs to.
+ */
+export function writeWholeFile(file: string, text: string, { secret = false } = {}): void {
   const temporary = `${file}.tmp`;
   mkdirSync(dirname(file), { recursive: true });
 
   try {
-    writeFileSync(temporary, text);
+    if (secret) {
+      // The mode only counts for a new file.
+      rmSync(temporary, { force: true });
+    }
+
+    writeFileSync(temporary, text, secret ? { mode: 0o600 } : {});
     renameSync(temporary, file);
   } catch (error) {
     try {
@@ -20,8 +28,8 @@ export function writeWholeFile(file: string, text: string): void {
   }
 }
 
-export function writeJsonFile(file: string, value: unknown): void {
-  writeWholeFile(file, JSON.stringify(value));
+export function writeJsonFile(file: string, value: unknown, options?: { secret: boolean }): void {
+  writeWholeFile(file, JSON.stringify(value), options);
 }
 
 /** Reads a file that `check` understands. One it does not is set aside, so that nothing is lost. */

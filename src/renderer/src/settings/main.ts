@@ -79,6 +79,8 @@ function renderGoogle({ status: standing, problem, calendars }: GoogleState): vo
     form.querySelector<HTMLButtonElement>(`[data-google="${action}"]`)!.hidden = !show;
   }
 
+  // Ticks that are not saved yet outlast the list.
+  chosen = calendarsChosen();
   document.getElementById("calendars")!.hidden = calendars.length === 0;
   document.getElementById("calendarList")!.replaceChildren(
     ...calendars.map(({ id, name }) => {

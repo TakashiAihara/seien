@@ -1379,6 +1379,16 @@ test("connects Google from the settings, and then goes by the calendar", async (
     );
     expect(google.requests.at(-1)!.path).toBe("/revoke");
 
+    // A tick that is not saved yet stays while the connection changes.
+    await settings.locator('[data-google="connect"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
+    await settings.getByLabel("Team").uncheck();
+    await settings.locator('[data-google="disconnect"]').click();
+    await expect(settings.locator("#calendars")).toBeHidden();
+    await settings.locator('[data-google="connect"]').click();
+    await expect(settings.getByLabel("My calendar")).toBeChecked();
+    await expect(settings.getByLabel("Team")).not.toBeChecked();
+
     const { text, entries } = readLog(userData);
     expect(entries.some(({ type }) => type === "appointments")).toBe(true);
 

@@ -6,10 +6,8 @@ import type { Cipher } from "./secrets";
 /** Encrypts the text where the system allows it, and writes it as the whole file. */
 export function writeSealed(file: string, cipher: Cipher, plain: string): void {
   const encrypted = cipher.isEncryptionAvailable();
-  writeJsonFile(file, {
-    encrypted,
-    value: encrypted ? cipher.encryptString(plain).toString("base64") : plain,
-  });
+  const value = encrypted ? cipher.encryptString(plain).toString("base64") : plain;
+  writeJsonFile(file, { encrypted, value }, { secret: true });
 }
 
 /** The text of such a file; undefined when there is none. Throws when it cannot be read right now. */

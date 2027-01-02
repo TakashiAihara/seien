@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -123,7 +123,15 @@ describe("connecting", () => {
       page!.searchParams.get("code_challenge")!,
     );
 
+    // So that connecting again gives lasting access too.
+    expect(page!.searchParams.get("prompt")).toBe("consent");
+
     const saved = readFileSync(it.file, "utf8");
+
+    if (process.platform !== "win32") {
+      expect(statSync(it.file).mode & 0o777).toBe(0o600);
+    }
+
     expect(saved).not.toContain("refresh-1");
     expect(saved).not.toContain("client-secret");
     expect(google.secrets()).toEqual(["client-secret", "refresh-1", "access-1"]);
