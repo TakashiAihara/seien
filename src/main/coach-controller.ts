@@ -387,15 +387,17 @@ export function createCoachController(options: {
 
   /** What is on today, in words; undefined when seien does not know or should not say. */
   function planNow(now: Date): DayPlan | undefined {
-    const appointments = options.agenda.today(now);
+    const tells = options.settings.coach?.tellsDay !== false;
+    const appointments = tells ? options.agenda.today(now) : undefined;
 
     return appointments && planOf(appointments, now, options.locale);
   }
 
+  const wasTold = (now: Date) => options.settings.coach?.toldDayOn === diaryDay(now);
+
   /** What is still to be told this morning. A day without appointments is no reason to speak up. */
   function planDue(now: Date): DayPlan | undefined {
-    const told = options.settings.coach?.toldDayOn === diaryDay(now);
-    const plan = isMorning(now) && !told ? planNow(now) : undefined;
+    const plan = isMorning(now) && !wasTold(now) ? planNow(now) : undefined;
 
     return plan?.count ? plan : undefined;
   }
@@ -867,7 +869,7 @@ export function createCoachController(options: {
       saveQuietly();
 
       // The evening before, the user already said what comes first.
-      const day = planNow(now);
+      const day = wasTold(now) ? undefined : planNow(now);
 
       if (!promiseDue(now.getTime()) && picks.offer(episode, open, { morning: true, plan: day })) {
         noteTold(day, now);

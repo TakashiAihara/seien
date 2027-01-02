@@ -17,7 +17,7 @@ describe("the plan of the day", () => {
       [
         from(at(10), at(11), "歯医者"),
         from(at(15), at(16), "打ち合わせ", { answer: "none" }),
-        from(at(0), at(24), "祝日", { allDay: true }),
+        from(at(0), at(24), "祝日", { allDay: true, free: true }),
       ],
       at(8, 30),
       "ja",
@@ -41,7 +41,11 @@ describe("the plan of the day", () => {
     ).toBe("12:00 から 13:00 は空いています。");
     // Nothing of the day is left after it, or it says nothing of the hours.
     expect(last(from(at(9), at(25), "夜勤"))).toBe("9:00 夜勤");
-    expect(last(from(at(0), at(24), "祝日", { allDay: true }))).toBe("終日 祝日");
+    expect(last(from(at(0), at(24), "祝日", { allDay: true, free: true }))).toBe("終日 祝日");
+    // An entry that takes the whole day leaves no free time in it.
+    expect(last(from(at(0), at(24), "研修", { allDay: true }), from(at(10), at(11), "A"))).toBe(
+      "10:00 A",
+    );
   });
 
   test("stays short on a full day, and says so on an empty one", () => {

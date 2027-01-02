@@ -61,8 +61,9 @@ export function planOf(appointments: readonly Appointment[], now: Date, locale: 
   const free = firstFree(timed, now);
   const sameDay = free.from.toDateString() === now.toDateString();
   const time = (at: Date) => clock(at, locale);
+  const taken = appointments.some(({ allDay, free }) => allDay && !free);
   const freeLine =
-    timed.length === 0 || !sameDay
+    timed.length === 0 || taken || !sameDay
       ? []
       : [
           free.to === undefined
