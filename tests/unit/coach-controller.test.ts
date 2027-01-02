@@ -191,7 +191,13 @@ function setup(persist: () => void = () => {}, keys: Secrets = { kaneo: "k" }) {
     },
     mail: {
       connected: () => true,
-      next: () => mailbox.next,
+      next: (_now, how) =>
+        mailbox.next?.kind === "digest" && !how?.atBreak ? undefined : mailbox.next,
+      unwanted: ({ key }) => void mailbox.did.push(`unwanted ${key}`),
+      answerFor: ({ key }, needed) =>
+        void mailbox.did.push(`${needed ? "needed" : "unneeded"} ${key}`),
+      isKnown: ({ from }) => from.address === "hanako@example.com",
+      openList: () => void mailbox.did.push("list"),
       told({ key }) {
         mailbox.did.push(`told ${key}`);
         mailbox.next = undefined;
@@ -2935,6 +2941,165 @@ describe("the word about a mail", () => {
   });
 });
 
+describe("the word about mail that was gone over", () => {
+  const mailFrom = (id: string, name: string, address: string, subject: string): Mail => ({
+    id,
+    thread: id,
+    at: new Date(2026, 11, 31, 13, 0),
+    from: { name, address },
+    to: ["me@example.com"],
+    cc: [],
+    subject,
+    own: false,
+    machine: false,
+    unread: true,
+    starred: false,
+    newsletter: false,
+    link: `https://mail.example/${id}`,
+  });
+  const hanako = mailFrom("m1", "Hanako Example", "hanako@example.com", "Lunch moved to noon");
+  const shop = mailFrom("m2", "Example Shop", "info@shop.example", "Your parcel");
+  let restore = () => {};
+  afterEach(() => restore());
+
+  function waiting(notice: Notice) {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 31, 14, 0));
+    const it = setup(() => {}, { decider: "k-decider", llm: "k-llm" });
+    const sent: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      sent.push(String(init?.body));
+      return new Response("{}", { status: 400 });
+    }) as unknown as typeof fetch;
+    restore = () => {
+      globalThis.fetch = real;
+      jest.useRealTimers();
+    };
+    delete it.settings.coach!.kaneo;
+    it.presence.presentMinutes = 90;
+    it.mailbox.next = notice;
+    it.coach.start();
+
+    return { ...it, sent };
+  }
+
+  async function minutes(count: number) {
+    for (let minute = 0; minute < count; minute += 1) {
+      jest.advanceTimersByTime(60_000);
+
+      for (let turn = 0; turn < 40; turn += 1) {
+        await Promise.resolve();
+      }
+    }
+  }
+
+  const digest = (...mails: Mail[]): Notice => ({
+    kind: "digest",
+    key: "digest",
+    mails,
+    all: mails,
+    more: false,
+  });
+  const about = (it: ReturnType<typeof waiting>) =>
+    it.views.filter(({ text }) => /Hanako|Shop/.test(text));
+
+  test("urgent mail does not wait for a break, and a stranger comes with their address", async () => {
+    const it = waiting({ kind: "urgent", key: "m2", mail: shop });
+    // First the user gets a moment to answer what seien asked at the start.
+    await minutes(6);
+    expect(about(it).map(({ text }) => text)).toEqual([
+      'This may be urgent. Example Shop (shop.example) wrote to you: "Your parcel".',
+    ]);
+
+    for (const place of [JSON.stringify(it.logged), it.sent.join()]) {
+      expect(place).not.toMatch(/Shop|parcel/);
+    }
+
+    // It took the place of the question for today, which comes back when the user wants it.
+    await it.coach.answer(it.views.at(-1)!.id, "mail-open");
+    expect(it.isVisible()).toBe(false);
+    it.coach.openTalk();
+    expect(it.views.at(-1)!.text).toStartWith("What are you going to do today?");
+
+    it.coach.stop();
+  });
+
+  test.each([
+    ["the user comes back", (it) => void (it.presence.presentMinutes = 1)],
+    [
+      "a call ends",
+      async (it) => {
+        it.front.calls = [{ app: "Meet", ended: false }];
+        await minutes(3);
+        expect(about(it)).toHaveLength(0);
+        it.front.calls = [];
+      },
+    ],
+    [
+      "an appointment ends",
+      async (it) => {
+        it.calendar.near = "on";
+        await minutes(3);
+        expect(about(it)).toHaveLength(0);
+        delete it.calendar.near;
+      },
+    ],
+  ] as [string, (it: ReturnType<typeof waiting>) => void | Promise<void>][])(
+    "the rest waits until %s",
+    async (_when, begin) => {
+      const it = waiting(digest(hanako, shop));
+      await minutes(20);
+      expect(about(it)).toHaveLength(0);
+      await begin(it);
+      await minutes(2);
+      expect(about(it).map(({ text }) => text)).toEqual([
+        [
+          "While you take a breath, a word about your mail. These are worth a look.",
+          '• Hanako Example: "Lunch moved to noon"',
+          '• Example Shop (shop.example): "Your parcel"',
+        ].join("\n"),
+      ]);
+      expect(JSON.stringify(it.logged) + it.sent.join()).not.toMatch(/Hanako|Lunch|parcel/);
+      it.coach.stop();
+    },
+  );
+
+  test("waiting for a break holds up nothing else", async () => {
+    const it = waiting(digest(hanako, shop));
+    it.own.change([newTask("Dishes")]);
+    await minutes(70);
+    expect(it.views.some(({ text }) => text.includes("Dishes"))).toBe(true);
+    expect(about(it)).toHaveLength(0);
+    it.coach.stop();
+  });
+
+  test.each([
+    [
+      { kind: "urgent", key: "k", mail: hanako },
+      "mail-open",
+      ["settle k", "open https://mail.example/m1"],
+    ],
+    [{ kind: "urgent", key: "k", mail: hanako }, "mail-unwanted", ["unwanted k"]],
+    [{ kind: "urgent", key: "k", mail: hanako }, "mail-later", ["later k"]],
+    [digest(hanako), "mail-unwanted", ["unwanted digest"]],
+    [digest(hanako), "mail-open", ["settle digest", "open https://mail.example/m1"]],
+    [digest(hanako, shop), "mail-list", ["settle digest", "list"]],
+    [digest(hanako, shop), "mail-later", ["later digest"]],
+    [{ kind: "sender", key: "k", mail: shop }, "mail-unneeded", ["unneeded k"]],
+    [{ kind: "sender", key: "k", mail: shop }, "mail-needed", ["needed k"]],
+  ] as [Notice, BubbleAction, string[]][])("%j, %s", async (notice, action, did) => {
+    const it = waiting(notice);
+    it.presence.presentMinutes = 1;
+    await minutes(12);
+    const view = about(it).at(-1)!;
+    expect(view.buttons.map((button) => button.action)).toContain(action);
+    await it.coach.answer(view.id, action);
+    expect(it.mailbox.did.slice(1)).toEqual(did);
+    it.coach.stop();
+  });
+});
+
 describe("the question about a newsletter", () => {
   const address = "https://news.example.com/stop?id=1";
   let restore = () => {};
@@ -2990,7 +3155,7 @@ describe("the question about a newsletter", () => {
     expect(it.view().buttons.map(({ label }) => label)).toEqual(["Stop it", "Keep it", "Later"]);
     expect(it.mailbox.did).toEqual(["told from-x"]);
     await it.press("mail-stop");
-    expect(it.mailbox.did.slice(1)).toEqual([`stop ${address}`, "settle from-x"]);
+    expect(it.mailbox.did.slice(1)).toEqual([`stop ${address}`, "unneeded from-x"]);
     expect(it.view().text).toStartWith("I asked them to stop it.");
     expect(JSON.stringify(it.logged)).not.toMatch(/Example News|news@|news\.example|Secret/);
     it.coach.stop();
@@ -3006,7 +3171,7 @@ describe("the question about a newsletter", () => {
     expect(it.view().text).toBe(
       "They did not accept it.\nYou can stop it on a page of news.example.com.",
     );
-    expect(it.mailbox.did).not.toContain("settle from-x");
+    expect(it.mailbox.did).not.toContain("unneeded from-x");
     await it.press("mail-stop");
     expect(it.mailbox.did.slice(-2)).toEqual(["settle from-x", `page ${address}`]);
     expect(it.isVisible()).toBe(false);
@@ -3021,7 +3186,7 @@ describe("the question about a newsletter", () => {
       "Open in Gmail",
       ["settle from-x", "open https://mail.example/n1"],
     ],
-    [{ kind: "one-click", address }, "mail-keep", "Stop it", ["settle from-x"]],
+    [{ kind: "one-click", address }, "mail-keep", "Stop it", ["needed from-x"]],
     [{ kind: "one-click", address }, "mail-later", "Stop it", ["later from-x"]],
   ] as const)("%p and %s", async (way, action, label, did) => {
     const it = await asked(way);
@@ -3041,7 +3206,7 @@ describe("the question about a newsletter", () => {
     resolve(true);
     await pressing;
     expect(it.view().text).toBe(text);
-    expect(it.mailbox.did).toContain("settle from-x");
+    expect(it.mailbox.did).toContain("unneeded from-x");
     it.coach.stop();
   });
 });

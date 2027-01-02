@@ -22,8 +22,7 @@ import {
   type Moment,
   type Verdict,
   decidePerformance,
-  defaultDeciderModel,
-  defaultDeciderUrl,
+  deciderOf,
   judgeMoment,
 } from "./decider";
 import { soundsUnsafe } from "./care";
@@ -55,7 +54,7 @@ import {
   writeStep,
 } from "./llm";
 import type { Look } from "./look";
-import type { Mail, Mailbox, Notice } from "./mail";
+import { type Mail, type Mailbox, mailOf, type Notice } from "./mail";
 import type { MaterialStore, ReactionAnswer } from "./material";
 import type { Memory, NoteChange, Notes } from "./memory";
 import type { Presence } from "./presence";
@@ -101,6 +100,8 @@ const mailStaysMs = 5 * 60_000;
 const checkEveryMs = 60_000;
 /** Right after an ask, nothing else comes up by itself. */
 const quietAfterAskMs = 5 * 60_000;
+/** How long after a task, a call or an appointment the user is taken to be between two things. */
+const breakLastsMs = 15 * 60_000;
 /** Someone who touched the keyboard or the mouse within this time is in the middle of something. */
 const workingWithinSeconds = 2 * 60;
 /** How long the bubble offers the times to ask again. */
@@ -240,7 +241,12 @@ export function createCoachController(options: {
     connected(): boolean;
   };
   /** The mail that waits for an answer, and where the user reads it. */
-  mail: Pick<Mailbox, "next" | "told" | "later" | "settle"> & {
+  mail: Pick<
+    Mailbox,
+    "next" | "told" | "later" | "settle" | "unwanted" | "answerFor" | "isKnown"
+  > & {
+    /** Opens the list of all that came in. */
+    openList(): void;
     /** Whether the user lets seien see who wrote to them. */
     connected(): boolean;
     open(mail: Mail): void;
@@ -312,6 +318,10 @@ export function createCoachController(options: {
   /** The mail the bubble speaks of, or last spoke of. */
   let mailShown: { viewId: number; notice: Notice; episode: Episode } | undefined;
   let lastMailAt = 0;
+  /** When the user last finished something: a task, a call or an appointment. */
+  let finishedAt = 0;
+  /** Whether mail was held back last time, because the user was in the middle of something. */
+  let mailHeldBack = false;
   /** The appointments that the user was told of just before they start. */
   const announcedNext = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
@@ -572,16 +582,7 @@ export function createCoachController(options: {
   }
 
   /** The decision model, or undefined when it cannot be used. */
-  function decider(): Decider | undefined {
-    const { url, model } = options.settings.coach?.decider ?? {
-      url: defaultDeciderUrl,
-      model: defaultDeciderModel,
-    };
-    const apiKey = options.secrets().decider;
-
-    // TypeSafe's endpoint needs a key; a local server on another address may not.
-    return apiKey || url !== defaultDeciderUrl ? { url, model, apiKey } : undefined;
-  }
+  const decider = () => deciderOf(options.settings.coach, options.secrets());
 
   /** The task to ask for, recorded with what there was to pick from. */
   function pick(episode: Episode, open: CoachTask[], now: Date): CoachTask | undefined {
@@ -1377,6 +1378,7 @@ export function createCoachController(options: {
 
       if (changes.some(({ kind }) => kind === "finish")) {
         options.history.add("done");
+        finishedAt = Date.now();
       }
 
       return true;
@@ -1870,14 +1872,30 @@ export function createCoachController(options: {
     options.agenda.soon().filter((one) => !announcedNext.has(nameOf(one)));
 
   /**
-   * Whether a word about the next appointment fits in now. It cannot wait long, so it may take the
-   * place of an open question, which comes back when the user clicks the avatar. While a model still
+   * Whether a word that cannot wait long fits in now, such as one about the next appointment. It may
+   * take the place of an open question, which comes back when the user clicks the avatar. While a model still
    * thinks about what to say, it waits for the next minute, or those words would take its place.
    */
   const mayRemind = (present: Presence): boolean =>
     // An offer to write the diary may stay unanswered all evening, and only the talk itself counts.
     !(hushed() || present.away || busy || judging || diary.started()) &&
     !(talking && options.bubbleVisible() && Date.now() - lastTalkAt < talkPauseMs);
+
+  /** Says something that cannot wait, and keeps what was in the bubble for afterwards. */
+  function interrupt(speak: () => void): void {
+    // A question about a task is kept anyway. One with a field to type into would be gone.
+    // The diary's offer, or its question for tomorrow, would leave seien waiting for an answer.
+    const ofDiary = diary.active();
+    const lost = options.bubbleVisible() && !question && (ofDiary || lastShown?.input);
+    const view = lost ? lastShown : undefined;
+    const asksForPlan = planView === viewId;
+    // Of two words in a row, the second finds the first in the bubble, and keeps what that one kept.
+    const before = setAside;
+    speak();
+    setAside = before
+      ? { ...before, by: viewId }
+      : view && { by: viewId, view, asksForPlan, ofDiary };
+  }
 
   /** Tells the user once that an appointment is about to start. True when it did. */
   async function remind(present: Presence): Promise<boolean> {
@@ -1910,18 +1928,9 @@ export function createCoachController(options: {
       announcedNext.add(nameOf(one));
     }
 
-    // A question about a task is kept anyway. One with a field to type into would be gone.
-    // The diary's offer, or its question for tomorrow, would leave seien waiting for an answer.
-    const ofDiary = diary.active();
-    const lost = options.bubbleVisible() && !question && (ofDiary || lastShown?.input);
-    const view = lost ? lastShown : undefined;
-    const asksForPlan = planView === viewId;
-    // Of two words in a row, the second finds the first in the bubble, and keeps what that one kept.
-    const before = setAside;
-    say(episode, words.day.soon(minutes, titles), closeOnly(), reminderStaysMs, undefined, plain);
-    setAside = before
-      ? { ...before, by: viewId }
-      : view && { by: viewId, view, asksForPlan, ofDiary };
+    interrupt(() =>
+      say(episode, words.day.soon(minutes, titles), closeOnly(), reminderStaysMs, undefined, plain),
+    );
     await react(episode, { event: "soon", task: undefined, line: plain });
 
     return true;
@@ -1933,19 +1942,70 @@ export function createCoachController(options: {
     plain: string;
     buttons: BubbleView["buttons"];
   } {
-    const { from, subject } = notice.mail;
-    const name = spokenTitle(from.name || from.address, options.locale, from.address);
+    const open = { action: "mail-open" as const, label: words.mail.open };
     const later = { action: "mail-later" as const, label: words.mail.later };
+    const unwanted = { action: "mail-unwanted" as const, label: words.mail.unwanted };
+    const nameIn = ({ from }: Mail) =>
+      spokenTitle(from.name || from.address, options.locale, from.address);
+    const subjectOf = ({ subject }: Mail) =>
+      spokenTitle(subject, options.locale, words.mail.untitled);
+    // Anyone can call themselves anything, so a stranger comes with the address they write from.
+    const whoWrote = (mail: Mail) => {
+      const host = mail.from.address.split("@").at(-1)!;
+
+      return options.mail.isKnown(mail) || nameIn(mail).includes("@")
+        ? nameIn(mail)
+        : words.mail.stranger(nameIn(mail), host.length > 40 ? `…${host.slice(-40)}` : host);
+    };
+    const mail = mailOf(notice);
+
+    if (!mail || notice.kind === "digest") {
+      const { mails, more } = notice as Extract<Notice, { kind: "digest" }>;
+
+      return mail
+        ? {
+            shown: words.mail.one(whoWrote(mail), subjectOf(mail)),
+            plain: words.mail.gatheredPlain,
+            buttons: [open, later, unwanted],
+          }
+        : {
+            shown: [
+              words.mail.several,
+              ...mails.map((one) => words.mail.line(whoWrote(one), subjectOf(one))),
+              ...(more ? [words.mail.others] : []),
+            ].join("\n"),
+            plain: words.mail.gatheredPlain,
+            buttons: [{ action: "mail-list", label: words.mail.list }, later],
+          };
+    }
+
+    if (notice.kind === "urgent") {
+      return {
+        shown: words.mail.urgent(whoWrote(mail), subjectOf(mail)),
+        plain: words.mail.urgentPlain,
+        buttons: [open, later, unwanted],
+      };
+    }
+
+    if (notice.kind === "sender") {
+      return {
+        shown: words.mail.sender(whoWrote(mail)),
+        plain: words.mail.senderPlain,
+        buttons: [
+          { action: "mail-needed", label: words.mail.needed },
+          { action: "mail-unneeded", label: words.mail.unneeded },
+          later,
+        ],
+      };
+    }
+
+    const name = nameIn(mail);
 
     if (notice.kind === "answer") {
       return {
-        shown: words.mail.waits(name, spokenTitle(subject, options.locale, words.mail.untitled)),
+        shown: words.mail.waits(name, subjectOf(mail)),
         plain: words.mail.waitsPlain,
-        buttons: [
-          { action: "mail-open", label: words.mail.open },
-          later,
-          { action: "mail-none", label: words.mail.none },
-        ],
+        buttons: [open, later, { action: "mail-none", label: words.mail.none }],
       };
     }
 
@@ -1968,11 +2028,11 @@ export function createCoachController(options: {
     };
   }
 
-  /** Tells the user of a mail that seems to wait for an answer, or of a newsletter nobody opens. */
+  /** Tells the user of mail that is worth their time, or asks about mail that may not be. */
   async function tellOfMail(notice: Notice): Promise<void> {
     const episode = options.log.episode();
     const { shown, plain, buttons } = wordsOf(notice);
-    say(episode, shown, buttons, mailStaysMs, undefined, plain);
+    interrupt(() => say(episode, shown, buttons, mailStaysMs, undefined, plain));
     mailShown = { viewId, notice, episode };
     lastMailAt = Date.now();
     options.mail.told(notice);
@@ -2012,7 +2072,7 @@ export function createCoachController(options: {
     episode.record("unsubscribed", { stopped });
 
     if (stopped) {
-      options.mail.settle(notice);
+      options.mail.answerFor(notice, false);
     }
 
     // Something else may have come up meanwhile.
@@ -2036,11 +2096,21 @@ export function createCoachController(options: {
     await react(episode, { event: "error", task: undefined, line: plain });
   }
 
-  /** The mail to speak of now. It is no hurry, so it keeps its distance from everything else. */
-  function mailDue(present: Presence): Notice | undefined {
+  /** Whether the user is between two things: just back, or done with something. */
+  const atBreak = ({ presentMinutes }: Presence): boolean =>
+    presentMinutes * 60_000 < breakLastsMs || Date.now() - finishedAt < breakLastsMs;
+
+  /** The mail to speak of now. Unless it is urgent, it keeps its distance from everything else. */
+  function mailDue(present: Presence, isBreak: boolean): Notice | undefined {
+    const notice = options.mail.next(new Date(), { atBreak: isBreak });
+
+    if (notice?.kind === "urgent") {
+      return mayRemind(present) ? notice : undefined;
+    }
+
     const talkedLately = Date.now() - Math.max(lastAskAt, lastTalkAt) < quietAfterAskMs;
 
-    return judging || talkedLately || !free(present) ? undefined : options.mail.next();
+    return judging || talkedLately || !free(present) ? undefined : notice;
   }
 
   async function tick(): Promise<void> {
@@ -2139,15 +2209,24 @@ export function createCoachController(options: {
       return;
     }
 
-    if (mailDue(present)) {
-      const front = await options.foreground();
-      const notice = mailDue(options.presence());
+    // Looked at as if this were a break, because whether one has begun shows only now.
+    if (mailDue(present, true)) {
+      const isCovered = covered(await options.foreground());
 
-      if (notice && !covered(front)) {
-        await tellOfMail(notice);
+      if (mailHeldBack && !isCovered) {
+        finishedAt = Date.now();
       }
 
-      return;
+      mailHeldBack = isCovered;
+      const notice = mailDue(options.presence(), atBreak(options.presence()));
+
+      if (notice) {
+        if (!isCovered) {
+          await tellOfMail(notice);
+        }
+
+        return;
+      }
     }
 
     if (
@@ -2537,12 +2616,26 @@ export function createCoachController(options: {
 
           if (action === "mail-later") {
             options.mail.later(notice);
+          } else if (action === "mail-unwanted") {
+            options.mail.unwanted(notice);
+          } else if (action === "mail-unneeded") {
+            options.mail.answerFor(notice, false);
+          } else if (action === "mail-needed" || action === "mail-keep") {
+            options.mail.answerFor(notice, true);
           } else {
             options.mail.settle(notice);
           }
 
-          if (action === "mail-open") {
-            options.mail.open(notice.mail);
+          const mail = mailOf(notice);
+
+          if (action === "mail-open" && mail) {
+            options.mail.open(mail);
+          } else if (action === "mail-list") {
+            options.mail.openList();
+          } else if (action !== "mail-later" && action !== "mail-none" && action !== "mail-keep") {
+            const line = action === "mail-needed" ? words.mail.willTell : words.mail.willSkip;
+            say(episode, line, [], 8_000);
+            await react(episode, { event: "mail", task: undefined, line });
           }
         }
 

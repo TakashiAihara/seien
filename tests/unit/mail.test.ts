@@ -3,7 +3,14 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createMailbox, type Mail, type Mails, unopenedOf, waitingOf } from "../../src/main/mail";
+import {
+  createMailbox,
+  type Mail,
+  mailOf,
+  type Mails,
+  unopenedOf,
+  waitingOf,
+} from "../../src/main/mail";
 import type { WayOut } from "../../src/main/unsubscribe";
 
 const hour = 60 * 60_000;
@@ -108,6 +115,7 @@ function mailbox(mails: Mail[], file = join(mkdtempSync(join(tmpdir(), "seien-ma
 
       return it.way;
     },
+    isGenuine: async () => true,
     forget: () => void (it.forgets += 1),
   };
   const open = () =>
@@ -130,7 +138,7 @@ test("speaks of one an hour, and of three a day at most", async () => {
   await box.refresh();
 
   for (const one of mails.slice(0, 3)) {
-    expect(box.next()?.mail.id).toBe(one.id);
+    expect(mailOf(box.next()!)?.id).toBe(one.id);
     const notice = box.next()!;
     box.told(notice);
     box.settle(notice);
@@ -140,7 +148,7 @@ test("speaks of one an hour, and of three a day at most", async () => {
 
   expect(box.next()).toBeUndefined();
   it.at = Date.parse("2027-01-01T01:00:00Z");
-  expect(box.next()?.mail.id).toBe(mails[3]!.id);
+  expect(mailOf(box.next()!)?.id).toBe(mails[3]!.id);
 });
 
 test("comes back once without an answer, as often as the user says later, and keeps no words", async () => {
@@ -155,7 +163,7 @@ test("comes back once without an answer, as often as the user says later, and ke
   box.told(notice);
   box.later(notice);
   it.at += 3 * hour;
-  expect(box.next()?.mail.id).toBe(one.id);
+  expect(mailOf(box.next()!)?.id).toBe(one.id);
   box.told(box.next()!);
   it.at += 24 * hour;
   expect(box.next()).toBeUndefined();

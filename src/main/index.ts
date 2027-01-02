@@ -43,7 +43,7 @@ import {
   writerOf,
 } from "./coach-controller";
 import { calendarsChanged, kaneoChanged, updateConnections } from "./connections";
-import { defaultDeciderModel, defaultDeciderUrl } from "./decider";
+import { deciderOf, defaultDeciderModel, defaultDeciderUrl } from "./decider";
 import { defaultLlmModel, defaultLlmUrl } from "./llm";
 import { createDeeds, createDiary, defaultDiaryAt, diaryDay } from "./diary";
 import { createForegroundReader, type Foreground } from "./foreground";
@@ -55,6 +55,9 @@ import { createUpdater } from "./updater";
 import { isCandidate } from "./updates";
 import { createLook } from "./look";
 import { createMailbox } from "./mail";
+import { askAboutMail } from "./mail-question";
+import { createMailSorter } from "./mail-sorter";
+import { createMailWindowOpener } from "./mail-window";
 import { createGrowth } from "./growth";
 import { createMaterial } from "./material";
 import { createMemory } from "./memory";
@@ -295,6 +298,7 @@ function createMenu(
     { label: "Ask for a task now", click: () => app.emit("seien:ask-now") },
     { label: "Pick tasks for today…", click: () => app.emit("seien:pick-today") },
     { label: "Tasks…", click: () => app.emit("seien:open-tasks") },
+    { label: "Mail…", click: () => app.emit("seien:open-mail") },
     { label: "Diary…", click: () => app.emit("seien:write-diary") },
     { label: "Memory…", click: () => app.emit("seien:open-memory") },
     { label: "Extensions…", click: () => app.emit("seien:open-extensions") },
@@ -477,17 +481,65 @@ if (!app.requestSingleInstanceLock()) {
       answers: settings.coach?.tellsMail !== false,
       newsletters: settings.coach?.stopsMail !== false,
     });
+    const sorter = createMailSorter({
+      ask() {
+        const model =
+          settings.coach?.sortsMail === true ? deciderOf(settings.coach, keys.secrets) : undefined;
+
+        // Not through the log, which would keep the names and subjects.
+        return model && ((facts) => askAboutMail(model, facts));
+      },
+      file: join(app.getPath("userData"), "mail-sort.json"),
+      sorted: (counts) => log.record("mail-sorted", counts),
+      failed(error) {
+        console.warn("Could not sort the mail", error);
+        log.record("failed", { what: "sort the mail", error });
+      },
+    });
     const mailbox = createMailbox({
       source: () =>
-        google.allows("mail") && (wantsMail().answers || wantsMail().newsletters)
+        google.allows("mail") &&
+        (wantsMail().answers || wantsMail().newsletters || settings.coach?.sortsMail === true)
           ? gmail
           : undefined,
+      sorter,
+      changed: () => mailWindow.refresh(),
       wants: wantsMail,
       file: join(app.getPath("userData"), "mail.json"),
       dayOf: diaryDay,
       failed(error) {
         console.warn("Could not look at the mail", error);
         log.record("failed", { what: "look at the mail", error });
+      },
+    });
+    const mailWindow = createMailWindowOpener({
+      form() {
+        const read = mailbox.current();
+        const problem = !google.allows("mail")
+          ? "seien cannot see your mail. Connect Google under Settings… first."
+          : settings.coach?.sortsMail !== true
+            ? "seien does not go over your mail. You can turn that on under Settings…."
+            : !deciderOf(settings.coach, keys.secrets)
+              ? "There is no decision model to go over the mail. Set one up under Settings…."
+              : !read
+                ? "seien is looking at your mail. This can take a few minutes."
+                : !sorter.works()
+                  ? "The decision model has not answered yet. seien tries again every few minutes."
+                  : undefined;
+
+        return { ...(problem ? { problem } : {}), rows: read ? sorter.rows(read) : [] };
+      },
+      open(id) {
+        const mail = mailbox.current()?.mails.find((one) => one.id === id);
+
+        if (mail) {
+          void shell.openExternal(mail.link);
+        }
+      },
+      judge(id, said) {
+        sorter.judge(id, said);
+        log.record("mail-judged", { said });
+        mailWindow.refresh();
       },
     });
     const toolbox = createToolbox({ version: app.getVersion(), log });
@@ -560,6 +612,7 @@ if (!app.requestSingleInstanceLock()) {
         connected: () => google.allows("mail"),
         open: ({ link }) => void shell.openExternal(link),
         openPage: (address) => void shell.openExternal(address),
+        openList: () => void mailWindow.open(),
         unsubscribe,
       },
       look: createLook({
@@ -699,6 +752,7 @@ if (!app.requestSingleInstanceLock()) {
           tellsNext: coachSettings.tellsNext !== false,
           tellsMail: coachSettings.tellsMail !== false,
           stopsMail: coachSettings.stopsMail !== false,
+          sortsMail: coachSettings.sortsMail === true,
           calendars: coachSettings.calendars ?? [ownCalendar],
           seenApps: [...seenApps],
           seenCalls: [...seenCalls],
@@ -773,9 +827,10 @@ if (!app.requestSingleInstanceLock()) {
 
         if (
           before.coach.tellsMail !== after.coach.tellsMail ||
-          before.coach.stopsMail !== after.coach.stopsMail
+          before.coach.stopsMail !== after.coach.stopsMail ||
+          before.coach.sortsMail !== after.coach.sortsMail
         ) {
-          void mailbox.reset();
+          void mailbox.reset().then(() => mailWindow.refresh());
         }
 
         if (kaneoChanged(before, after)) {
@@ -1011,6 +1066,7 @@ if (!app.requestSingleInstanceLock()) {
     appEvents.on("seien:resume", () => void coach?.resume());
     appEvents.on("seien:open-settings", () => openSettings());
     appEvents.on("seien:open-tasks", () => openTasks());
+    appEvents.on("seien:open-mail", () => mailWindow.open());
     appEvents.on("seien:open-memory", () => openMemory());
     appEvents.on("seien:open-extensions", () => openExtensions());
     appEvents.on("seien:check-updates", () => void updater.check());

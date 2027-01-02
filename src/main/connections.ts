@@ -185,6 +185,12 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     coach.stopsMail = false;
   }
 
+  if (update.sortsMail) {
+    coach.sortsMail = true;
+  } else {
+    delete coach.sortsMail;
+  }
+
   const calendars = [...new Set(update.calendars.filter(Boolean))];
 
   if (calendars.join() === ownCalendar) {

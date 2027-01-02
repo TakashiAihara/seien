@@ -66,6 +66,7 @@ function isUpdate(value: unknown): value is ConnectionUpdate {
     typeof v.tellsNext === "boolean" &&
     typeof v.tellsMail === "boolean" &&
     typeof v.stopsMail === "boolean" &&
+    typeof v.sortsMail === "boolean" &&
     isTexts(v.calendars) &&
     typeof v.diaryAt === "string" &&
     typeof v.diaryFolder === "string" &&

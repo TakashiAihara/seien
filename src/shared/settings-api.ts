@@ -54,6 +54,8 @@ export type ConnectionForm = {
   tellsMail: boolean;
   /** Whether it asks about newsletters that the user never opens. */
   stopsMail: boolean;
+  /** Whether the decision model goes over every mail, and learns what the user does not need. */
+  sortsMail: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
@@ -127,6 +129,8 @@ export type ConnectionUpdate = {
   tellsMail: boolean;
   /** Whether it asks about newsletters that the user never opens. */
   stopsMail: boolean;
+  /** Whether the decision model goes over every mail, and learns what the user does not need. */
+  sortsMail: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;

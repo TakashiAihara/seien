@@ -16,6 +16,10 @@ function checkedByGmail(headers: Headers): string | undefined {
   return first && /^\s*mx\.google\.com\s*;/i.test(first) ? first : undefined;
 }
 
+/** Whether Gmail confirmed that the mail comes from the domain it names. */
+export const isGenuine = (headers: Headers): boolean =>
+  /\bdmarc=pass\b/i.test(checkedByGmail(headers) ?? "");
+
 /** The domains whose signature holds. */
 const signers = (checked: string): string[] =>
   [...checked.matchAll(/\bdkim=pass\b[^;]*?\bheader\.(?:i=[^@\s;]*@|d=)([\w.-]+)/gi)].map(
@@ -69,7 +73,7 @@ function onTheWeb(text: string): string | undefined {
 export function wayOutOf(headers: Headers): WayOut | undefined {
   const checked = checkedByGmail(headers);
 
-  if (!checked || !/\bdmarc=pass\b/i.test(checked)) {
+  if (!checked || !isGenuine(headers)) {
     return undefined;
   }
 

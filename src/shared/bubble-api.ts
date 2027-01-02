@@ -33,6 +33,12 @@ export const bubbleActions = [
   "mail-open",
   "mail-later",
   "mail-none",
+  // Mail like this is not needed, or the list of all that came in.
+  "mail-unwanted",
+  "mail-list",
+  // Whether the mail of a sender is needed at all.
+  "mail-needed",
+  "mail-unneeded",
   // A newsletter that the user never opens.
   "mail-stop",
   "mail-keep",

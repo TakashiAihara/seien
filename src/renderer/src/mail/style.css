@@ -1,0 +1,52 @@
+h2 {
+  margin: 20px 0 0;
+  font-size: 1.05em;
+}
+
+ul {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid #e6e1ee;
+}
+
+li button {
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.mail {
+  flex: 1;
+  min-width: 0;
+}
+
+.mail span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.from,
+.opened .subject {
+  color: #666;
+}
+
+.subject {
+  font-weight: 600;
+}
+
+.opened .subject {
+  font-weight: normal;
+}
+
+[hidden] {
+  display: none;
+}

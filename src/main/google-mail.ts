@@ -1,6 +1,6 @@
 import { type Google, GoogleError } from "./google";
 import type { Mail, MailSource, Person } from "./mail";
-import { wayOutOf } from "./unsubscribe";
+import { isGenuine, wayOutOf } from "./unsubscribe";
 
 const root = "https://gmail.googleapis.com/gmail/v1/users/me";
 /** How far back it looks, in the inbox and in what the user sent. Google lists 500 at most. */
@@ -203,6 +203,12 @@ export function createGmail(google: Reader): MailSource {
       const message = await get(id, wayOutHeaders);
 
       return message && wayOutOf(headersOf(message));
+    },
+
+    async isGenuine({ id }) {
+      const message = await get(id, ["Authentication-Results"]);
+
+      return message !== undefined && isGenuine(headersOf(message));
     },
 
     forget() {
