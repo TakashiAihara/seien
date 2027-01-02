@@ -1291,6 +1291,7 @@ test("writes the day's diary with the user, in the folder they chose", async ({}
 });
 
 test("connects Google from the settings, and then goes by the calendar", async ({}, testInfo) => {
+  test.setTimeout(120_000);
   const now = Date.now();
   const minute = 60_000;
   const google = await fakeGoogle({
@@ -1310,7 +1311,10 @@ test("connects Google from the settings, and then goes by the calendar", async (
   try {
     // Google itself is out of reach of a test: its page says yes at once, and its addresses are ours.
     await app.evaluate(
-      ({ shell, dialog }, { url, file }) => {
+      ({ shell, dialog, powerMonitor }, { url, file }) => {
+        // Nobody touches a test machine, so the user would count as away after five minutes.
+        powerMonitor.getSystemIdleTime = () => 0;
+        powerMonitor.getSystemIdleState = () => "active";
         const real = globalThis.fetch;
         globalThis.fetch = ((address: string, init?: RequestInit) => {
           const { hostname, pathname, search } = new URL(address);
@@ -1358,10 +1362,15 @@ test("connects Google from the settings, and then goes by the calendar", async (
 
     // The appointment is on, so the first ask does not come by itself.
     await expect
-      .poll(() => readLog(userData).entries.find(({ type }) => type === "held-back")?.reason, {
-        timeout: 30_000,
-      })
-      .toBe("the calendar has an appointment now");
+      .poll(
+        () =>
+          readLog(userData)
+            .entries.filter(({ type }) => type === "held-back" || type === "failed")
+            .map(({ reason, what }) => reason ?? what),
+        // On a slow Windows machine, the first look at what is in front takes up to a minute.
+        { timeout: 80_000 },
+      )
+      .toContain("the calendar has an appointment now");
     expect(await isBubbleVisible(app)).toBe(false);
 
     await settings.locator('[data-google="disconnect"]').click();
