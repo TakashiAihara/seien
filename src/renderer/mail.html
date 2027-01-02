@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/settings/style.css" />
+    <link rel="stylesheet" href="/src/mail/style.css" />
+    <title>seien mail</title>
+  </head>
+  <body>
+    <h1>Mail</h1>
+    <p id="problem" role="status" hidden></p>
+    <section id="ignore">
+      <h2>Kept from you</h2>
+      <p class="note">
+        seien said nothing of these. Bring one back, and it takes more care with mail like it.
+      </p>
+      <ul></ul>
+      <p class="empty note">Nothing so far.</p>
+    </section>
+    <section id="gather">
+      <h2>For a break</h2>
+      <p class="note">seien tells you of these when you are between two things.</p>
+      <ul></ul>
+      <p class="empty note">Nothing so far.</p>
+    </section>
+    <section id="tell">
+      <h2>Urgent</h2>
+      <p class="note">seien tells you of these at once.</p>
+      <ul></ul>
+      <p class="empty note">Nothing so far.</p>
+    </section>
+    <p class="note">
+      Only mail that is still in your inbox shows here. seien changes nothing in it, and keeps no
+      names or subjects.
+    </p>
+    <script type="module" src="/src/mail/main.ts"></script>
+  </body>
+</html>

@@ -29,6 +29,19 @@ export const bubbleActions = [
   "pick-enough",
   // The user heard what is on today, and wants to begin.
   "day-start",
+  // A mail that seems to wait for an answer.
+  "mail-open",
+  "mail-later",
+  "mail-none",
+  // Mail like this is not needed, or the list of all that came in.
+  "mail-unwanted",
+  "mail-list",
+  // Whether the mail of a sender is needed at all.
+  "mail-needed",
+  "mail-unneeded",
+  // A newsletter that the user never opens.
+  "mail-stop",
+  "mail-keep",
   // The evening talk about the day, in which seien writes the diary.
   "diary-start",
   "diary-skip",

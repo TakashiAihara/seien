@@ -173,6 +173,24 @@ export function updateConnections(current: Connections, update: ConnectionUpdate
     coach.tellsNext = false;
   }
 
+  if (update.tellsMail) {
+    delete coach.tellsMail;
+  } else {
+    coach.tellsMail = false;
+  }
+
+  if (update.stopsMail) {
+    delete coach.stopsMail;
+  } else {
+    coach.stopsMail = false;
+  }
+
+  if (update.sortsMail) {
+    coach.sortsMail = true;
+  } else {
+    delete coach.sortsMail;
+  }
+
   const calendars = [...new Set(update.calendars.filter(Boolean))];
 
   if (calendars.join() === ownCalendar) {

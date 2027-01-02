@@ -1303,12 +1303,20 @@ async function standInForGoogle(app: ElectronApplication, google: Fake, file: st
       const real = globalThis.fetch;
       globalThis.fetch = ((address: string, init?: RequestInit) => {
         const { hostname, pathname, search } = new URL(address);
-        const ours = hostname.endsWith(".googleapis.com");
+        const ours = hostname.endsWith(".googleapis.com") || hostname === "news.example.com";
 
         return real(ours ? `${url}${pathname}${search}` : address, init);
       }) as typeof fetch;
+      const opened: string[] = [];
+      Object.assign(globalThis, { opened });
       shell.openExternal = async (address) => {
-        const { searchParams } = new URL(address);
+        const { searchParams, hostname } = new URL(address);
+
+        if (hostname !== "accounts.google.com") {
+          opened.push(address);
+          return;
+        }
+
         const back = new URL(searchParams.get("redirect_uri")!);
         back.searchParams.set("code", "google-code");
         back.searchParams.set("state", searchParams.get("state")!);
@@ -1326,11 +1334,8 @@ async function standInForGoogle(app: ElectronApplication, google: Fake, file: st
 test("says what is on today and what starts soon, and keeps the titles to itself", async ({}, testInfo) => {
   test.setTimeout(200_000);
   const start9 = new Date(Date.now() + 9 * 60_000);
-  const google = await fakeGoogle({
-    title: "Dentist",
-    start: start9,
-    end: new Date(start9.getTime() + 60 * 60_000),
-  });
+  const end = new Date(start9.getTime() + 60 * 60_000);
+  const google = await fakeGoogle({ appointments: [{ title: "Dentist", start: start9, end }] });
   fakes = [google];
   const userData = testInfo.outputPath("user-data");
   // It asked enough for today, so that no ask comes before the appointment.
@@ -1365,13 +1370,267 @@ test("says what is on today and what starts soon, and keeps the titles to itself
   }
 });
 
+test("tells of a mail that waits for an answer, and keeps its words to itself", async ({}, testInfo) => {
+  test.setTimeout(200_000);
+  const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60_000);
+  const google = await fakeGoogle({
+    mails: {
+      "a1-1": {
+        labels: ["SENT"],
+        at: ago(400),
+        headers: { From: "me@example.com", To: "hanako@example.com", Subject: "Hello" },
+      },
+      "b2-1": {
+        labels: ["INBOX", "UNREAD"],
+        at: ago(26),
+        headers: {
+          From: "=?UTF-8?B?5L2Q6Jek6Iqx5a2Q?= <hanako@example.com>",
+          To: "me@example.com",
+          Subject: "来週の打ち合わせの場所",
+        },
+      },
+    },
+  });
+  fakes = [google];
+  const userData = testInfo.outputPath("user-data");
+  const asked = { day: diaryDay(new Date()), times: 99 };
+  seed(userData, { picks: false, diary: false, strength: "gentle", asked });
+  const { app } = await start(userData);
+
+  try {
+    await standInForGoogle(app, google, testInfo.outputPath("client.json"));
+    const settings = await openSettings(app);
+    const allow = settings.locator('[data-google="mail"]');
+    await expect(allow).toBeHidden();
+    await settings.locator('[data-google="choose"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
+    await expect(settings.locator("#mailStatus")).toHaveText("seien cannot see your mail.");
+    expect(google.requests.some(({ path }) => path.startsWith("/gmail/"))).toBe(false);
+    await allow.click();
+    await expect(settings.locator("#mailStatus")).toHaveText("seien can see who wrote to you.");
+    await expect(allow).toBeHidden();
+    await settings.locator("#mailStatus").scrollIntoViewIfNeeded();
+    await settings.screenshot({ path: testInfo.outputPath("mail-settings.png") });
+
+    await expect.poll(() => isBubbleVisible(app), { timeout: 130_000 }).toBe(true);
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toHaveText(
+      "佐藤花子 さんから「来週の打ち合わせの場所」が届いています。返事を待っているかもしれません。",
+    );
+    // The line is typed out letter by letter.
+    await bubble.waitForTimeout(2_500);
+    await bubble.screenshot({ path: testInfo.outputPath("mail.png") });
+    await bubble.getByRole("button", { name: "開く" }).click();
+    await expect.poll(() => isBubbleVisible(app)).toBe(false);
+    expect(
+      await app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened),
+    ).toEqual(["https://mail.google.com/mail/?authuser=me%40example.com#all/b2"]);
+
+    const kept = [readLog(userData).text, readFileSync(join(userData, "mail.json"), "utf8")].join();
+    expect(kept).toContain("返事を待っていそうなメールが届いています。");
+
+    for (const word of ["佐藤", "hanako", "打ち合わせ"]) {
+      expect(kept).not.toContain(word);
+    }
+  } finally {
+    await quit(app);
+  }
+});
+
+test("asks whether to stop a newsletter that nobody opens, and stops it on a press", async ({}, testInfo) => {
+  test.setTimeout(200_000);
+  const headers = {
+    From: "Example News <news@example.com>",
+    To: "me@example.com",
+    Subject: "今週のお買い得",
+    "List-Unsubscribe": "<https://news.example.com/stop?u=1>",
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    "Authentication-Results":
+      "mx.google.com; dkim=pass header.i=@example.com header.b=yyyy; dmarc=pass header.from=example.com",
+    "DKIM-Signature":
+      "v=1; d=example.com; h=From:List-Unsubscribe:List-Unsubscribe-Post; bh=x; b=yyyyzzzz",
+  };
+  const week = 7 * 24 * 60 * 60_000;
+  const google = await fakeGoogle({
+    mails: Object.fromEntries(
+      [0, 1, 2, 3].map((age) => [
+        `c${age}-1`,
+        { labels: ["INBOX", "UNREAD"], at: new Date(Date.now() - 60_000 - age * week), headers },
+      ]),
+    ),
+  });
+  fakes = [google];
+  const userData = testInfo.outputPath("user-data");
+  const asked = { day: diaryDay(new Date()), times: 99 };
+  seed(userData, { picks: false, diary: false, strength: "gentle", asked });
+  const { app } = await start(userData);
+
+  try {
+    await standInForGoogle(app, google, testInfo.outputPath("client.json"));
+    const settings = await openSettings(app);
+    await settings.locator('[data-google="choose"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
+    await settings.locator('[data-google="mail"]').click();
+    await expect(settings.locator("#mailStatus")).toHaveText("seien can see who wrote to you.");
+
+    await expect.poll(() => isBubbleVisible(app), { timeout: 130_000 }).toBe(true);
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toHaveText(
+      "「Example News」のメールは、しばらく開いていないようです。もう届かないようにしますか？",
+    );
+    // The line is typed out letter by letter.
+    await bubble.waitForTimeout(2_500);
+    await bubble.screenshot({ path: testInfo.outputPath("newsletter.png") });
+    const stops = () => google.requests.filter(({ path }) => path.startsWith("/stop"));
+    expect(stops()).toEqual([]);
+    await bubble.getByRole("button", { name: "止める" }).click();
+    await expect(bubble.locator("#text")).toHaveText(
+      "解除を頼みました。数日のうちに届かなくなるはずです。",
+    );
+    await bubble.waitForTimeout(2_500);
+    await bubble.screenshot({ path: testInfo.outputPath("stopped.png") });
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0]).toMatchObject({
+      method: "POST",
+      path: "/stop?u=1",
+      body: "List-Unsubscribe=One-Click",
+    });
+    expect(stops()[0]!.headers).not.toHaveProperty("authorization");
+
+    const kept = [readLog(userData).text, readFileSync(join(userData, "mail.json"), "utf8")].join();
+    expect(kept).not.toMatch(/Example News|news@|news\.example|お買い得/);
+  } finally {
+    await quit(app);
+  }
+});
+
+test("lets the decision model go over all new mail, and shows what it kept quiet about", async ({}, testInfo) => {
+  test.setTimeout(260_000);
+  const hour = 60 * 60_000;
+  const passes = { "Authentication-Results": "mx.google.com; dmarc=pass header.from=example.com" };
+  const mail = (from: string, subject: string, hoursAgo: number) => ({
+    labels: ["INBOX", "UNREAD"],
+    at: new Date(Date.now() - hoursAgo * hour),
+    headers: { From: from, To: "me@example.com", Subject: subject, ...passes },
+  });
+  const shop = "Example Shop <shop@example.com>";
+  const google = await fakeGoogle({
+    mails: {
+      "a1-1": mail("Hanako <hanako@example.com>", "会場が変わりました", 0.1),
+      "b1-1": mail("Jiro <jiro@example.com>", "来週の打ち合わせ", 1),
+      "b2-1": mail("Example Post <post@example.com>", "お荷物のお届け", 2),
+      "c1-1": mail(shop, "本日限りのご案内", 3),
+      "c2-1": mail(shop, "先週のご案内", 200),
+      "c3-1": mail(shop, "先々週のご案内", 400),
+      "c4-1": mail(shop, "先月のご案内", 600),
+    },
+  });
+  const decider = await fakeDecider(
+    { emotion: "relaxed" },
+    {
+      会場が変わりました: "tell",
+      来週の打ち合わせ: "gather",
+      お荷物のお届け: "gather",
+      本日限りのご案内: "ignore",
+    },
+  );
+  fakes = [google, decider];
+  const userData = testInfo.outputPath("user-data");
+  const asked = { day: diaryDay(new Date()), times: 99 };
+  seed(userData, {
+    picks: false,
+    diary: false,
+    strength: "gentle",
+    asked,
+    judges: false,
+    stopsMail: false,
+    decider: { url: `${decider.url}/v1/systemone`, model: "jev-test" },
+  });
+  const { app } = await start(userData);
+  const sorted = () =>
+    decider.requests.filter(({ body }) => "mail" in (body as { questions: object }).questions);
+
+  try {
+    await standInForGoogle(app, google, testInfo.outputPath("client.json"));
+    const settings = await openSettings(app);
+    await settings.locator('[data-google="choose"]').click();
+    await expect(settings.locator("#googleStatus")).toHaveText("Connected.");
+    await settings.locator('[data-google="mail"]').click();
+    await expect(settings.locator("#mailStatus")).toHaveText("seien can see who wrote to you.");
+    await app.evaluate(({ app }) => app.emit("seien:open-mail"));
+    const list = await pageAt(app, "mail");
+    await expect(list.locator("#problem")).toHaveText(
+      "seien does not go over your mail. You can turn that on under Settings….",
+    );
+    // Not before the user says so.
+    await expect(settings.locator('input[name="sortsMail"]')).not.toBeChecked();
+    expect(sorted()).toEqual([]);
+    await settings.locator('input[name="sortsMail"]').check();
+    await settings.locator('input[name="sortsMail"]').scrollIntoViewIfNeeded();
+    await settings.screenshot({ path: testInfo.outputPath("sort-settings.png") });
+    await settings.locator('button[type="submit"]').click();
+    await expect(settings.locator("#status")).toHaveText("Saved.");
+
+    await expect(list.locator("#ignore li .subject")).toHaveText(["本日限りのご案内"]);
+    await expect(list.locator("#gather li .subject")).toHaveText([
+      "来週の打ち合わせ",
+      "お荷物のお届け",
+    ]);
+    await expect(list.locator("#tell li .subject")).toHaveText(["会場が変わりました"]);
+    await expect(list.locator("#problem")).toBeHidden();
+    expect(sorted()).toHaveLength(4);
+
+    await expect.poll(() => isBubbleVisible(app), { timeout: 130_000 }).toBe(true);
+    const bubble = await pageAt(app, "bubble");
+    await expect(bubble.locator("#text")).toHaveText(
+      "急ぎかもしれません。Hanako (example.com) から「会場が変わりました」が届いています。",
+    );
+    await bubble.getByRole("button", { name: "あとで" }).click();
+    await expect(bubble.locator("#text")).toContainText("目を通すなら、このあたりです。", {
+      timeout: 130_000,
+    });
+    await expect(bubble.locator("#text")).toContainText("・Jiro (example.com)「来週の打ち合わせ」");
+    await expect(bubble.locator("#text")).toContainText(
+      "・Example Post (example.com)「お荷物のお届け」",
+    );
+    await expect(bubble.locator("#text")).not.toContainText("本日限り");
+    // The line is typed out letter by letter.
+    await bubble.waitForTimeout(3_500);
+    await bubble.screenshot({ path: testInfo.outputPath("digest.png") });
+    await bubble.getByRole("button", { name: "一覧を開く" }).click();
+
+    await list.screenshot({ path: testInfo.outputPath("mail-list.png") });
+    await list.locator("#gather li").nth(1).getByRole("button", { name: "Not needed" }).click();
+    await expect(list.locator("#ignore li")).toHaveCount(2);
+    await list
+      .locator("#ignore li")
+      .filter({ hasText: "本日限り" })
+      .getByRole("button", { name: "Bring back" })
+      .click();
+    await expect(list.locator("#ignore li .subject")).toHaveText(["お荷物のお届け"]);
+    await expect(list.locator("#gather li")).toHaveCount(2);
+
+    const kept = [
+      readLog(userData).text,
+      readFileSync(join(userData, "mail.json"), "utf8"),
+      readFileSync(join(userData, "mail-sort.json"), "utf8"),
+    ].join();
+    expect(kept).toContain('"type":"mail-sorted"');
+    expect(kept).not.toMatch(/Hanako|Jiro|Example Post|Example Shop|打ち合わせ|ご案内|会場|お届け/);
+    const others = decider.requests.filter((request) => !sorted().includes(request));
+    expect(others.length).toBeGreaterThan(0);
+    expect(JSON.stringify(others)).not.toMatch(/Hanako|Jiro|打ち合わせ|会場/);
+  } finally {
+    await quit(app);
+  }
+});
+
 test("connects Google from the settings, and then goes by the calendar", async ({}, testInfo) => {
   test.setTimeout(120_000);
   const now = Date.now();
   const minute = 60_000;
   const google = await fakeGoogle({
-    start: new Date(now - 5 * minute),
-    end: new Date(now + 60 * minute),
+    appointments: [{ start: new Date(now - 5 * minute), end: new Date(now + 60 * minute) }],
   });
   fakes = [google];
   const userData = testInfo.outputPath("user-data");

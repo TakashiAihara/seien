@@ -64,7 +64,7 @@ const googleWords: Record<GoogleState["status"], string> = {
   unreadable: "Connected, but this system cannot read the saved access right now.",
 };
 
-function renderGoogle({ status: standing, problem, calendars }: GoogleState): void {
+function renderGoogle({ status: standing, problem, calendars, mail }: GoogleState): void {
   const text = document.getElementById("googleStatus") as HTMLParagraphElement;
   text.textContent = [googleWords[standing], problem].filter(Boolean).join(" ");
   text.dataset.state = problem ? "error" : standing === "connected" ? "ok" : "";
@@ -73,7 +73,12 @@ function renderGoogle({ status: standing, problem, calendars }: GoogleState): vo
   const shown: Partial<Record<GoogleAction, boolean>> = {
     connect: standing === "ready" || standing === "expired",
     disconnect: standing === "connected",
+    mail: standing === "connected" && !mail,
   };
+
+  document.getElementById("mailStatus")!.textContent = mail
+    ? "seien can see who wrote to you."
+    : "seien cannot see your mail.";
 
   for (const [action, show] of Object.entries(shown)) {
     form.querySelector<HTMLButtonElement>(`[data-google="${action}"]`)!.hidden = !show;
@@ -110,7 +115,7 @@ for (const button of form.querySelectorAll<HTMLButtonElement>("[data-google]")) 
     const action = button.dataset.google as GoogleAction;
     text.dataset.state = "";
 
-    if (action === "choose" || action === "connect") {
+    if (action === "choose" || action === "connect" || action === "mail") {
       text.textContent = "Go on in your browser, where Google asks whether you allow it.";
     }
 
@@ -130,6 +135,9 @@ function render(current: ConnectionForm): void {
   field("quietInAppointments").checked = current.quietInAppointments;
   field("tellsDay").checked = current.tellsDay;
   field("tellsNext").checked = current.tellsNext;
+  field("tellsMail").checked = current.tellsMail;
+  field("stopsMail").checked = current.stopsMail;
+  field("sortsMail").checked = current.sortsMail;
 
   for (const box of form.querySelectorAll<HTMLInputElement>('input[name="calendar"]')) {
     box.checked = chosen.includes(box.value);
@@ -236,6 +244,9 @@ form.addEventListener("submit", (event) => {
       quietInAppointments: field("quietInAppointments").checked,
       tellsDay: field("tellsDay").checked,
       tellsNext: field("tellsNext").checked,
+      tellsMail: field("tellsMail").checked,
+      stopsMail: field("stopsMail").checked,
+      sortsMail: field("sortsMail").checked,
       calendars: calendarsChosen(),
       cheers: field("cheers").checked,
       picks: field("picks").checked,

@@ -13,6 +13,7 @@ export type CoachEvent =
   | "pick"
   | "day"
   | "soon"
+  | "mail"
   | "error"
   | "talk"
   | "cheer"
@@ -144,6 +145,7 @@ export const defaultPerformance: Record<CoachEvent, Performance> = {
   pick: { emotion: "happy", gesture: "wave" },
   day: { emotion: "happy", gesture: "bow" },
   soon: { emotion: "relaxed", gesture: "wave" },
+  mail: { emotion: "relaxed", gesture: "wave" },
   error: { emotion: "sad", gesture: "none" },
   talk: { emotion: "happy", gesture: "nod" },
   cheer: { emotion: "happy", gesture: "cheer" },
@@ -265,6 +267,48 @@ const words = {
       soonPlain: (minutes: number) =>
         `あと ${minutes} 分で、次の予定です。そろそろ準備しましょうか。`,
       start: "始める",
+    },
+    /** About a mail. Who wrote it and its subject are for the bubble alone. */
+    mail: {
+      waits: (from: string, subject: string) =>
+        `${from} さんから「${subject}」が届いています。返事を待っているかもしれません。`,
+      untitled: "件名なし",
+      /** The same for the log and the models. */
+      waitsPlain: "返事を待っていそうなメールが届いています。",
+      /** Someone the user never wrote to is shown with the address they write from. */
+      stranger: (name: string, host: string) => `${name} (${host})`,
+      urgent: (from: string, subject: string) =>
+        `急ぎかもしれません。${from} から「${subject}」が届いています。`,
+      urgentPlain: "急ぎかもしれないメールが届いています。",
+      one: (from: string, subject: string) =>
+        `ひと息ついたところで、ひとつだけ。${from} から「${subject}」が届いています。`,
+      several: "ひと息ついたところで、メールの話です。目を通すなら、このあたりです。",
+      line: (from: string, subject: string) => `・${from}「${subject}」`,
+      others: "ほかは急がないので、一覧に分けてあります。",
+      gatheredPlain: "目を通しておくとよさそうなメールを伝えました。",
+      sender: (name: string) => `${name} のメールは、今後も要りますか？`,
+      senderPlain: "あまり開いていない差出人のメールが、今後も要るか聞きました。",
+      needed: "要る",
+      unneeded: "要らない",
+      unwanted: "こういうのは要らない",
+      willSkip: "わかりました。これからは控えますね。控えたものは、一覧でいつでも見られます。",
+      willTell: "わかりました。これからもお伝えします。",
+      list: "一覧を開く",
+      open: "開く",
+      later: "あとで",
+      none: "返事はいらない",
+      unopened: (name: string) => `「${name}」のメールは、しばらく開いていないようです。`,
+      stopAsk: "もう届かないようにしますか？",
+      stopPage: (host: string) => `${host} の解除ページで止められます。`,
+      stopByMail: "Gmail で開くと、解除のボタンがあります。",
+      unopenedPlain: "しばらく開いていないメールマガジンがあります。止めるか聞きました。",
+      stop: "止める",
+      openPage: "ページを開く",
+      openMail: "Gmail で開く",
+      keep: "残す",
+      stopping: "解除を頼んでいます…",
+      stopped: "解除を頼みました。数日のうちに届かなくなるはずです。",
+      notStopped: "解除を受け付けてもらえませんでした。",
     },
     picks: {
       morning: "おはようございます！今日はどれをやりますか？3 つまで選べます。",
@@ -446,6 +490,46 @@ const words = {
       soonPlain: (minutes: number) =>
         `Your next appointment is in ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Time to get ready.`,
       start: "Let's start",
+    },
+    mail: {
+      waits: (from: string, subject: string) =>
+        `${from} wrote to you: "${subject}". They may be waiting for an answer.`,
+      untitled: "No subject",
+      waitsPlain: "There is a mail that seems to wait for an answer.",
+      stranger: (name: string, host: string) => `${name} (${host})`,
+      urgent: (from: string, subject: string) =>
+        `This may be urgent. ${from} wrote to you: "${subject}".`,
+      urgentPlain: "There is a mail that may be urgent.",
+      one: (from: string, subject: string) =>
+        `One thing while you take a breath. ${from} wrote to you: "${subject}".`,
+      several: "While you take a breath, a word about your mail. These are worth a look.",
+      line: (from: string, subject: string) => `• ${from}: "${subject}"`,
+      others: "Nothing else is in a hurry. It is in the list.",
+      gatheredPlain: "I told you of the mail that is worth a look.",
+      sender: (name: string) => `Do you still need the mail from ${name}?`,
+      senderPlain: "I asked whether you still need the mail of a sender you rarely open.",
+      needed: "I need it",
+      unneeded: "I do not",
+      unwanted: "I don't need this kind",
+      willSkip: "All right, I will keep those from you. You can always see them in the list.",
+      willTell: "All right, I will keep telling you.",
+      list: "Open the list",
+      open: "Open it",
+      later: "Later",
+      none: "No answer needed",
+      unopened: (name: string) => `You have not opened the mail from "${name}" for a while.`,
+      stopAsk: "Shall I ask them to stop it?",
+      stopPage: (host: string) => `You can stop it on a page of ${host}.`,
+      stopByMail: "Gmail has a button for that when you open it there.",
+      unopenedPlain:
+        "There is a newsletter that has not been opened for a while. I asked whether to stop it.",
+      stop: "Stop it",
+      openPage: "Open the page",
+      openMail: "Open in Gmail",
+      keep: "Keep it",
+      stopping: "Asking them to stop it…",
+      stopped: "I asked them to stop it. It should end within a few days.",
+      notStopped: "They did not accept it.",
     },
     picks: {
       morning: "Good morning! What is today for? Pick up to three.",

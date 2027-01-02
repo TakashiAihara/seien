@@ -21,11 +21,13 @@ const revokeAddress = "https://oauth2.googleapis.com/revoke";
 const signInMs = 10 * 60_000;
 
 /** What the user can let seien read. Each is asked for and given by itself. */
-export type GoogleService = "calendar";
+export type GoogleService = "calendar" | "mail";
 
 const scopes: Record<GoogleService, string> = {
   // One scope for the calendars and their events: for two, Google shows boxes that start unticked.
   calendar: "https://www.googleapis.com/auth/calendar.readonly",
+  // With this one, Google hands out no mail's text and no attachment.
+  mail: "https://www.googleapis.com/auth/gmail.metadata",
 };
 
 /** What makes Google recognize this copy of seien. The user gets it from Google as a file. */
@@ -41,11 +43,11 @@ type Stored = {
 /** What the avatar says once when Google took the access back. */
 export const expiredWords = {
   ja: {
-    line: "Google カレンダーを読めなくなりました。もう一度つないでもらえますか？",
+    line: "Google につながらなくなりました。もう一度つないでもらえますか？",
     button: "設定を開く",
   },
   en: {
-    line: "I can no longer read your Google calendar. Could you connect it again?",
+    line: "I lost the connection to Google. Could you connect it again?",
     button: "Open settings",
   },
 };
@@ -113,6 +115,8 @@ export type Google = {
   status(): GoogleStatus;
   /** Whether the user lets seien read this. */
   allows(service: GoogleService): boolean;
+  /** What to ask for when the user connects again: the same as before. */
+  usual(): GoogleService[];
   /** Everything that must not appear in the log. */
   secrets(): string[];
   /** Takes the file from Google, and ends an earlier connection. */
@@ -256,7 +260,7 @@ export function createGoogle(options: {
 
       // The user took the access back, or the client is gone. Asking again would not help.
       if (held === stored && (reason === "invalid_grant" || reason === "invalid_client")) {
-        save({ client: held.client, services: [], expired: true });
+        save({ client: held.client, services: held.services, expired: true });
       }
 
       throw error;
@@ -380,6 +384,8 @@ export function createGoogle(options: {
 
     allows: (service) => stored.refreshToken !== undefined && stored.services.includes(service),
 
+    usual: () => (stored.services.length > 0 ? [...stored.services] : ["calendar"]),
+
     secrets: () =>
       [stored.client?.secret, stored.refreshToken, access?.token].filter(
         (secret) => secret !== undefined,
@@ -420,7 +426,9 @@ export function createGoogle(options: {
         const allowed = services.filter((service) => given.scope.includes(scopes[service]));
 
         if (allowed.length === 0 || !given.refreshToken) {
-          throw new GoogleError("Google did not let seien read the calendar. Connect again.");
+          throw new GoogleError(
+            "Google did not let seien read anything. Connect again, and tick the boxes at Google.",
+          );
         }
 
         if (mine !== attempt) {
@@ -473,7 +481,7 @@ export function createGoogle(options: {
         const body = await response.text().catch(() => "");
         throw new GoogleError(
           /SERVICE_DISABLED|accessNotConfigured/.test(body)
-            ? "The Google Calendar API is off in your Google project. Turn it on there."
+            ? `The ${address.hostname.startsWith("gmail.") ? "Gmail" : "Google Calendar"} API is off in your Google project. Turn it on there.`
             : `Google answered ${response.status}.`,
           response.status,
         );

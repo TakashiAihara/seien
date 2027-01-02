@@ -279,6 +279,31 @@ describe("connecting", () => {
     expect(google.allows("calendar")).toBe(false);
   });
 
+  test("keeps the mail apart from the calendar, and asks for the same again", async () => {
+    const { it, google } = setup();
+    google.setClient(clientFile);
+    expect(google.usual()).toEqual(["calendar"]);
+    await google.connect(["calendar", "mail"]);
+    // The stand-in only gives the calendar, as when the user ticks one box.
+    expect(google.allows("calendar")).toBe(true);
+    expect(google.allows("mail")).toBe(false);
+    const { answer } = it;
+    it.answer = (sent) =>
+      sent.url.endsWith("/token")
+        ? Response.json({
+            access_token: "a",
+            refresh_token: "r",
+            expires_in: 3600,
+            scope:
+              "https://www.googleapis.com/auth/gmail.metadata https://www.googleapis.com/auth/calendar.readonly",
+          })
+        : answer(sent);
+    await google.connect(["calendar", "mail"]);
+    expect(google.allows("mail")).toBe(true);
+    expect(google.usual()).toEqual(["calendar", "mail"]);
+    expect(setup(it.file).google.allows("mail")).toBe(true);
+  });
+
   test("disconnects here even when Google cannot be told", async () => {
     const { it, google } = setup();
     google.setClient(clientFile);

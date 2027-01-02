@@ -144,22 +144,43 @@ export function fakeClaude(
   });
 }
 
-/** A /v1/systemone decision API that always answers its questions the same way. */
-export function fakeDecider(choices: Record<string, string>): Promise<Fake> {
-  return start(() => ({
-    status: 200,
-    body: {
-      answers: Object.fromEntries(
-        Object.entries(choices).map(([name, choice]) => [name, { choice, confidence: 0.9 }]),
-      ),
-    },
-  }));
+/**
+ * A /v1/systemone decision API that always answers its questions the same way. `mail` answers the
+ * question about a mail by its subject.
+ */
+export function fakeDecider(
+  choices: Record<string, string>,
+  mail?: Record<string, string>,
+): Promise<Fake> {
+  return start(({ body }) => {
+    const { state, questions } = body as { state: string; questions: object };
+    const all =
+      mail && "mail" in questions
+        ? { mail: mail[(JSON.parse(state) as { mail: { subject: string } }).mail.subject]! }
+        : choices;
+
+    return {
+      status: 200,
+      body: {
+        answers: Object.fromEntries(
+          Object.entries(all).map(([name, choice]) => [name, { choice, confidence: 0.9 }]),
+        ),
+      },
+    };
+  });
 }
 
 /** Google's token and calendar addresses, for a user with these appointments. */
-export function fakeGoogle(
-  ...appointments: { title?: string; start: Date; end: Date }[]
-): Promise<Fake> {
+export type FakeMail = { labels: string[]; at: Date; headers: Record<string, string> };
+
+export function fakeGoogle({
+  appointments = [],
+  mails = {},
+}: {
+  appointments?: { title?: string; start: Date; end: Date }[];
+  /** By their ids. Two mails whose ids start alike, up to a dash, are of one thread. */
+  mails?: Record<string, FakeMail>;
+}): Promise<Fake> {
   return start(({ path }) => {
     if (path.startsWith("/token")) {
       return {
@@ -168,7 +189,8 @@ export function fakeGoogle(
           access_token: "google-access",
           refresh_token: "google-refresh",
           expires_in: 3600,
-          scope: "https://www.googleapis.com/auth/calendar.readonly",
+          scope:
+            "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/gmail.metadata",
         },
       };
     }
@@ -183,6 +205,36 @@ export function fakeGoogle(
           ],
         },
       };
+    }
+
+    if (path.startsWith("/gmail/")) {
+      const { pathname, searchParams } = new URL(path, "http://localhost");
+
+      if (pathname.endsWith("/profile")) {
+        return { status: 200, body: { emailAddress: "me@example.com" } };
+      }
+
+      if (pathname.endsWith("/messages")) {
+        const wanted = searchParams.getAll("labelIds");
+        const messages = Object.entries(mails)
+          .filter(([, { labels }]) => wanted.every((label) => labels.includes(label)))
+          .map(([id]) => ({ id, threadId: id.split("-")[0] }));
+        return { status: 200, body: { messages } };
+      }
+
+      const mail = mails[pathname.split("/").at(-1)!];
+      return mail
+        ? {
+            status: 200,
+            body: {
+              labelIds: mail.labels,
+              internalDate: String(mail.at.getTime()),
+              payload: {
+                headers: Object.entries(mail.headers).map(([name, value]) => ({ name, value })),
+              },
+            },
+          }
+        : { status: 404, body: {} };
     }
 
     const time = (at: Date) => ({ dateTime: at.toISOString() });

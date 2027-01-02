@@ -220,6 +220,40 @@
           <p>Calendars that count</p>
           <div id="calendarList"></div>
         </div>
+        <p id="mailStatus"></p>
+        <p><button type="button" data-google="mail">Let seien see who writes to me…</button></p>
+        <p class="note">
+          Optional. Tick both boxes at Google: one is for the calendars, the other for the mail.
+          With it seien sees who wrote to whom, when, and the subject. Google does not hand it what
+          a mail says.
+        </p>
+        <label class="check"
+          ><input name="tellsMail" type="checkbox" /> Tell me of a mail that seems to wait for my
+          answer</label
+        >
+        <p class="note">
+          From people you have written to before, when you have not answered for four hours. Only
+          you see the name and the subject: they go to no model and are not in the log. The last of
+          these three boxes replaces this.
+        </p>
+        <label class="check"
+          ><input name="stopsMail" type="checkbox" /> Ask me whether to stop a newsletter I never
+          open</label
+        >
+        <p class="note">
+          At most one a day. seien asks its sender to stop it only when you press the button for it.
+        </p>
+        <label class="check"
+          ><input name="sortsMail" type="checkbox" /> Go over all new mail for me, and learn what I
+          do not need</label
+        >
+        <p class="note">
+          Off unless you turn it on, because the decision model from above then gets to know who
+          wrote each new mail, its subject, and which mail of that sender you opened or did not
+          need. Without an address of your own there, that is TypeSafe's server. The model chooses
+          whether seien speaks up at once, at your next break, or not at all. The model that writes,
+          the log and the memory get none of this.
+        </p>
       </fieldset>
 
       <fieldset>

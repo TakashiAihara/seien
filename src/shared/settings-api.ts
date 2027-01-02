@@ -50,6 +50,12 @@ export type ConnectionForm = {
   tellsDay: boolean;
   /** Whether it says that an appointment is about to start, for which it reads the titles too. */
   tellsNext: boolean;
+  /** Whether it tells of mail that seems to wait for an answer. */
+  tellsMail: boolean;
+  /** Whether it asks about newsletters that the user never opens. */
+  stopsMail: boolean;
+  /** Whether the decision model goes over every mail, and learns what the user does not need. */
+  sortsMail: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
@@ -119,6 +125,12 @@ export type ConnectionUpdate = {
   tellsDay: boolean;
   /** Whether it says that an appointment is about to start, for which it reads the titles too. */
   tellsNext: boolean;
+  /** Whether it tells of mail that seems to wait for an answer. */
+  tellsMail: boolean;
+  /** Whether it asks about newsletters that the user never opens. */
+  stopsMail: boolean;
+  /** Whether the decision model goes over every mail, and learns what the user does not need. */
+  sortsMail: boolean;
   calendars: string[];
   /** Whether that model is told the name of the app in front. */
   sharesApp: boolean;
@@ -155,13 +167,15 @@ export type GoogleState = {
   problem?: string;
   /** The calendars there, the user's own first. */
   calendars: { id: string; name: string }[];
+  /** Whether seien may see who wrote to the user. */
+  mail: boolean;
 };
 
 /**
  * What the buttons do, which takes effect at once and not on save: open Google's page that makes the
  * file, choose that file and connect, connect again, or give the access back.
  */
-export type GoogleAction = "set-up" | "choose" | "connect" | "disconnect";
+export type GoogleAction = "set-up" | "choose" | "connect" | "mail" | "disconnect";
 
 export type SettingsApi = {
   load(): Promise<ConnectionForm>;

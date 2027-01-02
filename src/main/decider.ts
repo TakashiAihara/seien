@@ -21,6 +21,7 @@ const eventMeaning: Record<CoachEvent, string> = {
   pick: "It is the start of the day, and the avatar asks the user which tasks they choose for today.",
   day: "It is the start of the day, and the avatar tells the user when their appointments are.",
   soon: "An appointment of the user starts in a few minutes, and the avatar kindly lets them know.",
+  mail: "Mail came in that is worth a look, and the avatar kindly lets the user know, like a good secretary.",
   error: "Something went wrong, and the avatar is telling the user so.",
   cheer: "The avatar noticed what the user is working on and is cheering them on.",
   step: "The task is too much for the user right now, and the avatar is gently asking for one tiny first step instead.",
@@ -145,7 +146,7 @@ export function readPerformance(text: string, event: CoachEvent): Performance {
   throw new DeciderError("The model answered outside the choices");
 }
 
-function answerTo(answers: unknown, name: string): Answer & { confidence?: unknown } {
+export function answerTo(answers: unknown, name: string): Answer & { confidence?: unknown } {
   const answer = (answers as Record<string, unknown> | null | undefined)?.[name];
 
   return typeof answer === "object" && answer !== null ? answer : {};
@@ -154,8 +155,20 @@ function answerTo(answers: unknown, name: string): Answer & { confidence?: unkno
 /** How to reach the decision model. */
 export type Decider = { url: string; model: string; apiKey: string | undefined };
 
+/** The decision model the user set up; undefined when there is none to ask. */
+export function deciderOf(
+  coach: { decider?: { url: string; model: string } } | undefined,
+  secrets: { decider?: string },
+): Decider | undefined {
+  const { url, model } = coach?.decider ?? { url: defaultDeciderUrl, model: defaultDeciderModel };
+  const apiKey = secrets.decider;
+
+  // TypeSafe's endpoint needs a key; a local server on another address may not.
+  return apiKey || url !== defaultDeciderUrl ? { url, model, apiKey } : undefined;
+}
+
 /** Puts questions to a decision model (POST /v1/systemone) and returns its answers unchecked. */
-async function decide(
+export async function decide(
   { url, model, apiKey }: Decider,
   request: { state: string; questions: object; fetch?: Fetch | undefined },
 ): Promise<unknown> {
