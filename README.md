@@ -232,13 +232,27 @@ the settings and tick both boxes at Google. It needs no new file.
   question, and `Later` brings it back after a week. Nothing is stopped before you press.
 - When Gmail could not confirm that a newsletter comes from where it says, seien does not touch it, because any answer
   would only tell its sender that you are there.
-- seien brings up one of these at a time, at most one an hour and three a day, and only when it may speak at all.
+- Turn on `Go over all new mail for me, and learn what I do not need`, and the decision model goes over every new mail
+  instead, like a secretary would. It is off at first, because the model then gets to know who wrote each new mail, its
+  subject, and how you dealt with that sender before. Without an address of your own for the decision model, that is
+  TypeSafe's server. It needs a decision model; until one answers, the rule above holds.
+  - What seems urgent, seien tells you at once. The rest waits until you are between two things: back at the computer, or
+    done with a task, a call or an appointment. Then it names up to three that are worth a look, at most every two hours
+    and five times a day. After four hours it no longer waits for a break.
+  - It learns from what you open, what you leave unopened, and `I don't need this kind`. It keeps a mail from you only when
+    the model is sure and you gave it a reason: you said so, or you left three or more of that sender unopened and opened
+    none. It never does that with people you have written to. When in doubt it tells you, or asks once whether you
+    still need the mail of a sender.
+  - `Mail…` in the menu shows what it kept from you, what waits for a break and what was urgent. `Bring back` there
+    counts too, and so does `Not needed`.
+  - Saved are counts only, next to Google's ids and a fingerprint of each sender, in `mail-sort.json`.
+- Apart from that, seien brings up one of these at a time, at most one an hour and three a day, and only when it may speak at all.
 - Names and subjects are for you alone. seien shows them in the bubble, without web addresses, and keeps them out of
-  its log, its memory and every model. They are not saved either: `mail.json` in the app's data folder holds only
+  its log, its memory and every model, except for the decision model once you turn that on. They are not saved either: `mail.json` in the app's data folder holds only
   Google's ids of the mails you were told of, and a fingerprint of the senders of newsletters you were asked about.
 - It looks every ten minutes while you are at the computer, at the newest 500 mails of your inbox and the newest 300 you
   sent. Turn `Tell me of a mail that seems to wait for my answer` and `Ask me whether to stop a newsletter I never open`
-  off, and it does not look at all.
+  off, leave the third one off, and it does not look at all.
 
 ### Keys and the log
 
@@ -274,8 +288,8 @@ the settings and tick both boxes at Google. It needs no new file.
   - `Forget when I was asked and how I answered` clears that record.
 - Google: the buttons described under Google calendar, `Stay quiet before and during my appointments`,
   `Tell me in the morning what is on today`, `Tell me ten minutes before an appointment starts`,
-  `Tell me of a mail that seems to wait for my answer`, `Ask me whether to stop a newsletter I never open`, and the
-  calendars that count.
+  `Tell me of a mail that seems to wait for my answer`, `Ask me whether to stop a newsletter I never open`,
+  `Go over all new mail for me, and learn what I do not need`, and the calendars that count.
 - Looking at my screen: `Let the avatar look at the window I am using`, `Only in these apps, one per line`, and
   `Cheer me on about what I am doing now and then`.
 - Diary: `Offer to look back at the day with me`, `From` for the time, `Folder`, and

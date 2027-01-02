@@ -144,16 +144,30 @@ export function fakeClaude(
   });
 }
 
-/** A /v1/systemone decision API that always answers its questions the same way. */
-export function fakeDecider(choices: Record<string, string>): Promise<Fake> {
-  return start(() => ({
-    status: 200,
-    body: {
-      answers: Object.fromEntries(
-        Object.entries(choices).map(([name, choice]) => [name, { choice, confidence: 0.9 }]),
-      ),
-    },
-  }));
+/**
+ * A /v1/systemone decision API that always answers its questions the same way. `mail` answers the
+ * question about a mail by its subject.
+ */
+export function fakeDecider(
+  choices: Record<string, string>,
+  mail?: Record<string, string>,
+): Promise<Fake> {
+  return start(({ body }) => {
+    const { state, questions } = body as { state: string; questions: object };
+    const all =
+      mail && "mail" in questions
+        ? { mail: mail[(JSON.parse(state) as { mail: { subject: string } }).mail.subject]! }
+        : choices;
+
+    return {
+      status: 200,
+      body: {
+        answers: Object.fromEntries(
+          Object.entries(all).map(([name, choice]) => [name, { choice, confidence: 0.9 }]),
+        ),
+      },
+    };
+  });
 }
 
 /** Google's token and calendar addresses, for a user with these appointments. */
