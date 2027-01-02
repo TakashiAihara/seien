@@ -294,7 +294,9 @@ export function createCoachController(options: {
   let lastShown: Omit<BubbleView, "id"> | undefined;
   let shownAt = 0;
   /** What made way for the word about an appointment, and would otherwise be lost. */
-  let setAside: { by: number; view: Omit<BubbleView, "id">; asksForPlan: boolean } | undefined;
+  let setAside:
+    | { by: number; view: Omit<BubbleView, "id">; asksForPlan: boolean; ofDiary: boolean }
+    | undefined;
   /** The appointments that the user was told of just before they start. */
   const announcedNext = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
@@ -1893,12 +1895,17 @@ export function createCoachController(options: {
     }
 
     // A question about a task is kept anyway. One with a field to type into would be gone.
-    const view = options.bubbleVisible() && !question && lastShown?.input ? lastShown : undefined;
+    // The diary's offer, or its question for tomorrow, would leave seien waiting for an answer.
+    const ofDiary = diary.active();
+    const lost = options.bubbleVisible() && !question && (ofDiary || lastShown?.input);
+    const view = lost ? lastShown : undefined;
     const asksForPlan = planView === viewId;
+    // Of two words in a row, the second finds the first in the bubble, and keeps what that one kept.
     const before = setAside;
     say(episode, words.day.soon(minutes, titles), closeOnly(), reminderStaysMs, undefined, plain);
-    // Of two words in a row, the second finds the first in the bubble.
-    setAside = view ? { by: viewId, view, asksForPlan } : before && { ...before, by: viewId };
+    setAside = before
+      ? { ...before, by: viewId }
+      : view && { by: viewId, view, asksForPlan, ofDiary };
     await react(episode, { event: "soon", task: undefined, line: plain });
 
     return true;
@@ -1951,6 +1958,25 @@ export function createCoachController(options: {
     // Work that the user started within the quiet hours still gets its one question above.
     if (hushed()) {
       quietAt = Date.now();
+      return;
+    }
+
+    // What the diary asked comes back by itself, because nothing else is said until it is answered.
+    const waits = () =>
+      setAside?.ofDiary &&
+      diary.active() &&
+      !(busy || options.bubbleVisible() || options.presence().away)
+        ? setAside.view
+        : undefined;
+
+    if (waits()) {
+      const front = await options.foreground();
+      const view = waits();
+
+      if (view && !covered(front)) {
+        show(view);
+      }
+
       return;
     }
 
@@ -2477,7 +2503,7 @@ export function createCoachController(options: {
         return;
       }
 
-      if (setAside) {
+      if (setAside && !setAside.ofDiary) {
         const { view, asksForPlan } = setAside;
         options.log.record("talk-opened", { again: true });
         show(view, { focus: true });

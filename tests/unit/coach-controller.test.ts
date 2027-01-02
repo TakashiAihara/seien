@@ -2951,6 +2951,53 @@ describe("the word before an appointment", () => {
     it.calendar.soon = [it.one];
     await pass(3);
     expect(it.told()).toBe(1);
+
+    // The offer comes back by itself, also when the user closed the reminder.
+    const offer = () => it.view().buttons.some(({ action }) => action === "diary-start");
+    expect(offer()).toBe(false);
+    it.calendar.soon = [it.one, { ...it.one, title: "Meeting" }];
+    await pass(1);
+    expect(it.view().text).toContain("Meeting");
+    await it.coach.answer(it.view().id, "close");
+    it.calendar.soon = [];
+    it.calendar.near = "on";
+    await pass(3);
+    expect(offer()).toBe(false);
+    delete it.calendar.near;
+    await pass(1);
+    expect(offer()).toBe(true);
+    expect(it.isVisible()).toBe(true);
+
+    // Answered, it is out of the way for good.
+    await it.coach.answer(it.view().id, "diary-skip");
+    const shown = it.views.length;
+    await pass(3);
+    expect(it.views.length).toBe(shown);
+    it.calendar.soon = [{ ...it.one, start: new Date(Date.now() + 9 * 60_000) }];
+    await pass(1);
+    expect(it.told()).toBe(2);
+    it.coach.openTalk();
+    expect(offer()).toBe(false);
+    it.coach.stop();
+  });
+
+  test("gives way to a talk instead of the offer it replaced", async () => {
+    const it = before(30);
+    it.calendar.soon = [];
+    delete it.calendar.near;
+    const asked = { day: "2026-12-31", times: 99 };
+    it.settings.coach = { strength: "gentle", asked, judges: false, diaryAt: "13:00" };
+    it.coach.start();
+    await pass(1);
+    it.calendar.soon = [it.one];
+    await pass(1);
+    expect(it.told()).toBe(0);
+    it.calendar.soon = [{ ...it.one, start: new Date(Date.now() + 9 * 60_000) }];
+    await pass(1);
+    expect(it.told()).toBe(1);
+    it.coach.openTalk();
+    expect(it.view().input).toBeDefined();
+    expect(it.view().buttons.map(({ action }) => action)).not.toContain("diary-start");
     it.coach.stop();
   });
 
